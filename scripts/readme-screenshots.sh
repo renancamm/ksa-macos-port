@@ -9,7 +9,7 @@
 # Usage: scripts/readme-screenshots.sh [--app <path>]
 #   Needs the port folder (./build.sh --install first, so that the app's benchmark has the readme scenario), the display
 #   awake, and the Screen Recording permission for the terminal that runs it (System Settings > Privacy & Security >
-#   Screen & System Audio Recording). The game takes over the screen for about two minutes.
+#   Screen & System Audio Recording). The game takes over the screen for about five minutes.
 set -eo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -36,10 +36,11 @@ IMAGES="${REPO}/.github/images"
 LOG="${BUILD}/readme-screenshots.log"
 mkdir -p "${IMAGES}" "${BUILD}"
 
+# 90 s at each view before its picture: the HUD's frame rate is a long average (the benchmark README, probe window).
 step "Playing the README's views in ${APP}"
 "${OUT}/benchmark.sh" investigate window boot macport --app "${APP}" "${SETTINGS[@]}" \
     --set 'mode="Windowed"' --set width=1280 --set height=800 --set masterVolume=0 --set welcomePopup=false \
-    --port metal_performance_hud=true 2>&1 | tee "${LOG}" || warn "the run had problems: ${LOG}"
+    --port metal_performance_hud=true --knob window.settle=90 2>&1 | tee "${LOG}" || warn "the run had problems: ${LOG}"
 pictures="$(sed -n 's/^.*Window: \(.*\) (a picture of.*$/\1/p' "${LOG}" | tail -1)"
 [ -d "${pictures}" ] || die "the run left no pictures of the window (${LOG})."
 
