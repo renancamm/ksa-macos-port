@@ -274,9 +274,10 @@ public static partial class Program
             var lengths = Lengths();
             // A pass on a slow Mac: a flight or a timed scenario plays its length, twice it with catching up; a views
             // scenario runs its setup in small steps, a few times slower than its length, and each of its views waits
-            // up to 20 s to settle before it is measured and shot
-            static double Pass(Scenario s) => s.Kind == Kind.Views
-                ? s.Length * 10 + 30 * s.Steps.Count(st => st.Words[0] is "@shot" or "@measure")
+            // up to 20 s to settle before it is measured and shot, then holds for the window's picture
+            double held = _window ? WindowSettle() : 0;
+            double Pass(Scenario s) => s.Kind == Kind.Views
+                ? s.Length * 10 + (30 + held) * s.Steps.Count(st => st.Words[0] is "@shot" or "@measure")
                 : s.Length * 2;
             int pass = (int)lengths.Sum(l => _lineup.Scenario(l.Section) is { } s ? Pass(s) : l.Seconds * 2);
             // Each session plays its plan's passes
@@ -659,6 +660,14 @@ public static partial class Program
             foreach (var e in EventLog.Read(_out).Where(e => e.Type == "trigger" &&
                          (e.Text ?? "").Split(": ").ElementAtOrDefault(1)?.Split(", ").All(a => a == "moment" || a.StartsWith("max ", StringComparison.Ordinal)) != true).Take(10))
                 Output.Info($"Trigger: {(e.Scenario != null ? $"{e.Scenario} {e.Part}: " : "")}{e.Text}");
+        }
+
+        // The seconds the window probe holds a place before its picture (its knob settle, else 5)
+        private double WindowSettle()
+        {
+            var knob = _knobs.LastOrDefault(k => k.StartsWith("window.settle=", StringComparison.Ordinal));
+            return knob is not null && double.TryParse(knob["window.settle=".Length..], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var seconds) ? seconds : 5;
         }
 
         // window: a picture of the game's window for each window event of the session not answered yet (screencapture, the

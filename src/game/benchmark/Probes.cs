@@ -621,7 +621,8 @@ internal sealed class WindowProbe(int session, ProbeContext context) : Probe
     {
         if (context.Events is not { } events)
             return null;
-        // A few seconds first (the knob settle), so that the frame rate the HUD averages has settled on the view
+        // A few seconds first (the knob settle). The HUD's frame rate is a long average that the screenshot's slow frame
+        // keeps low for over 20 s; 90 s shows the view's own rate (readme-screenshots.sh passes 90).
         return Probes.Then(Probes.Until(() => false, Host.Knob("settle", 5)), () => Ask(view, events));
     }
 
