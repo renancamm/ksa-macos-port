@@ -560,15 +560,22 @@ public partial class Director
         // Views and places jumped to: paused until a scenario with vehicles
         if (Fast)
             _clock.SetSpeed(0);
-        // A section with chosen places ends at the last of them
+        // A section with chosen places ends at the last of them: the steps after its @shot go, those at the same time
+        // too, as they set up the places after it (such as the readme scenario's settings window, which no step left
+        // would close). After the scenario's last @shot, the steps at its time stay: they undo what it set up
         foreach (var section in _sections)
         {
             if (_only?.GetValueOrDefault(section.Name) is not { } chosen)
                 continue;
-            double end = section.Steps.Where(s => s.Words is ["@shot", var shot, ..] && chosen.Contains(shot))
-                .Select(s => s.At).DefaultIfEmpty(section.Length).Max();
-            section.Steps.RemoveAll(s => s.At > end);
-            Log(FormattableString.Invariant($"section {section.Name}: {string.Join(", ", chosen)}, until {end:F1} s"));
+            int last = section.Steps.FindLastIndex(s => s.Words is ["@shot", var shot, ..] && chosen.Contains(shot));
+            if (last >= 0)
+            {
+                if (last == section.Steps.FindLastIndex(s => s.Words is ["@shot", ..]))
+                    while (last + 1 < section.Steps.Count && section.Steps[last + 1].At == section.Steps[last].At)
+                        last++;
+                section.Steps.RemoveRange(last + 1, section.Steps.Count - last - 1);
+            }
+            Log(FormattableString.Invariant($"section {section.Name}: {string.Join(", ", chosen)}, until {section.Length:F1} s"));
         }
         // The sections play one after the other, each as long as its last step's time
         double start = 0;
