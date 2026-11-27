@@ -2,6 +2,7 @@
 # the same function, fade a moving trail segment's motion out within 60 m of the eye. The game's trail segments never
 # move (only explosions do, on paths and in code of their own), so the fade only ever meets the motion SrbFlames gives
 # the hot exhaust riding with the followed vessel: kept whole, the flames close to the camera keep their history too.
+# Explosions keep their fade, and with SrbFlames off the result is the game's (to float rounding).
 
 @@ edit srb-flames VolumetricTrail/TrailProfileSampling.glsl
 @@ what the trail segments' motion kept near the eye

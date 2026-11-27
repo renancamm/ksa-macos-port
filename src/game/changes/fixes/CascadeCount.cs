@@ -10,7 +10,8 @@ namespace KsaMetal.Hooks.Fixes;
 // tab preset too, saves the count as 6, its field's default, which the next start uses (the running game builds its
 // shadows once). A postfix on the copy constructor copies it. The settings window doesn't show the count, and its
 // restart check (GameSettings.RequiresRestartOnApply) leaves it out, so a preset that changes it alone would apply
-// without the restart popup: a postfix there asks for the restart.
+// without the restart popup: a postfix there asks for the restart, and the Mac Port tab counts the change among its own
+// pending ones (MacPortTab).
 [Hook(Phase.Default)]
 internal static class CascadeCount
 {

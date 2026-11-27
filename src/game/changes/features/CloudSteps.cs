@@ -11,7 +11,8 @@ namespace KsaMetal.Hooks.Features;
 // The first two are made Factor times as large and the largest step is kept, so the march takes fewer steps through
 // clouds whose steps stay below it (the lower layer's within about 150 km of the camera, the upper layer's within about
 // 650 km), and their dither, which the game's temporal upscaling averages out, stays as fine. Longer steps at the
-// largest one too changed the look of the lower layer seen from orbit, for no time saved.
+// largest one too changed the look of the lower layer seen from orbit, for no time saved; steps that grow once the ray
+// has passed most of a cloud, as the game's smoke march does, broke up the march's dither on cloud tops.
 [Hook(Phase.Default, Switch = nameof(Settings.FewerCloudSteps))]
 internal static class CloudSteps
 {

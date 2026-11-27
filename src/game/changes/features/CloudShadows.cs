@@ -13,8 +13,9 @@ namespace KsaMetal.Hooks.Features;
 // about 1.5 ms less. Since KSA 5901 CloudShadowVolume.UpdateLightingVolumes also refreshes 4 of the 128 slices of the
 // cloud lighting volumes every frame (the light the clouds scatter onto the ground and vessels, and the sky they
 // hide); only every fourth call goes through (a full rebuild always does; one call a frame drawn below the clouds),
-// so a sweep takes 128 frames, as long as the ambient shadows'. Fewer slices a call would save less: the layers run
-// one after another and each one's time is mostly how long a texel's rays take, so 1 slice costs more than half of 4.
+// so a sweep takes 128 frames, as long as the ambient shadows'. Fewer slices a call save less (1 slice every frame
+// saved half as much): the layers run one after another and each one's time is mostly how long a texel's rays take, so
+// 1 slice costs more than half of 4.
 // Since KSA 5949 a slice blends its new light into what it held, with a weight (GetLightingBlendWeight) that brings it
 // 95 % of the way in 10 s when each slice comes round every 32 frames; a call that goes through stands for four, so
 // its weight is the one four calls in a row would add up to, 1 - (1 - w)^4: the cloud light's blend keeps the game's

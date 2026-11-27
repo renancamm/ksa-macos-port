@@ -12,7 +12,8 @@ namespace KsaMetal.Hooks.Features;
 // CloudLayerRenderData.GetStaticLayerDataToWrite sets, the port's shader edit (cloud-light-samples.edits) takes one
 // sample at the same light step: the near cloud's own shading and the step before the volume stay, so the clouds keep
 // their brightness, and the cloud the other samples covered comes from the shadow volume, which is coarser. Fewer
-// samples over the same distance left a longer gap before the volume: brighter, flatter clouds. Only on layers whose
+// samples over the same distance left a longer gap before the volume: brighter, flatter clouds; the volume alone from
+// the step on, without the sample, saved a little more but lit the small edges of cloud tops. Only on layers whose
 // light step is at most MaxStep (Earth's 300 and 700 m, Venus' and Titan's 350 m, Mars' dust 3.3 km; Mars' views kept
 // their look): Jupiter's step is 20 km, the volume took the rest of its 120 km, and the sunlit sides of its cloud
 // towers went dark. A layer left at the game's default light march (1 AU) is left alone too.

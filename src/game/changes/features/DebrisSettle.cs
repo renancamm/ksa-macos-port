@@ -36,14 +36,14 @@ namespace KsaMetal.Hooks.Features;
 // from x1024 nor have any vehicles on rails, such as a kitten out beside its ship. Pairs of bubbles: VehicleUpdateTask
 // predicts contact over each frame's step, splitting it at the contact or merging them. With long steps every crossing
 // of orbits counts, the merged bubble is wider and reaches more, and one frame ends with hundreds of vehicles over 800
-// km in one bubble, in 1/60 s steps. In warp a piece meets only what is near it now, and from 2 s steps, too long to
-// dock in, so does everything else. Falling pieces, x8 or more: the game steps a vehicle in flight for 1-2 s whatever
-// its height, and a piece falling at 20-50 m/s passes the ground within one step, then slides on under it in 1 ms
-// contact steps for tens of game seconds. A piece in flight steps at most a quarter of its clearance (its height over
-// the ground or sea, in the water over the seabed, less its size) at its speed, a limit never under 1/60 s. A bubble
-// whose constraint simulation runs is left alone: it steps against the terrain in 1/60 s anyway. Sunk pieces: one that
-// still passes the ground at speed sails on inside the planet at the spin cap and in 1 ms steps, the game hanging for
-// as long as it lasts. Below the lowest terrain, it is removed, at any speed.
+// km in one bubble, in 1/60 s steps (stalls of 25-50 s). In warp a piece meets only what is near it now, and from 2 s
+// steps, too long to dock in, so does everything else. Falling pieces, x8 or more: the game steps a vehicle in flight
+// for 1-2 s whatever its height, and a piece falling at 20-50 m/s passes the ground within one step, then slides on
+// under it in 1 ms contact steps for tens of game seconds. A piece in flight steps at most a quarter of its clearance
+// (its height over the ground or sea, in the water over the seabed, less its size) at its speed, a limit never under
+// 1/60 s. A bubble whose constraint simulation runs is left alone: it steps against the terrain in 1/60 s anyway. Sunk
+// pieces: one that still passes the ground at speed sails on inside the planet at the spin cap and in 1 ms steps, the
+// game hanging for as long as it lasts. Below the lowest terrain, it is removed, at any speed.
 [Hook(Phase.Default, Switch = nameof(Settings.DebrisSettlesInWarp))]
 internal static class DebrisSettle
 {
