@@ -22,14 +22,14 @@ its class's name, in the table as in the log.
 ## The library
 
 `KsaPort.Common.dll` is in the app's `Contents/Resources/Hooks/`, next to the hooks, in its `Benchmark/`, next to the
-report program, and in the port folder's `lib/port-cli/`. Who reads the settings with it:
+benchmark's program, and in the port folder's `lib/port-cli/`. Who reads the settings with it:
 
 | Reader | How |
 |---|---|
 | the hooks' loader ([`../../game/hooks/loader/`](../../game/hooks/loader/)) | reads the table and `port-settings.toml` when the game starts, and sets each setting the file changes as its variable (`PortSettings.Plan`) |
 | the hooks ([`../../game/hooks/Settings.cs`](../../game/hooks/Settings.cs)) | read each setting back from its variable (`PortSettings.Load`) |
 | the Mac Port tab ([`../../game/hooks/tab/`](../../game/hooks/tab/)) | draws its rows from the table, and writes the values it changes into the file (`PortSettings.Save`) |
-| the benchmark's report program ([`../../player/benchmark-cli/`](../../player/benchmark-cli/)) | checks `--port` against the table and writes it into the run's file, and `--tab-preset`'s values (`TabPresets`) into the run's files |
+| the benchmark's program ([`../../player/benchmark-cli/`](../../player/benchmark-cli/)) | checks `--port` against the table and writes it into the run's file, and `--tab-preset`'s values (`TabPresets`) into the run's files |
 
 A variable already set when the game starts wins over the file. A variable that is unset, holds none of its setting's
 values, or belongs to a setting whose needs aren't met means the default.

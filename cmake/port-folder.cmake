@@ -141,7 +141,7 @@ port_folder_copy("${res}" "${settings_table}" "${KSA_GENERATED_DIR}/port-setting
 # KSA Metal Hooks, which the launcher loads, with the shared library and Harmony
 port_folder_copy("${res}/Hooks" "${bin}/KsaMetal.Hooks.Loader/KsaMetal.Hooks.Loader.dll"
     "${bin}/KsaMetal.Hooks/KsaMetal.Hooks.dll" "${bin}/KsaPort.Common/KsaPort.Common.dll" "${harmony}")
-# The benchmark: its director, which the hooks run, the program benchmark.sh runs, the tests and their vehicles
+# The benchmark: its director, which the hooks run, its program, which benchmark.sh runs, the tests and their vehicles
 set(cli "${bin}/KsaMetal.Benchmark.Cli")
 port_folder_copy("${res}/Benchmark" "${bin}/KsaMetal.Benchmark/KsaMetal.Benchmark.dll"
     "${cli}/KsaMetal.Benchmark.Cli.dll" "${cli}/KsaPort.Common.dll" "${cli}/KsaMetal.Benchmark.Cli.deps.json"

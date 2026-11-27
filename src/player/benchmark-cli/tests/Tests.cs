@@ -7,13 +7,13 @@ using System.Linq;
 using KsaPort.Common;
 using KsaPort.Common.Benchmark;
 
-// The tests of the benchmark's record and of benchmark.sh's program, which run without the game: what a run's record
-// says (what passes and what fails it, the conditions it notes, repeats merged into medians, numbers that don't depend
-// on the Mac's region, an older run's report read), its report, page and zip, the comparison of two runs, the list of
-// runs, and the PNG reader and writer the director shares. The runs are written with the director's own classes
-// (Events.cs, Frames.cs) the way the game and benchmark.sh leave them, so the tests also check that the record reads
-// what the director writes, and every finished run checks its store against its files (a test that wants no notes
-// fails when they differ). The build runs them (ctest); a failure stops the build.
+// The tests of the benchmark's record and program, which run without the game: what a run's record says (what passes
+// and what fails it, the conditions it notes, repeats merged into medians, numbers that don't depend on the Mac's
+// region, an older run's report read), its report, page and zip, the comparison of two runs, the list of runs, and the
+// PNG reader and writer the director shares. The runs are written with the director's own classes (Events.cs,
+// Frames.cs) the way the game and benchmark.sh leave them, so the tests also check that the record reads what the
+// director writes, and every finished run checks its store against its files (a test that wants no notes fails when
+// they differ). The build runs them (ctest); a failure stops the build.
 //
 // Usage: dotnet KsaMetal.Benchmark.Cli.Tests.dll
 internal static class Tests

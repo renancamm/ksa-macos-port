@@ -1,8 +1,8 @@
 // A run's store: everything a run recorded, in SQLite files in its folder, one per process that records, so that two
-// processes never write one file. The game writes run.db (the director's frames and events, the tab's runs' events, and what KSA
-// Metal measured: every present, when each was shown, the waits that blocked the game, large allocations); benchmark.sh's
-// program writes host.db (its events around the game). Every row carries the time on one clock (RunClock: the Mac's
-// monotonic clock in seconds, which the driver's own times use), so the tables of both files line up.
+// processes never write one file. The game writes run.db (the director's frames and events, the tab's runs' events, and
+// what KSA Metal measured: every present, when each was shown, the waits that blocked the game, large allocations); the
+// benchmark's program writes host.db (its events around the game). Every row carries the time on one clock (RunClock:
+// the Mac's monotonic clock in seconds, which the driver's own times use), so the tables of both files line up.
 //
 //   meta      key, value: the schema's version
 //   events    a run event (Events.cs) and its time
@@ -71,7 +71,7 @@ public sealed class RunStore : IDisposable
     public const string GameFile = "run.db", HostFile = "host.db";
     private const int Schema = 4;
 
-    // The file this process writes: the game's, unless the process says it is the host (benchmark.sh's program)
+    // The file this process writes: the game's, unless the process says it is the host (the benchmark's program)
     public static string ProcessFile { get; set; } = GameFile;
 
     // Where a store that can't be written says so (the hooks' log in the game); it then stops writing, and the run goes on

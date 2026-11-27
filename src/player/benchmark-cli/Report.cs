@@ -1,5 +1,5 @@
-// benchmark.sh's program: its entry, and what it shows of runs: a run's report in the terminal, its page made again, the
-// last runs listed. Everything comes from runs' records (src/shared/benchmark/Record.cs).
+// The benchmark's program: its entry, and what it shows of runs: a run's report in the terminal, its page made again,
+// the last runs listed. Everything comes from runs' records (src/shared/benchmark/Record.cs).
 using System;
 using System.Collections.Generic;
 using System.Globalization;

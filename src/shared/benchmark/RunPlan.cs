@@ -12,7 +12,7 @@ namespace KsaPort.Common.Benchmark;
 public enum PassKind { WarmUp, Measured, Profiled }
 
 // A run's plan (plan.json in its folder): what plays, its passes, what it records besides what every run records, what
-// reacts, and what its host says about it. benchmark.sh's program writes it for each game session, or the hooks for a
+// reacts, and what its host says about it. The benchmark's program writes it for each game session, or the hooks for a
 // run from the Mac Port tab, and the game gets the folder as KSA_BENCH_OUT; the director and the hooks read it there
 // when the game starts, and Finish.cs when the run ends. A plan never changes a setting: settings are the run's.
 public sealed class RunPlan

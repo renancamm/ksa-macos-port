@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-	<!-- The tests of the report program and of the benchmark's results (Tests.cs), which need no game.
+	<!-- The tests of the benchmark's program and results (Tests.cs), which need no game.
 	     ctest runs them (cmake/port-folder.cmake): dotnet KsaMetal.Benchmark.Cli.Tests.dll -->
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>

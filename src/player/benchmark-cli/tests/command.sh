@@ -63,7 +63,7 @@ echo "==> port settings: defaults" > "${STARMAP_INSTANCE_PATH}/logs/console.log"
 case "${FAKE_GAME:-pass}" in
     nothing) exit 134 ;;
 esac
-# The run's plan, which benchmark.sh's program writes for the director, in the run's data folder
+# The run's plan, which the benchmark's program writes for the director, in the run's data folder
 OUT="${KSA_BENCH_OUT}/data"
 plan() { plutil -extract "$1" raw -o - "${OUT}/plan.json"; }
 only="$(plan play.only)"

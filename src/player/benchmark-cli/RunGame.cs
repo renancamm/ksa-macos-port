@@ -160,8 +160,8 @@ public static partial class Program
             }
         }
 
-        // One of the report's steps after the game: a failure (a full disk, a file cut short) counts as one, as a step
-        // of the report program that failed did, and the run goes on to its summary
+        // One of the report's steps after the game: a failure (a full disk, a file cut short) fails that step alone, with
+        // a warning, and the run goes on
         private static T Soft<T>(Func<T> step, T failed = default!)
         {
             try
@@ -171,7 +171,7 @@ public static partial class Program
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
                                            or FormatException or InvalidOperationException or NullReferenceException)
             {
-                Output.Warn($"the report program failed: {e.Message}");
+                Output.Warn($"a step of the report failed: {e.Message}");
                 return failed;
             }
         }
@@ -638,7 +638,7 @@ public static partial class Program
             // A trace Instruments was stopped writing is left out: exporting it could hang the same way
             if (_trace && !_traceCut && Directory.Exists(Path.Combine(_data, "trace.trace")))
             {
-                // Its tables of the parts and of the GPU's work, for the report program's summary (trace.md)
+                // Its tables of the parts and of the GPU's work, for the summary this program writes (trace.md)
                 var trace = Path.Combine(_data, "trace.trace");
                 Tool.Exec("xcrun", ["xctrace", "export", "--input", trace, "--toc", "--output", Path.Combine(_data, "trace-toc.xml")], out _);
                 Tool.Exec("xcrun", ["xctrace", "export", "--input", trace, "--output", Path.Combine(_data, "trace-parts.xml"), "--xpath",
