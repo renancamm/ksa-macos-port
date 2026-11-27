@@ -310,6 +310,13 @@ VKFN(void) vkCmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkD
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
     if (throttled(cb->bound.graphicsPipeline)) return;
+    if (cb->bound.graphicsPipeline && cb->bound.graphicsPipeline->tess) {
+        // Not supported: the tessellated draw says so once and draws nothing
+        KTessDraw t;
+        t.indirect = true;
+        if (drawCount) tessDraw(cb, t);
+        return;
+    }
     if (!kmtlFlushGraphics(cb)) return;
     auto* buf = (KBuffer*)buffer;
     if (stride == 0) stride = sizeof(VkDrawIndirectCommand);
