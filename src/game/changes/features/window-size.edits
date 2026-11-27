@@ -1,8 +1,10 @@
 # For upscaling's render scale (the hooks' RenderScale.cs), where the shaders' screen size is the size the 3D view is
 # drawn at: the sizes that mean pixels on the window use the window's size, which the hooks put in the camera data's
 # spare int (0 at the window's size, without render scale or dynamic resolution's lower levels: then nothing changes). The level of detail of ground clutter and of ring rocks,
-# the size of star and planet discs and the starfield's glow. The last four need the first: without its definitions
-# they would not compile.
+# the size of star and planet discs, the starfield's glow, and the sun's rules by its size: its radius reaches the
+# shaders in the pixels drawn, and the rules that read it as a count of pixels (a sun under 10 pixels dimmer, the lens
+# orbs sized and dimmed by it) take it in the window's. The others need the first: without its definitions they would
+# not compile.
 
 @@ edit window-size Common/Global.glsl
 @@ what defined the window's size
@@ -51,3 +53,27 @@ scalePixel / KSA_WINDOW_WIDTH;
 @@ replace
     float screenWidth = KSA_WINDOW_WIDTH;
     float screenHeight = KSA_WINDOW_HEIGHT;
+
+@@ edit window-size-sun PostProcess/sunbloom.frag
+@@ what made the sun's dimming with its size use the window's pixels
+@@ needs window-size
+@@ find
+float radius = min(sunData.screenspaceSunRadius, radiusToStartScaling);
+@@ replace
+float radius = min(sunData.screenspaceSunRadius * KSA_WINDOW_HEIGHT / float(sunData.screenHeight), radiusToStartScaling);
+
+@@ edit window-size-lens-orbs PostProcess/sunbloom_blur.comp
+@@ what made the lens orbs' size use the sun's radius in the window's pixels
+@@ needs window-size
+@@ find
+5.0 / sunData.screenspaceSunRadius);
+@@ replace
+5.0 / (sunData.screenspaceSunRadius * KSA_WINDOW_HEIGHT / float(sunData.screenHeight)));
+
+@@ edit window-size-lens-orbs-fade PostProcess/sunbloom_blur.comp
+@@ what made the lens orbs' fade use the sun's radius in the window's pixels
+@@ needs window-size
+@@ find
+pow(sunData.screenspaceSunRadius, 4.0
+@@ replace
+pow(sunData.screenspaceSunRadius * KSA_WINDOW_HEIGHT / float(sunData.screenHeight), 4.0
