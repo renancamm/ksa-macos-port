@@ -220,7 +220,7 @@ source layout, each folder with its own README:
 | [`src/player/port-folder/`](src/player/port-folder/) | the port folder's scripts and README |
 | [`src/player/benchmark-cli/`](src/player/benchmark-cli/) | the program behind `benchmark.sh` |
 | [`src/shared/settings/`](src/shared/settings/) | the port settings, in the library these programs share |
-| `src/build-tools/` | the generators the build runs |
+| [`src/build-tools/`](src/build-tools/) | the generators the build runs |
 
 ## Credits and license
 
