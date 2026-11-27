@@ -10,8 +10,8 @@ sources when it makes the app, or both: a hook and the edit it needs sit side by
 | Folder | Holds | Without them |
 |---|---|---|
 | [`fixes/`](fixes/) | what the game needs on the port: bugs fixed, and the port's part of the game (Restart, the documents folder, HDR, windows and UI coordinates); no row in the Mac Port tab | the game breaks: GPU hangs, crashes, clutter corrupted or striped, ring rocks missing, windows and panels misplaced |
-| [`optimizations/`](optimizations/) | faster or in less memory: most rows of the tab's Optimizations and Memory, the Memory rows tagged trade-off at a cost | the game's own code and shaders, slower |
-| [`features/`](features/) | a player's choice: the rows of Upscaling and Extra Performance, most of Frame Rate and Interface, two of Optimizations (the crew portraits, the SRB flames), the file's Experiments, the Resolution list | the game's own behaviour; with its row off, a feature's edit changes nothing |
+| [`optimizations/`](optimizations/) | faster or in less memory, and the SRB flames' smoother image at the same GPU time: most rows of the tab's Optimizations and Memory, the Memory rows tagged trade-off at a cost | the game's own code and shaders: slower, and the SRB flames grainier in motion |
+| [`features/`](features/) | a player's choice: the rows of Upscaling and Extra Performance, most of Frame Rate and Interface, one of Optimizations (the hidden crew portraits), the file's Experiments, the Resolution list | the game's own behaviour; with its row off, a feature's edit changes nothing |
 
 The hooks' project compiles every `.cs` here but `port/`, the code the port's program runs to write an edit
 ([`features/port/BakedMilkyWay.cs`](features/port/BakedMilkyWay.cs)). The port's program takes every `.edits` file, the
@@ -163,6 +163,7 @@ gives both the same bytes with a zero after them.
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
+| [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
 | [`TexturesOnce`](#texturesonce) | Load Textures Once | binds one GPU image for a file named twice |
@@ -173,6 +174,7 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-shadows.edits`](#unlit-shadowsedits) | Skip Shadows on Unlit Sides and Shared Shadow Samples, which the driver turns off with `skip_shadows_on_unlit_sides` and `shared_shadow_samples` |
 
@@ -233,6 +235,27 @@ keeps the GPU's hidden-surface removal off for the overlapping waves.
 With the camera less than 9 km above the ocean, the hook draws the solid ocean with twins of its two pipelines that
 don't blend. Same image; at sea level with MSAA about 10 % less GPU time on an M5. It checks the shader lines it rests
 on and skips when they changed.
+
+### `SrbFlames`
+
+**Row:** Smoother SRB Flames (`smoother_srb_flames`) · **File:** [`SrbFlames.cs`](optimizations/SrbFlames.cs)
+
+The flames of engines that leave a smoke trail (the SRBs; liquid engines' flames are `VolumetricExhaust`'s) are the
+trail march's emission, one dithered ray per `cloudUpscale` block, and the cloud upscaler hides the dither by blending
+each pixel with its history, found through the march's motion. The game gives every exhaust segment none
+(`TrailSegmentMotionData.Stationary`; only explosions move), so the flames, which ride with the nozzle, are reprojected
+as gas left behind and lose their history in motion.
+
+The hook moves the ends of trail segments near the followed vessel with it, each by its heat against the frame's
+hottest: hot exhaust rides with the vessel, cool smoke stands still. The port's shader edit
+([`srb-flames.edits`](optimizations/srb-flames.edits)) keeps that motion within 60 m of the eye, where the game fades a
+moving trail's motion out. Explosions keep their fade, and with the hook off the result is the game's (to float
+rounding). A still-burning booster just staged rides with the core at first.
+
+On an M5, a launch filmed close to the nozzles at MetalFX Temporal 0.75 (Fewer Smoke Steps on): the nozzles'
+frame-to-frame dither 1.73 -> 0.79, the rest of the flame the same or a little cleaner, the flicker that came with the
+dither gone with it; the ground camera and a staging slightly cleaner, explosions untouched. GPU time is the same (the
+Mixed Test at Temporal 0.75, five games a side: no part past -4..+4 %, the same screenshots).
 
 ### `IdleThreadSleep`
 
@@ -367,7 +390,6 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`CrewPortraits`](#crewportraits) | Skip Hidden Crew Portraits, Crew Portraits at 15 FPS | draws the crew's faces only while shown, or at 15 FPS |
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
-| [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
@@ -379,7 +401,6 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
-| [`srb-flames.edits`](features/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`upscale.edits`](features/upscale.edits) | MetalFX Temporal: the cockpit's ray tracing seeded by the jitter's frame, which `Upscale` passes, so its light on the walls doesn't flicker |
 | [`window-size.edits`](features/window-size.edits) | the render scale: the sizes that mean pixels on the window use the window's size, which `RenderScale` sets |
 
@@ -619,27 +640,6 @@ setting of the file's Experiments, sets them directly.
 On an M5, five games a side at the Balanced preset, the Mixed Test's liftoff, view from above and explosion are 2-4 %
 faster, the other views within noise. The smoke's shadows on the ground are coarser and end 3 km from the camera; the
 raymarch's own self-shadow samples stay, so smoke beyond the cascades is still shaded.
-
-### `SrbFlames`
-
-**Row:** Smoother SRB Flames (`smoother_srb_flames`) · **File:** [`SrbFlames.cs`](features/SrbFlames.cs)
-
-The flames of engines that leave a smoke trail (the SRBs; liquid engines' flames are `VolumetricExhaust`'s) are the
-trail march's emission, one dithered ray per `cloudUpscale` block, and the cloud upscaler hides the dither by blending
-each pixel with its history, found through the march's motion. The game gives every exhaust segment none
-(`TrailSegmentMotionData.Stationary`; only explosions move), so the flames, which ride with the nozzle, are reprojected
-as gas left behind and lose their history in motion.
-
-The hook moves the ends of trail segments near the followed vessel with it, each by its heat against the frame's
-hottest: hot exhaust rides with the vessel, cool smoke stands still. The port's shader edit
-([`srb-flames.edits`](features/srb-flames.edits)) keeps that motion within 60 m of the eye, where the game fades a
-moving trail's motion out. Explosions keep their fade, and with the hook off the result is the game's (to float
-rounding). A still-burning booster just staged rides with the core at first.
-
-On an M5, a launch filmed close to the nozzles at MetalFX Temporal 0.75 (Fewer Smoke Steps on): the nozzles'
-frame-to-frame dither 1.73 -> 0.79, the rest of the flame the same or a little cleaner, the flicker that came with the
-dither gone with it; the ground camera and a staging slightly cleaner, explosions untouched. GPU time is the same (the
-Mixed Test at Temporal 0.75, five games a side: no part past -4..+4 %, the same screenshots).
 
 ### `RenderScale`
 

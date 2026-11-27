@@ -3,7 +3,7 @@ using Brutal.Numerics;
 using HarmonyLib;
 using KSA;
 
-namespace KsaMetal.Hooks.Features;
+namespace KsaMetal.Hooks.Optimizations;
 
 // Smoother SRB Flames, smoother_srb_flames (port-settings.toml): the flames of engines that leave a smoke trail (the
 // SRBs) are drawn by the trail march, one dithered ray per cloud upscaling block, and the cloud upscaler hides the dither
