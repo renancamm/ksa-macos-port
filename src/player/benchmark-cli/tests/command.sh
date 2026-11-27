@@ -261,7 +261,8 @@ bench study "${T}/bad.txt"
 expect "a study's variant that can't play, refused before a game starts" 1 "the variant A: no option --nonsense"
 bench measure --app "${APP}" --repeat 1 --save-plan "${T}/saved.txt"
 expect "--save-plan" 0 "The study's file"
-grep -q "^variant base" "${T}/saved.txt" && grep -q "^measure --app" "${T}/saved.txt" || fail "--save-plan: $(cat "${T}/saved.txt")"
+{ grep -q "^variant base" "${T}/saved.txt" && grep -q "^measure --app" "${T}/saved.txt"; } ||
+    fail "--save-plan: $(cat "${T}/saved.txt")"
 
 # How a run ends
 sleep 1
