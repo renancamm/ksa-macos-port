@@ -15,8 +15,8 @@ Each command explains its options with `--help`. In the game, the port's own set
 the settings (Esc). Saves and settings stay in `~/Documents/My Games/Kitten Space Agency`; bug reports are welcome
 on GitHub with the files in its `logs` folder.
 
-Mods start through [Borea](https://github.com/KSAModding/Borea) 0.6.16 or newer, the community's mod manager, which
-finds the app in `/Applications` and `~/Applications`.
+Mods start through [Borea](https://github.com/KSAModding/Borea), the community's mod manager, which finds the app in
+`/Applications` and `~/Applications`.
 
 `VERSION` names this version of the port and the KSA version it was made for. The licences of everything in the
 app are in `THIRD_PARTY_NOTICES.md` and in the app at `Contents/Resources/Licenses/`.
