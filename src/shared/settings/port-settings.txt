@@ -129,7 +129,7 @@ strict_sync | bool | false | | restart | driver | | | | | Run all GPU work stric
 precise_math | bool | false | | restart | driver | | | | | Compile shaders without fast math: rules out precision problems.
 
 [diagnostics] Diagnostics | Logs, measurements, dumps and screenshots, for work on the port. | file
-log | int:0:2 | 0 | | restart | driver | | | | | The driver's log: 0 errors only, 1 also warnings and the first call of each function, 2 also object creation.
+log | int:0:2 | 0 | | restart | driver | | | | | The driver's log: 0 errors and a feature's first notices, 1 also warnings and the first call of each function, 2 also object creation.
 log_file | text | | | restart | driver | | | | | Write the driver's log to this file instead of console.log.
 stalls | number:0:10000 | 0 | | restart | driver | | | | | Log what blocks the game longer than this many milliseconds: waits for fences, drawables and submits, residency set commits, late command buffers, allocations of 16 MB or more.
 frames | text | | | restart | driver | | | | | A CSV file of every frame: CPU frame time, GPU busy time, draws, dispatches and allocated memory.

@@ -13,12 +13,12 @@
  * - otherwise a copy written once to textures/ in KSA Metal's cache folder (~/Library/Caches/Kitten Space Agency, or
  *   KSA_MTL_CACHE_DIR), named after the file's path, size and date (a zstd-compressed KTX2 is decompressed there
  *   once, a PNG decoded there once: later starts map the copy without decoding the file). A copy is dated when used;
- *   copies unused for 60 days (from an older version of the game) are deleted when the game starts.
+ *   copies unused for 60 days (from an older version of the game) are deleted when a session first uses the cache.
  *
  * Mapped pages are the file's: macOS drops them when memory runs short and reads them back when the game touches them
  * again, instead of swapping them. The mapping is private and writable, so a write changes only this process's copy
- * of the page. Textures that need transcoding (Basis) stay as libktx made them. KSA_MTL_TEXTURES_KEPT_ON_DISK=0 turns
- * it off.
+ * of the page. Textures that need transcoding (Basis) stay as libktx made them. Off by default:
+ * KSA_MTL_TEXTURES_KEPT_ON_DISK=1 (textures_kept_on_disk) turns it on.
  */
 #include <dirent.h>
 #include <errno.h>

@@ -18,7 +18,7 @@ internal class StartupHook
     public static void Initialize()
     {
         // Only in the game's process: KSA, or the program the launcher started (KSA_PORT_PROGRAM, its full path, as .NET
-        // gives it). .NET programs the game starts (the benchmark's report) inherit DOTNET_STARTUP_HOOKS
+        // gives it). .NET programs the game starts inherit DOTNET_STARTUP_HOOKS
         Assembly? entry = Assembly.GetEntryAssembly();
         if (entry?.GetName().Name != "KSA" && (entry?.Location is not { Length: > 0 } location
                                                || location != Environment.GetEnvironmentVariable("KSA_PORT_PROGRAM")))
