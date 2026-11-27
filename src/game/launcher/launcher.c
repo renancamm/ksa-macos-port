@@ -12,6 +12,7 @@
  *   DOTNET_STARTUP_HOOKS   KSA Metal Hooks' loader (src/game/hooks/loader/), which applies the player's port settings
  *                          (port-settings.toml in the game's documents folder) and puts the game's output in
  *                          console.log, before the game starts
+ *   DOTNET_ROOT, PATH      the app's .NET runtime (Contents/MacOS), for the host library and whatever the game starts
  *   KSA_PORT_LAUNCHER      this program, for the hooks to find the app and start the game again
  *   KSA_PORT_PROGRAM       the program it starts, for the hooks' loader to know the game's process
  *   MallocLargeCache=0     with Release Freed Memory on (release_freed_memory, read from port-settings.toml here,

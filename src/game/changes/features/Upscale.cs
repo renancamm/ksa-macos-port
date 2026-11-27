@@ -208,8 +208,8 @@ internal static class Upscale
 
     // Frame interpolation: UiCoverageMaskSystem.RecordMaskGeneration: GameSettings.UiPixelCulling() -> false. With UI
     // pixel culling (the game's default) the scene is left black in 8x8 tiles under opaque UI, and in the frames MetalFX
-    // makes, the HUD's labels smeared over that black (and it can warp the tiles out from under the HUD); so the scene
-    // is drawn under the UI too
+    // makes, the HUD's labels smeared over that black (and it can warp the tiles out from under the HUD, probably the
+    // boxes players saw); so the scene is drawn under the UI too
     private static IEnumerable<CodeInstruction> NoUiCullingTranspiler(IEnumerable<CodeInstruction> instructions)
     {
         var code = instructions.ToList();

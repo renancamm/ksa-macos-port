@@ -1,10 +1,10 @@
 # The port settings
 
-One table, [`port-settings.txt`](port-settings.txt), holds every port setting: its key, type and default, what it
-needs, when it applies, what does it (the driver, the KTX shim, a hook), its values in the Mac Port tab's presets and
-with Auto Memory Saving on, and its row in the tab with its tag and help. The table's header explains its columns. Everything
-else that knows about a setting reads the table or is made from it. Three of its sections are only in
-`port-settings.toml`, not in the tab: Troubleshooting, Diagnostics and Experiments.
+One table, [`port-settings.txt`](port-settings.txt), holds every port setting: its key, type and default, what it needs,
+when it applies, what does it (the driver, the KTX shim, a hook), its values in the Mac Port tab's presets and with Auto
+Memory Saving on, and its row in the tab with its tag and help. The table's header explains its columns. Everything else
+that knows about a setting reads the table or is made from it. Three of its sections are only in `port-settings.toml`,
+not in the tab: Troubleshooting, Diagnostics and Experiments.
 
 A setting has one name, its key, and its environment variable is `KSA_MTL_` and the key in capitals:
 `shader_constant_memory` is `KSA_MTL_SHADER_CONSTANT_MEMORY`. Only two settings set Apple's own variable instead, which
@@ -49,8 +49,9 @@ second preset, beside the graphics presets. The Memory section's rows are its ow
 touch. On, it gives the rows with values in the table's `memory` column the values for this Mac's memory, in three
 tiers by `hw.memsize` (`KSA_PORT_MEMORY_GB` stands in for it, to try another tier): 8 GB or less, 16 GB or less, more.
 With 8 GB or less it also limits the game's own settings, the terrain and vessel texture caps and both shadow map
-sizes to 2048 and the texture streaming budget to 512 MB (`AutoMemorySaving.SmallGame`; on automatic the budget is set
-once from the memory free at the first frame, and what the rows free at load would only grow it). Off, it gives the
+sizes to 2048 and the texture streaming budget to 512 MB (`AutoMemorySaving.SmallGame`; on automatic the budget follows
+the GPU budget the driver reports, every frame, and with an 8 GB Mac's the solar system tour's footprint is 60-550 MB
+higher than at 512). Off, it gives the
 rows their defaults, the game's own, and the budget back (`OffRestores`); the texture and shadow sizes stay as they
 are, the game's tabs change those.
 
@@ -96,12 +97,13 @@ tool, not part of the app, which makes the two typed files and the template. Eve
 against the table, and the build stops when it isn't in step:
 
 - each setting's `by` column is what the code does: the driver and the KTX shim use the field of each setting it
-  names for them, the hooks the property, and the hook it names is a class marked `[Hook]` and reads it (in its
-  class's file, in a class it applies, or as the hook's switch);
+  names for them and of no other, the hooks the property, and the hook it names is a class marked `[Hook]` and reads
+  it (in its class's file, in a class it applies, or as the hook's switch);
 - each setting is named by its key in a table row of the README of every component that reads it;
 - the code names no `KSA_MTL_` variable the table doesn't have, and every `KSA_*` or `MTL_*` variable a README names
   is in the table or in some code (or is one of Apple's that Metal reads);
-- a live setting is read by the hooks, since the tab's Apply only changes what they read.
+- a live setting is read by the hooks, since the tab's Apply only changes what they read;
+- every class with a hook's `Apply` is marked `[Hook]`, and the `by` column names only readers the generator knows.
 
 | Command | Does |
 |---|---|

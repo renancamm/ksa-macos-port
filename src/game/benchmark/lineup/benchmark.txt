@@ -73,7 +73,7 @@ scenario mixed views
 3 @shot cockpit
 
 # Earth: from high above South America to orbit, down through the clouds to the sea, the Andes and the coast of
-# Peru, then up over northern Quebec.
+# Peru, then up over Canada's far north.
 scenario earth flight
 0 @key Earth -30.756801 -68.506039 10912km 0 -88.1
 0 @shot earth1

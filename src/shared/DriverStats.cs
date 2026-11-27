@@ -2,7 +2,7 @@
 // the instruments, the pass dump, the GPU profiler's zones, the drain and its records). Parse reads the records;
 // exports.h checks that the driver's layouts of them and of FrameStats are the ones read here.
 // The app ships the director with the driver it was built with, so the driver has all of it. With another Vulkan
-// driver the mod still measures CPU frame times.
+// driver the director still measures CPU frame times.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;

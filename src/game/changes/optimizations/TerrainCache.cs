@@ -143,7 +143,8 @@ internal static class TerrainCache
     }
 
     // The finalize shader as the port edits it, built with PORT_TERRAIN_CACHE_HIT. A game without the edit would get its
-    // own shader again, which on a skip turns the colours twice: the hook fails then (the passes always run)
+    // own shader again, which on a skip divides the colours once more each frame (the Moon's ground went white): the
+    // hook fails then (the passes always run)
     private static void BuildKeepColors(PlanetRenderer renderer)
     {
         DestroyKeepColors();

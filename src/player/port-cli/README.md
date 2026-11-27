@@ -1,7 +1,7 @@
 # The port's program
 
-`KsaPort.Cli.dll` is the port's program: it does what `port.sh` does. The commands are short bash
-scripts ([`../port-folder/`](../port-folder/)) that check the Mac and the folder, then start it on the port folder's
+`KsaPort.Cli.dll` is the port's program: it does what `port.sh` does. `port.sh` is a short bash script
+([`../port-folder/`](../port-folder/)) that checks the Mac and the folder, then starts it on the port folder's
 own .NET runtime (`payload/app/Contents/MacOS/dotnet`, Microsoft's), so a player needs nothing installed. In the port
 folder it is `lib/port-cli/`, with its shader edits.
 
@@ -50,8 +50,8 @@ shared macOS runtime the app bundles:
    64-bit assemblies marked for another CPU. `KSA.dll` contains only IL code, so this mark is the only thing in the
    way. The other game DLLs are platform-neutral and load as they are.
 
-The runtime itself (about 85 MB) is Microsoft's. Its `dotnet` host is signed by Microsoft with the entitlements the
-launcher needs: DYLD environment variables, unsigned libraries and JIT.
+The runtime itself (about 85 MB) is Microsoft's, with Microsoft's signatures. The launcher loads its host library into
+the game's process ([`../../game/launcher/`](../../game/launcher/)); `port.sh` and `benchmark.sh` run its `dotnet` host.
 
 ## BRUTAL's native libraries
 
@@ -73,9 +73,10 @@ Linux and macOS on Apple Silicon. The port takes the macOS builds of the ten it 
 | Ahwoo.BRUTAL.Monitor.Host | `Brutal.Monitor.Subprocess`, a program | crash dumps |
 
 These are the same versions KSA ships for Linux: the Linux libraries in the game's archive are identical to the
-Linux builds in these packages. The conversion compares each package version with the matching game assembly
-(`Ahwoo.BRUTAL.Glfw.Native` with `Brutal.Glfw.dll`). It stops when the game is older than the packages, because older
-bindings don't match the newer libraries, and warns when the game is newer.
+Linux builds in these packages. The conversion checks both. It compares each package version with the matching game
+assembly (`Ahwoo.BRUTAL.Glfw.Native` with `Brutal.Glfw.dll`) and stops when the game is older than the packages, because
+older bindings don't match the newer libraries. It compares the game's Linux libraries with the packages' Linux builds,
+and warns when one differs or is missing, as in a game newer than the packages.
 
 ## The app
 
@@ -109,21 +110,24 @@ moves the old one to the Trash only at the end; if anything fails, the old app i
 | `convert-dotnet <game> <runtime>` | the build, for KSA's assemblies the hooks and the benchmark are built against |
 | `edit-shaders <game>` | by hand: the shader edits alone, on a game folder |
 
-It exits with 0 when done, 1 on a problem (the message says which), 2 on a wrong option, and 75 after
+It exits with 0 when done, 1 on a problem or a wrong option (the message says which), 2 on an unknown command, 130
+when stopped (Ctrl-C), and 75 after
 `port --update` has put a newer release of the folder in `.update/`: `port.sh` then replaces the folder's contents
 with it (the port's program runs from the folder, so it doesn't) and runs the new `port.sh` without `--update`.
-`KSA_PORT_RELEASE_API` points the update at another release's JSON, for a test.
+`KSA_PORT_RELEASE_API` points the update at another release's JSON, and `KSA_PORT_FOLDER` the program at another port
+folder, for the tests and the build.
 
 ## Test
 
 `build.sh` runs the tests ([`tests/Tests.cs`](tests/Tests.cs)) after building it: the shader edits' format and rules
 on synthetic shaders (made, made again, the earlier form, `done-if`, `needs`, the checks, CRLF and other bytes kept),
-the port's own `.edits` files, the ARM64 mark, the cleanup and the versions.
+the port's own `.edits` files, the ARM64 mark, the cleanup, the versions, the BRUTAL check and the game folder's
+executable.
 
 For a change to the edits or the conversion, port the game's archive into a test app and look at what changed:
 
 ```bash
-dist/ksa-macos-port/port.sh --app /tmp/ksa-test/KSA.app ~/Downloads/ksa_linux_v2026.10.25.5707.tar.gz
+dist/ksa-macos-port/port.sh --app /tmp/ksa-test/KSA.app <archive>
 KsaPort.Cli edit-shaders <game folder>    # dotnet deps/build/assemblies/bin/KsaPort.Cli/KsaPort.Cli.dll
 ```
 

@@ -12,26 +12,28 @@ steps: configure, build, install (the port folder, [`cmake/port-folder.cmake`](c
 Everything goes to `deps/build/`, and a second build only compiles what changed.
 
 The hooks and the benchmark are built against the installed app's KSA, or another one with `--ksa <archive>`, and the
-port folder is made for that KSA version. Everything the build downloads is declared, with its checksum, in
-[`cmake/dependencies.cmake`](cmake/dependencies.cmake).
+port folder is made for that KSA version. Everything the build downloads is declared in
+[`cmake/dependencies.cmake`](cmake/dependencies.cmake), with its checksum (but for the icon's artwork).
 
 | Option | |
 |---|---|
 | `--ksa <archive \| folder \| app>` | the KSA to build against (default: the installed app, otherwise the newest archive in Downloads) |
 | `--install` | then put the port folder's files into the installed app |
 | `--app <path>` | the app for `--install` (default: `~/Applications/Kitten Space Agency.app`) |
+| `--version <v>`, `--commit <id>` | what the port folder's `VERSION` says (default: `dev`, and the checkout's commit); `release.sh` sets them |
 
-Three files are made by the build, in its build tree, and are not in the repository: `port-settings.h` and
-`Settings.Generated.cs`, the settings the native code and the hooks read, from the settings table
-([`src/shared/settings/`](src/shared/settings/)), and `entries.inc`, the driver's entry table, from Vulkan's registry
-and the driver's sources ([`src/build-tools/entries-generator/`](src/build-tools/entries-generator/)). A build makes
-them again when what they come from changed.
+Four files are made by the build, under `deps/build/`, and are not in the repository: `port-settings.h`,
+`Settings.Generated.cs` and the template of `port-settings.toml`, the settings as the native code, the hooks and a new
+player's file have them, from the settings table ([`src/shared/settings/`](src/shared/settings/)), and `entries.inc`,
+the driver's entry table, from Vulkan's registry and the driver's sources
+([`src/build-tools/entries-generator/`](src/build-tools/entries-generator/)). A build makes them again when what they
+come from changed.
 
 ## Checks and tests
 
 Warnings are errors in the native libraries and the .NET projects, and the build runs the tests of the driver, the
-port's program, the port settings and the benchmark, none of which need the game. The scripts run on macOS's own
-bash 3.2 and are kept clean of ShellCheck's findings ([`.shellcheckrc`](.shellcheckrc));
+port's program, the port settings and the benchmark, none of which need the game, and checks the port folder it made.
+The scripts run on macOS's own bash 3.2 and are kept clean of ShellCheck's findings ([`.shellcheckrc`](.shellcheckrc));
 [`.editorconfig`](.editorconfig) says how the sources are written.
 
 A change to how the game runs or looks is tested in the game with the benchmark's `check`: the Mixed Test, compared
@@ -56,6 +58,9 @@ without the HUD. Run it from Terminal after `./build.sh --install`; Terminal nee
 ## The repository's top level
 
 ```text
+README.md, CONTRIBUTING.md  the overview; this file
+LICENSE                     the port's licence
+THIRD_PARTY_NOTICES.md      every component in the app, with its licence
 build.sh, release.sh        make the port folder; make a release of it
 scripts/                    the icon, the port folder's check, the README's pictures, and lib.sh, which they share
 CMakeLists.txt, cmake/      the build, the port folder's layout, and every external source the build uses

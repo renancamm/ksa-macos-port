@@ -8,13 +8,14 @@ namespace KsaMetal.Hooks.Features;
 // Smoother SRB Flames, smoother_srb_flames (port-settings.toml): the flames of engines that leave a smoke trail (the
 // SRBs) are drawn by the trail march, one dithered ray per cloud upscaling block, and the cloud upscaler hides the dither
 // by blending each pixel with its history, which it finds through the march's motion. The game gives every exhaust
-// segment no motion (TrailSegmentMotionData.Stationary: the gas stays where it was released), so the flames, which ride
-// with the nozzle, are reprojected as gas left behind; in motion their history is rejected and the dither shows. Here
-// the hot ends of segments near the followed vessel move with it, each by its heat against the frame's hottest (fresh
-// exhaust glows; the glow fades as the gas cools, and cooler smoke keeps standing still): a prefix on UpdateBuffers,
-// which uploads the frame's segments and their motion. The port's shader edit (srb-flames.edits) keeps that motion
-// within 60 m of the camera, where the game fades a moving segment's motion out. A still-burning booster just staged
-// near the followed core rides with the core too, which is close at first and fades as they part.
+// segment no motion (TrailSegmentMotionData.Stationary, in VolumetricTrailRenderer.PrepareFrame: the gas stays where it
+// was released), so the flames, which ride with the nozzle, are reprojected as gas left behind; in motion their history
+// is rejected and the dither shows. Here the hot ends of segments near the followed vessel move with it, each by its
+// heat against the frame's hottest (fresh exhaust glows; the glow fades as the gas cools, and cooler smoke keeps
+// standing still): a prefix on UpdateBuffers, which uploads the frame's segments and their motion. The port's shader
+// edit (srb-flames.edits) keeps that motion within 60 m of the camera, where the game fades a moving segment's motion
+// out. A still-burning booster just staged near the followed core rides with the core too, which is close at first and
+// fades as they part.
 [Hook(Phase.Default, Switch = nameof(Settings.SmootherSrbFlames))]
 internal static class SrbFlames
 {

@@ -15,8 +15,8 @@ starts the game with `<game folder>/KSA`, and a loader that runs through `dotnet
 `<game folder>/KSA <loader>.dll -InstancePath <instance>`; the link and this start are a fixed interface.
 
 `KSA_PORT_PROGRAM` names the program the launcher runs (its full path), so the hooks' loader runs only in it, and when
-it is a mod loader, the game's Restart starts it again with its arguments. `STARMAP_INSTANCE_PATH` moves the game's documents
-folder, port settings included.
+it is a mod loader, the game's Restart starts it again with its arguments. `STARMAP_INSTANCE_PATH` moves the game's
+documents folder, port settings included.
 
 macOS's allocator reads its variables when the process starts, before the hooks' loader applies the port settings, so
 the launcher reads its one setting from `port-settings.toml` itself (the game's documents folder, or

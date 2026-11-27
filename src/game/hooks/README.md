@@ -46,7 +46,8 @@ phase by phase, and in a phase in the order of their names; a rule of order betw
 (`Phase`). A hook finds its targets by name and the code it changes by pattern: an instruction it expects exactly
 once, or the call that follows a field it knows. Its patches are undone if it stops, and anything else it changes in
 the game comes after its last lookup. When something isn't where it expects it, typically after a KSA update, the hook
-throws `Skip`. Everything that hook had changed is undone, and `console.log` says so:
+throws `Skip`. Everything that hook had changed is undone, and `console.log`, which has a line for every hook, says so.
+Some of its lines:
 
 ```text
 [hooks] Documents: off
@@ -69,10 +70,10 @@ throws `Skip`. Everything that hook had changed is undone, and `console.log` say
 ```
 
 A hook that throws anything else has a bug of its own: it is undone the same way, and `console.log` says `failed`,
-followed by the error and where it happened. While the game runs, the code the game calls of most hooks catches its own
+followed by the error and where it happened. While the game runs, the code the game calls of these hooks catches its own
 errors the same way (`Hooks.Fail`: the terrain cache, the ocean blending skip, the overlay skip, the textures loaded
-once, the far textures, the sounds kept on disk, the crew portraits, the HUD fit, the SRB flames,
-the baked Milky Way, the clutter resnap, the Resolution list, the Mac Port tab and its presets): the hook says `failed
+once, the far textures, the sounds kept on disk, the crew portraits, the HUD fit, the notch fit, the SRB flames, the
+baked Milky Way, the Resolution list, the Mac Port tab's patches and its presets): the hook says `failed
 while the game ran`, once, also from a worker thread, and hands the game its own behaviour from then on. The render
 scale changes the whole frame and can't hand it back halfway: an error there reaches the game. The game then runs as it
 would without that hook; the Mac Port tab shows the settings it does as unavailable, and a benchmark run fails, so a
@@ -81,17 +82,91 @@ takes; only the tumbling physics and the debris settling, off by default, change
 settled stays settled in a save, and one sunk inside a planet is gone.
 
 A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's bloom, MetalFX's cloud motion,
-dynamic resolution and its parts) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
+dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp cloud
+shadows' cloud light sweep) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
 of its own, which a benchmark run counts too; the hook stays on.
 
 ## The hooks' own parts
 
-| Hook | File | How |
-|---|---|---|
-| `Presets` | [`Presets.cs`](tab/Presets.cs) | the tab's Performance, Balanced and Quality, and Game Defaults with the same settings at their defaults (a new `GameSettings`, as the game's Reset makes; the table's defaults): each gives every game setting any of them sets (fields of `GameSettings` and `GameSettings.Graphics`, found by name when the game starts, each value checked against its type) and its port settings, the settings table's presets column. Performance caps the game's terrain textures at 2048 (`TerrainTextureCap`: the planets' textures loaded whole, the streamed colour maps' finest level, ground clutter; about 0.3 GB less graphics memory in the solar system). Auto Memory Saving, the second preset ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving)), is drawn with them and is independent of them: its values become pending as a card's do, with 8 GB of memory or less its limits on the game's texture and shadow sizes apply on top of any card, and a postfix on `GameSettings.LoadFromFile` applies them on a fresh install's first start (`KSA_PORT_FRESH`). In Fullscreen each also sets the Resolution to the size of the screen's desktop ([`Displays.cs`](Displays.cs): the GLFW shim's answer, the display's current mode or, while the game's Fullscreen has it switched, the one it had before), so the render scale alone sizes the 3D view and the display keeps its mode; Windowed and Borderless keep theirs. A preset's button sets them on the game's pending copy of its settings and as the tab's pending values, so the game's pending marks, Apply, Discard and restart popup handle them as any change. The card picked last is kept in the file (`preset`, saved with Apply, and set to a preset the settings come to match): a * on its name and a footnote under the cards count the settings that differ from it, and Auto Memory Saving's banner does the same while it is on |
-| `MacPortTab` | [`MacPortTab.cs`](tab/MacPortTab.cs), [`MacPortWidgets.cs`](tab/MacPortWidgets.cs) | the settings window's rail gets a tab first, in a group of its own (its arrays are read-only fields, so the methods that read them read longer copies, and `OnDrawUi`'s `NavRail` call draws two groups), whose rows are drawn with the game's own widgets once the content's body has begun. The rows come from the table of the port settings (`Contents/Resources/port-settings.txt`), their values from `port-settings.toml`, and what the game runs with from the environment the loader set. The tab's pending values go with the game's pending copy of its settings, so the game's pending marks, Apply, Discard, Reset and Close, and its "restart required on apply" popup, all count them. Apply writes the changed lines into the file; live settings take effect at once. Under Render Scale a line gives the 3D view's size in pixels with the upscaling and render scale shown, worked out as [`RenderScale.cs`](../changes/features/RenderScale.cs) does |
-| `GenericDetours` | [`GenericDetours.cs`](detours/GenericDetours.cs) | mods' Harmony patches on generic methods over reference types: on arm64, MonoMod stops at the method's instantiating stub, so the arguments arrive shifted by one or the patch never runs, and it crashes the game when a mod reads them. The first hook, so before any mod patches: each detour starts from the shared method, read from the stub's jump. It changes nothing in the game. It also keeps these patches running after tiered compilation, which x64 doesn't. As on x64, a patch on `M<string>` also runs for `M<object>`, and of patches on both only the last one runs. Limits: with arguments on the stack, direct calls skip the patch (the log says so); a shared method returning a struct through a return buffer, or a virtual method of a generic struct over a reference type, can't be patched (MonoMod's errors, with or without this); constructors aren't covered; a mod with its own copy of Harmony isn't covered; with the hooks off, it isn't applied |
-| `BenchmarkRun` | [`BenchmarkRun.cs`](BenchmarkRun.cs) | a postfix on `Program.OnFrame` gives the benchmark's runs every frame ([`../benchmark/Runs.cs`](../benchmark/Runs.cs)), with the hooks' log, the summary of what they applied and the game's restart: a run starts from the game's first frame when the game starts with `KSA_BENCH_OUT` naming a run's folder, whose `plan.json` holds the run's plan (`RunPlan`, written by `benchmark.sh`'s program), or from the Mac Port tab. A run in the game that is open saves it (to disk and in memory), sets the world to a new game's through the game's own loading (`Universe.DeserializeSave`), and loads the saved game again at the end; the benchmark then writes the report with the report program |
+| Hook | What it is |
+|---|---|
+| [`Presets`](#presets) | the tab's preset cards, and Auto Memory Saving's part in the game's settings |
+| [`MacPortTab`](#macporttab) | the Mac Port tab in the game's settings window |
+| [`GenericDetours`](#genericdetours) | mods' Harmony patches on generic methods, fixed for arm64 |
+| [`BenchmarkRun`](#benchmarkrun) | gives the benchmark's runs every frame |
+
+### `Presets`
+
+**File:** [`Presets.cs`](tab/Presets.cs)
+
+The tab's Performance, Balanced and Quality, and Game Defaults with the same settings at their defaults (a new
+`GameSettings`, as the game's Reset makes; the table's defaults): each gives every game setting any of them sets (fields
+of `GameSettings` and `GameSettings.Graphics`, found by name when the game starts, each value checked against its type)
+and its port settings, the settings table's presets column.
+
+Performance caps the game's terrain textures at 2048 (`TerrainTextureCap`: the planets' textures loaded whole, the
+streamed colour maps' finest level, ground clutter; about 0.3 GB less graphics memory in the solar system).
+
+Auto Memory Saving, the second preset ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving)), is
+drawn with them and is independent of them: its values become pending as a card's do, with 8 GB of memory or less its
+limits on the game's texture and shadow sizes apply on top of any card, and a postfix on `GameSettings.LoadFromFile`
+applies them on a fresh install's first start (`KSA_PORT_FRESH`).
+
+In Fullscreen each also sets the Resolution to the size of the screen's desktop ([`Displays.cs`](Displays.cs): the GLFW
+shim's answer, the display's current mode or, while the game's Fullscreen has it switched, the one it had before), so
+the render scale alone sizes the 3D view and the display keeps its mode; Windowed and Borderless keep theirs.
+
+A preset's button sets them on the game's pending copy of its settings and as the tab's pending values, so the game's
+pending marks, Apply, Discard and restart popup handle them as any change. The card picked last is kept in the file
+(`preset`, saved with Apply, and set to a preset the settings come to match): a * on its name and a footnote under the
+cards count the settings that differ from it, and Auto Memory Saving's banner does the same while it is on.
+
+### `MacPortTab`
+
+**Files:** [`MacPortTab.cs`](tab/MacPortTab.cs), [`MacPortWidgets.cs`](tab/MacPortWidgets.cs)
+
+The settings window's rail gets a tab first, in a group of its own (its arrays are read-only fields, so the methods that
+read them read longer copies, and `OnDrawUi`'s `NavRail` call draws two groups), whose rows are drawn with the game's
+own widgets once the content's body has begun.
+
+The rows come from the table of the port settings (`Contents/Resources/port-settings.txt`), their values from
+`port-settings.toml`, and what the game runs with from the environment the loader set.
+
+The tab's pending values go with the game's pending copy of its settings, so the game's pending marks, Apply, Discard,
+Reset and Close, and its "restart required on apply" popup, all count them. Apply writes the changed lines into the
+file; live settings take effect at once. Under the MetalFX row two boxes give the 3D view's size in pixels, as drawn and
+as shown, with the upscaling and render scale shown, worked out as
+[`RenderScale.cs`](../changes/features/RenderScale.cs) does.
+
+### `GenericDetours`
+
+**File:** [`GenericDetours.cs`](detours/GenericDetours.cs)
+
+Mods' Harmony patches on generic methods over reference types: on arm64, MonoMod stops at the method's instantiating
+stub, so the arguments arrive shifted by one or the patch never runs, and it crashes the game when a mod reads them.
+
+The first hook, so before any mod patches: each detour starts from the shared method, read from the stub's jump. It
+changes nothing in the game. It also keeps these patches running after tiered compilation, which x64 doesn't. As on x64,
+a patch on `M<string>` also runs for `M<object>`, and of patches on both only the last one runs.
+
+Limits: with arguments on the stack, direct calls skip the patch (the log says so); a shared method returning a struct
+through a return buffer, or a virtual method of a generic struct over a reference type, can't be patched (MonoMod's
+errors, with or without this); constructors aren't covered; a mod with its own copy of Harmony isn't covered; with the
+hooks off, it isn't applied.
+
+### `BenchmarkRun`
+
+**File:** [`BenchmarkRun.cs`](BenchmarkRun.cs)
+
+A postfix on `Program.OnFrame` gives the benchmark's runs every frame ([`../benchmark/Runs.cs`](../benchmark/Runs.cs)),
+with the hooks' log, the summary of what they applied and the game's restart: a run starts from the game's first frame
+when the game starts with `KSA_BENCH_OUT` naming a run's folder, whose `plan.json` holds the run's plan (`RunPlan`,
+written by `benchmark.sh`'s program), or from the Mac Port tab.
+
+A run in the game that is open saves it (to disk and in memory), sets the world to a new game's through the game's own
+loading (`Universe.DeserializeSave`), and loads the saved game again at the end; the benchmark then writes the run's
+record and report in the game's process, as `benchmark.sh`'s program does
+([`Finish.cs`](../../shared/benchmark/Finish.cs)).
 
 ## Settings
 
@@ -127,7 +202,8 @@ setting; those of the hooks:
 | `harmony_generic_detours` | off: without generic detours, to tell whether a mod's problem comes from them (Troubleshooting) |
 | `hooks` | off: the game starts without the hooks, but for a benchmark run, which they start |
 
-To find out which patch causes a problem, turn it off in the Mac Port tab (Optimizations, Memory), or set it in the file.
+To find out which patch causes a problem, turn it off in the Mac Port tab (Optimizations, Memory), or set it in the
+file.
 
 ## Build and test
 
@@ -137,8 +213,8 @@ references only. Harmony comes from the `Lib.Harmony` package on nuget.org, pinn
 [`../../../cmake/dependencies.cmake`](../../../cmake/dependencies.cmake).
 
 Before them, the build runs the port settings' generator's checks of the table against the hooks
-([`../../shared/settings/`](../../shared/settings/)): the hooks it names exist, and the hooks read the settings it
-says they do and no others; the build stops when they don't.
+([`../../shared/settings/`](../../shared/settings/)): the hooks it names exist and read the settings it says
+they do; the build stops when they don't.
 
 For the patches, the benchmark is the test. `--port` changes a port setting for one run, and the report lists the port
 settings and what the hooks did:
@@ -147,7 +223,7 @@ settings and what the hooks did:
 ./benchmark.sh --defaults --port hooks=false              # without the patches
 ./benchmark.sh --defaults --compare last                  # with them: faster, the same screenshots
 ./benchmark.sh measure --ab terrain_cache=false           # one of them against its absence, part by part
-./benchmark.sh --port upscaling=metalfx --port render_scale=0.5 --set antialiasing=None
+./benchmark.sh --port upscaling=metalfx --port render_scale=0.5 --set antialiasing=Disabled
 ```
 
 To see the game's code a patch works on, Harmony's `PatchProcessor.GetOriginalInstructions` lists a method's IL.

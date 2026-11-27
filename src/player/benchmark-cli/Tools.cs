@@ -133,8 +133,8 @@ public static partial class Program
         }
     }
 
-    // An Instruments trace of the run: per measured part (the signposts the driver set for the mod), the GPU time of the
-    // game's encoders by their names (KSA_MTL_LABELS) and by the GPU's channels, as Instruments measured it
+    // An Instruments trace of the run: per measured part (the signposts the driver set for the director), the GPU time
+    // of the game's encoders by their names (KSA_MTL_LABELS) and by the GPU's channels, as Instruments measured it
     private static int Trace(string dir)
     {
         dir = RunFiles.Data(dir);
