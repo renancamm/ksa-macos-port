@@ -10,8 +10,9 @@ namespace KsaPort.Cli;
 
 // The port's edits to the game's shaders (Content/Core/Shaders/): KSA compiles its GLSL shaders when it starts, so
 // the changes go into the sources. They are data, the .edits files in shader-edits/ next to the port's program, from
-// src/game/changes/ (README.md there describes the format): fixes/ the game needs on the port, features/ that a port
-// setting needs, optimizations/ that keep the same image, faster. Safe to run again: an edit made already is [OK].
+// src/game/changes/ (README.md there describes the format): fixes/ the game needs on the port, features/ that a
+// player's choice needs, optimizations/ that cost a player nothing (the same image faster, or smoother SRB flames).
+// Safe to run again: an edit made already is [OK].
 //
 // Each edit prints [FIXED], [OK] (made already) or [WARN] (the code around it changed in this KSA version: either
 // RocketWerkz fixed the bug, or the edit needs an update). An edit that skips work comes after a check of the code that
