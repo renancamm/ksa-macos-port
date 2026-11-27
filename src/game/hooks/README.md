@@ -161,11 +161,11 @@ hooks off, it isn't applied.
 A postfix on `Program.OnFrame` gives the benchmark's runs every frame ([`../benchmark/Runs.cs`](../benchmark/Runs.cs)),
 with the hooks' log, the summary of what they applied and the game's restart: a run starts from the game's first frame
 when the game starts with `KSA_BENCH_OUT` naming a run's folder, whose `plan.json` holds the run's plan (`RunPlan`,
-written by `benchmark.sh`'s program), or from the Mac Port tab.
+written by the benchmark's program), or from the Mac Port tab.
 
 A run in the game that is open saves it (to disk and in memory), sets the world to a new game's through the game's own
-loading (`Universe.DeserializeSave`), and loads the saved game again at the end; the benchmark then writes the run's
-record and report in the game's process, as `benchmark.sh`'s program does
+loading (`Universe.DeserializeSave`), and loads the saved game again at the end; the run then writes its record and
+report in the game's process, as the benchmark's program does for a run it starts
 ([`Finish.cs`](../../shared/benchmark/Finish.cs)).
 
 ## Settings

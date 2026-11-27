@@ -1,7 +1,7 @@
 // The end of a run: its record (run.json) made from what it left (plan.json, the run's store, the game's logs, the
-// screenshots), then its report (report.md, report.html) and the zip to share. Both hosts call it: benchmark.sh's
-// program after the game, and the Mac Port tab's runs in the game. It changes nothing it reads, so a run can be finished
-// again when a summary or a check improves.
+// screenshots), then its report (report.md, report.html) and the zip to share. Both hosts call it: the benchmark's
+// program after the game, and the Mac Port tab's runs in the game. It changes nothing it reads, so a run can be
+// finished again when a summary or a check improves.
 using System;
 using System.Collections.Generic;
 using System.Globalization;

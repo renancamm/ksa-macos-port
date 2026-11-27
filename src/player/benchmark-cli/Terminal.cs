@@ -1,5 +1,6 @@
-// What the report program prints: its Markdown laid out for a terminal. Tables get aligned columns, their separator goes,
-// and **bold** is bold on a terminal and plain text elsewhere (a file, a pipe), so the output reads the same in both.
+// What the benchmark's program prints: its Markdown laid out for a terminal. Tables get aligned columns, their
+// separator goes, and **bold** is bold on a terminal and plain text elsewhere (a file, a pipe), so the output reads the
+// same in both.
 using System;
 using System.Collections.Generic;
 using System.Linq;

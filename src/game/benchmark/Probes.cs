@@ -598,7 +598,7 @@ internal sealed class CameraLogProbe : Probe
 
 // A picture of the game's window at every checkpoint, after its screenshot, with what macOS draws over the game (Apple's
 // Metal Performance HUD), which the driver's screenshots can't have: the window event names the checkpoint and the
-// window's number, benchmark.sh's program takes the picture (screencapture) and answers with the windowed event. The
+// window's number, the benchmark's program takes the picture (screencapture) and answers with the windowed event. The
 // checkpoint holds a few seconds before it asks, and until the answer, at most a minute.
 internal sealed class WindowProbe(int session, ProbeContext context) : Probe
 {

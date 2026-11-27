@@ -2,7 +2,7 @@
 //
 // The runs in the game start it (Runs.cs, after every frame the hooks give them) with a run's plan (RunPlan, in
 // src/shared/benchmark/): when the game starts with KSA_BENCH_OUT naming a run's folder that holds it as plan.json,
-// which benchmark.sh's program writes, or with the same plan from the Mac Port tab in the game's settings. Without a
+// which the benchmark's program writes, or with the same plan from the Mac Port tab in the game's settings. Without a
 // folder and a script (or explore mode) there is nothing to play. It measures nothing itself: what happens goes into the
 // run's store (Store.cs) as events (Events.cs; a heartbeat every second, so a game that hangs shows) and every frame
 // (Frames.cs), marked with the part it counts in, and the run's record is made from them when it ends (Finish.cs). Every

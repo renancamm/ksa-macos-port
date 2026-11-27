@@ -43,7 +43,7 @@ The BRUTAL libraries contain these components, each listed with its licence text
 BRUTAL's notice, as its licence asks: *This product is built with BRUTAL, a game development framework by Ahwoo
 Limited, used under the BRUTAL License v1.0. www.ahwoo.com/brutal*. It is in `Licenses/brutal/NOTICE.txt`.
 
-The benchmark's director, report program, tests and vehicles (`Benchmark/`) are this project's. The director and the
+The benchmark's director, program, tests and vehicles (`Benchmark/`) are this project's. The director and the
 hooks are compiled against KSA's assemblies but contain none of them.
 
 ## In this repository

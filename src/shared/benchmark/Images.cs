@@ -1,6 +1,6 @@
 // Screenshots as pixels: a small PNG reader and writer (8-bit RGB and RGBA without interlacing, as the driver writes
 // them) and the comparison of two images block by block. Shared by the benchmark's director, which waits for the view
-// to stop changing before a screenshot in fast mode, and the report program, which compares the screenshots of two
+// to stop changing before a screenshot in fast mode, and the benchmark's program, which compares the screenshots of two
 // runs.
 //
 // The comparison works on blocks of pixels rather than single pixels: terrain detail, grass and the clouds' temporal

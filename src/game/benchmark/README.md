@@ -544,7 +544,7 @@ comparison of two runs, the triggers' rules, a study's file, a probe's counters,
 [`command.sh`](../../player/benchmark-cli/tests/command.sh) plays
 [`benchmark.sh`](../../player/port-folder/benchmark.sh) against a stand-in for the game that writes the run's store as
 the director does: its commands, what it refuses, and a run that passes, crashes, hangs or is stopped.
-[`../../player/benchmark-cli/`](../../player/benchmark-cli/) holds `benchmark.sh`'s program, compiled against nothing of
+[`../../player/benchmark-cli/`](../../player/benchmark-cli/) holds the benchmark's program, compiled against nothing of
 the game.
 
 ### Changing the tests
@@ -596,4 +596,4 @@ the Tour, `calibrate` its test again.
 | `~/Documents/My Games/Kitten Space Agency/benchmarks/<date>/data/` | the results: `report.md`, `run.json` (the record), `run.db` and `host.db` (the run's store), `plan.json`, the screenshots, the run's `settings.toml`, `game.log` (`game-<n>.log` for a later game of the run), `stuck.txt` from a stuck game, `compare.md` and `diff/` after a comparison, `timeline.pftrace` and `timeline.js` (the report's Open Timeline) after `profile` or `timeline`, `profile.md` after `profile`, `caught/` with what the triggers kept, and what the tools wrote |
 | `~/Documents/My Games/Kitten Space Agency/benchmarks/baselines.json`, `noise/`, `studies/` | the baselines' names, the noise profiles `calibrate` measured on this Mac, and the studies' folders |
 | `~/Library/Caches/Kitten Space Agency/benchmark/instance/` | the game's documents folder for a run that starts the game |
-| `Contents/Resources/Benchmark/` in the app | the director, `benchmark.sh`'s program, the tests, their vehicles and noise profiles |
+| `Contents/Resources/Benchmark/` in the app | the director, the benchmark's program, the tests, their vehicles and noise profiles |
