@@ -105,6 +105,9 @@ internal static class RenderScale
         harmony.Patch(Find.Method(typeof(UiCoverageMaskSystem), "ReplayDrawData"), transpiler: maskScale);
         // The render scale runs on without it, the glow wider below 100 % and narrower above
         Hooks.Part("Render scale's bloom", () => ApplyBloom(harmony));
+        // And without it, with the view drawn at under half the window's size, a far sun's glow wider
+        Hooks.Part("Render scale's sun glow", () => harmony.Patch(Find.Method(typeof(Program), nameof(Program.UpdateShaderData)),
+            transpiler: new HarmonyMethod(typeof(RenderScale), nameof(SunGlowTranspiler))));
         // The frame's level and Steady Frame Rate's rate steps, which work without MetalFX too (the full size their
         // lowest level); the game's sizes at a level only with MetalFX, which alone draws below the render size, and
         // Dynamic Resolution (or the experiment dynamic_level)
@@ -342,28 +345,48 @@ internal static class RenderScale
         return ref _maskScale;
     }
 
-    [ThreadStatic] private static bool _mainView;
+    // Whether the shaders get the window's height beside the drawn image's: also at a render scale of 1 drawn at a
+    // dynamic resolution's lower level
+    private static bool WindowHeightGiven => (Scaled || DynamicResolution.Active) && Window != int2.Zero;
 
-    private static void ShaderDataPrefix(IViewport viewport) => _mainView = viewport.Type == ViewportType.Main;
+    // The drawn image's height over the window's, for the view whose shader data the game is filling (1 where the
+    // shaders don't get the window's height, and for every view but the main one)
+    [ThreadStatic] private static float _drawnShare;
 
-    // The sun's radius, measured on the camera (the window), is stored in render pixels (the glow's follows from it)
+    private static void ShaderDataPrefix(IViewport viewport) =>
+        _drawnShare = viewport.Type == ViewportType.Main && WindowHeightGiven
+            ? (float)RenderSize(viewport.GetCamera()).Y / Window.Y : 1f;
+
+    // The sun's radius, measured on the camera (the window), is stored in the pixels drawn, since the shaders divide it
+    // by the drawn image's size. Their rules that read it as a count of pixels get the window's back from the same two
+    // heights (window-size.edits)
     private static IEnumerable<CodeInstruction> SunRadiusTranspiler(IEnumerable<CodeInstruction> instructions)
     {
         var code = instructions.ToList();
         var field = Find.Field(typeof(SunFlareData), nameof(SunFlareData.ScreenspaceSunRadius));
         int at = Find.Once(code, c => c.StoresField(field), "the sun's radius");
-        code.Insert(at, new CodeInstruction(OpCodes.Call, Find.Method(typeof(RenderScale), nameof(SunRadius))));
+        code.Insert(at, new CodeInstruction(OpCodes.Call, Find.Method(typeof(RenderScale), nameof(DrawnPixels))));
         return code;
     }
 
-    public static float SunRadius(float pixels)
+    // The glow's radius is a multiple of the sun's and at least 100 pixels: that floor, the 100 loaded between the two
+    // radii's stores, is a count of the window's pixels too, and is converted like the radius it is compared with
+    private static IEnumerable<CodeInstruction> SunGlowTranspiler(IEnumerable<CodeInstruction> instructions)
     {
-        if (!_mainView)
-            return pixels;
-        // In the pixels drawn: the render scale's, and dynamic resolution's level of them
-        float render = Scaled ? pixels * (float)Settings.RenderScale : pixels;
-        return render * DynamicResolution.Share;
+        var code = instructions.ToList();
+        var radius = Find.Field(typeof(SunFlareData), nameof(SunFlareData.ScreenspaceSunRadius));
+        var glow = Find.Field(typeof(SunFlareData), nameof(SunFlareData.ScreenspaceGlowRadius));
+        int from = Find.Once(code, c => c.StoresField(radius), "the sun's radius");
+        int to = Find.Once(code, c => c.StoresField(glow), "the sun's glow radius");
+        int floor = to > from ? code.FindLastIndex(to, to - from, c => c.opcode == OpCodes.Ldc_R4 && c.operand is 100f) : -1;
+        if (floor < 0)
+            throw new Skip("the sun's glow radius no longer has a floor of 100 pixels");
+        code.Insert(floor + 1, new CodeInstruction(OpCodes.Call, Find.Method(typeof(RenderScale), nameof(DrawnPixels))));
+        return code;
     }
+
+    // A count of the window's pixels as one of the drawn image's
+    public static float DrawnPixels(float pixels) => pixels * _drawnShare;
 
     // The bloom (the game's Global Bloom and Threshold Bloom, KawaseBloomRenderer, main view only) blurs through a chain
     // of images each half the size of the one before, from the render size down to about 100 pixels high, and spreads
@@ -457,8 +480,7 @@ internal static class RenderScale
         if (viewport.Type != ViewportType.Main)
             return;
         int slot = viewport.ShaderSlot;
-        // Also at a render scale of 1 drawn at a dynamic resolution's lower level
-        if ((Scaled || DynamicResolution.Active) && Window != int2.Zero)
+        if (WindowHeightGiven)
             _outputHeight(ref _cameraData()[slot]) = Window.Y;
         if (Upscale.Wanted)
             Upscale.UpdateCamera(viewport, ref _cameraData()[slot]);

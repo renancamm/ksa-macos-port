@@ -81,9 +81,9 @@ release can't pass its test with a hook skipped or failed. The patches change wh
 takes; only the tumbling physics and the debris settling, off by default, change what the game simulates: a piece that
 settled stays settled in a save, and one sunk inside a planet is gone.
 
-A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's bloom, MetalFX's cloud motion,
-dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp cloud
-shadows' cloud light sweep) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
+A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's bloom and sun glow, MetalFX's cloud
+motion, dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp
+cloud shadows' cloud light sweep) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
 of its own, which a benchmark run counts too; the hook stays on.
 
 ## The hooks' own parts
