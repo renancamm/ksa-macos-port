@@ -474,7 +474,7 @@ VKFN(void) vkGetPhysicalDeviceFeatures2(VkPhysicalDevice, VkPhysicalDeviceFeatur
         }
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: {
             auto* o = (VkPhysicalDeviceVulkan12Features*)s;
-            ON(samplerMirrorClampToEdge); ON(drawIndirectCount); ON(storageBuffer8BitAccess);
+            ON(samplerMirrorClampToEdge); ON(storageBuffer8BitAccess);
             ON(uniformAndStorageBuffer8BitAccess); ON(shaderFloat16); ON(shaderInt8); ON(descriptorIndexing);
             ON(shaderSampledImageArrayNonUniformIndexing); ON(shaderStorageBufferArrayNonUniformIndexing);
             ON(shaderStorageImageArrayNonUniformIndexing); ON(shaderUniformBufferArrayNonUniformIndexing);

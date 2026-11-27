@@ -277,7 +277,8 @@ KSA doesn't use these, so the driver doesn't implement them:
 - render passes with more than one subpass, `vkCmdClearAttachments`, `vkCmdResolveImage`, and `vkCmdDispatchBase` with
   a base;
 - secondary command buffers, and a command buffer submitted again without recording it again;
-- indexed triangle fans, 8-bit indices, non-indexed indirect tessellated draws, and culling both faces;
+- indexed triangle fans, 8-bit indices, non-indexed indirect tessellated draws, indirect draws that read their count
+  from a buffer (`drawIndirectCount`), and culling both faces;
 - query pools other than timestamps;
 - any-hit shaders (the instances must be opaque), hit and miss shaders that trace rays or call callables, and
   acceleration structure geometry other than triangles;
