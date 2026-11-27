@@ -49,8 +49,6 @@ public static class App
             var ini = Path.Combine(old, "Contents", "Resources", "imgui.ini");
             if (File.Exists(ini))
                 Tool.Run("cp", ini, Path.Combine(target, "Contents", "Resources") + "/");
-            if (Directory.Exists(Path.Combine(old, "Contents", "Resources", "StarMap")))
-                Output.Info(StarMapGone);
             var trash = Path.Combine(PortFolder.Home, ".Trash");
             Directory.CreateDirectory(trash);
             Tool.Run("mv", old, Path.Combine(trash, $"{PortFolder.AppName} {oldVersion} {DateTime.Now:yyyyMMdd-HHmmss}.app"));
@@ -66,12 +64,6 @@ public static class App
         if (PortFolder.AppVersion(app).Length == 0)
             throw new PortException($"{app} is not an app made by this port.");
         InstallPortFiles(Path.Combine(app, "Contents"));
-        var starMap = Path.Combine(app, "Contents", "Resources", "StarMap");
-        if (Directory.Exists(starMap))
-        {
-            Remove(starMap);
-            Output.Info(StarMapGone);
-        }
         Touch(app);
     }
 
@@ -147,9 +139,6 @@ public static class App
             """);
         Tool.Run("/usr/bin/plutil", "-lint", plist);
     }
-
-    // An app with Contents/Resources/StarMap loses it: mods start through Borea
-    private const string StarMapGone = "The app's StarMap is removed: mods start through Borea 0.6.16 or newer (the README's Mods section).";
 
     public static void Remove(string path)
     {
