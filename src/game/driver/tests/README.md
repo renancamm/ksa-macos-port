@@ -8,11 +8,13 @@ driver, into `deps/build/cmake/src/game/driver/tests/`.
 |---|---|---|
 | `driver-smoke` | an instance and a device on the Mac's GPU, buffers in host-visible memory, a fill and a copy in a command buffer, a submit, a fence, the copy read back | after every build (`build.sh`) |
 | `msl-patches` | the text rewrites of translated MSL (`shaders/mslpatch.cpp`), on small shaders written for the test: uniform structs read in place, early fragment tests, an override's specialization values, intersectors, a struct's fields | after every build |
+| `frame-rate` | the Frame Rate section's controller (`presentation/framerate.h`) on frames of its own: a light scene stays at the full size, a heavy one goes down within 20 frames to a level that holds 60 and stays there, two slow frames in a row every 5-16 frames change nothing, a scene no level helps steps to 40 once, a heavy moment that passes comes back to the full size, 40 comes back to 60 (at the full size, and at a lower level after a scene that needed one), and the model expects less time at a lower level, never under half | after every build |
 | `shader-corpus` | every translation of a recorded run again: its key from the recorded inputs, its MSL against the recorded one, Metal's compile of it | by hand, on a recorded corpus |
 
 ```bash
 ctest --test-dir deps/build/cmake -R driver-smoke # the smoke test
 ctest --test-dir deps/build/cmake -R msl-patches  # the MSL rewrites
+ctest --test-dir deps/build/cmake -R frame-rate   # the frame rate controller
 ctest --test-dir deps/build/cmake -L corpus     # the shader corpus test
 ```
 

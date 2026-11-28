@@ -258,6 +258,19 @@ static uint64_t textureId(VkImageView v) {
     return view && view->mtl ? view->mtl.gpuResourceID._impl : 0;
 }
 
+// Whether a slot holds a dynamic image's texture now (under g_desc.m)
+static void noteLevelSlot(KDescriptorSet* s, uint32_t slot, bool dynamic) {
+    auto it = std::find(s->levelSlots.begin(), s->levelSlots.end(), slot);
+    if (dynamic && it == s->levelSlots.end()) s->levelSlots.push_back(slot);
+    else if (!dynamic && it != s->levelSlots.end()) s->levelSlots.erase(it);
+    s->levelSlotCount.store((uint32_t)s->levelSlots.size(), std::memory_order_relaxed);
+}
+
+void kmtlLevelSlots(const KDescriptorSet* s, std::vector<uint32_t>* out) {
+    std::lock_guard<std::mutex> lock(g_desc.m);
+    out->assign(s->levelSlots.begin(), s->levelSlots.end());
+}
+
 static void writeOne(KDescriptorSet* s, const KBinding* b, uint32_t elem, VkDescriptorType type,
                      const VkDescriptorImageInfo* ii, const VkDescriptorBufferInfo* bi, const VkBufferView* tb) {
     uint64_t* slots = s->slots();
@@ -268,7 +281,7 @@ static void writeOne(KDescriptorSet* s, const KBinding* b, uint32_t elem, VkDesc
         break;
     case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
         slots[b->id + elem] = textureId(ii->imageView);
-        if (kmtlDynamicView(ii->imageView)) s->levelTextures = true;
+        noteLevelSlot(s, b->id + elem, kmtlDynamicView(ii->imageView));
         if (b->immutableSamplers.empty() && ii->sampler)
             slots[b->samplerId + elem] = ((KSampler*)ii->sampler)->mtl.gpuResourceID._impl;
         break;
@@ -276,7 +289,7 @@ static void writeOne(KDescriptorSet* s, const KBinding* b, uint32_t elem, VkDesc
     case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
     case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
         slots[b->id + elem] = textureId(ii->imageView);
-        if (kmtlDynamicView(ii->imageView)) s->levelTextures = true;
+        noteLevelSlot(s, b->id + elem, kmtlDynamicView(ii->imageView));
         break;
     case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
     case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
@@ -344,10 +357,14 @@ VKFN(void) vkUpdateDescriptorSets(VkDevice, uint32_t writeCount, const VkWriteDe
         const KBinding* sb = src->layout->find(cp.srcBinding);
         const KBinding* db = dst->layout->find(cp.dstBinding);
         if (!sb || !db) continue;
-        if (src->levelTextures) dst->levelTextures = true;
         for (uint32_t i = 0; i < cp.descriptorCount; i++) {
             uint64_t& to = dst->slots()[db->id + cp.dstArrayElement + i];
             uint64_t from = src->slots()[sb->id + cp.srcArrayElement + i];
+            if (!src->levelSlots.empty() || !dst->levelSlots.empty()) {
+                const auto& at = src->levelSlots;
+                noteLevelSlot(dst, db->id + cp.dstArrayElement + i,
+                              std::find(at.begin(), at.end(), sb->id + cp.srcArrayElement + i) != at.end());
+            }
             uint64_t zero = g_zeroPageAddress.load(std::memory_order_relaxed);
             if (zero && isBuffer(db->type)) {
                 dst->destroyedSlots += (from == zero) - (to == zero);

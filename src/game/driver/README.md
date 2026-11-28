@@ -209,13 +209,13 @@ vertex buffer n.
 
 ## Source files
 
-The driver is in folders by layer. Each layer but `setup/`, whose declarations are in `kmtl.h` itself, has a header
-that `kmtl.h` includes: a file includes `kmtl.h` and sees every layer's types and the functions the layers call each
-other by (named `kmtl*`). The shader rewrites' headers (`translate.h`, `mslpatch.h`, `rtspirv.h`, `tessspirv.h`) are
-included only by their callers. A function only the files of one folder share is in that folder's header too
-(`compile.h` for the pipelines). `kmtl.h` also has
-the rules every file follows: how the driver's own exports are named, what each log level holds, how an entry point
-starts, how a file keeps its state, the order the driver's locks are taken in, and what Metal's handlers may do.
+The driver is in folders by layer. Each layer but `setup/`, whose declarations are in `kmtl.h` itself, has a header that
+`kmtl.h` includes: a file includes `kmtl.h` and sees every layer's types and the functions the layers call each other by
+(named `kmtl*`). The shader rewrites' headers (`translate.h`, `mslpatch.h`, `rtspirv.h`, `tessspirv.h`) and the frame
+rate controller's (`framerate.h`) are included only by their callers. A function only the files of one folder share is
+in that folder's header too (`compile.h` for the pipelines). `kmtl.h` also has the rules every file follows: how the
+driver's own exports are named, what each log level holds, how an entry point starts, how a file keeps its state, the
+order the driver's locks are taken in, and what Metal's handlers may do.
 
 | Folder, file | What it holds |
 |---|---|
@@ -261,7 +261,7 @@ starts, how a file keeps its state, the order the driver's locks are taken in, a
 | `presentation/interpolate.mm` | MetalFX: frame interpolation at present, the scene before the UI (`vkCmdMarkUiKSA`) |
 | `presentation/rayhistory.mm` | MetalFX: the cockpit's ray-traced lighting with a history of its own |
 | `presentation/gpuclock.mm` | the GPU's clock from IOReport, for the frame rate's GPU times under paced frames |
-| `presentation/framerate.mm` | the Frame Rate section's controller: Steady Frame Rate's rate steps (`lower_rate_under_heavy_load`) and dynamic resolution's level each frame |
+| `presentation/framerate.mm`, `framerate.h` | the Frame Rate section's controller: Steady Frame Rate's rate steps (`lower_rate_under_heavy_load`) and dynamic resolution's level each frame; its choice (`KFrameRateController`, which the tests run too) apart from the driver around it |
 | `diagnostics/instruments.mm` | what is measured at each present: frame log, screenshots, exits, the benchmark's interface, frame captures, signposts |
 | `diagnostics/drain.mm` | the benchmark's drain: what is measured, as records for its run's store |
 | `diagnostics/passdump.mm` | one frame's images, pass by pass (`ksaMtlPassDump`) |
@@ -348,10 +348,11 @@ CMake's.
 
 ## Test
 
-Three tests run without the game ([`tests/`](tests/)). `build.sh` runs two of them after every build: the smoke test, a
-fill and a copy on the GPU through the driver alone, and the tests of the MSL rewrites. The shader corpus test
-translates and compiles again every shader the game had the driver translate in a recorded run, and fails when a
-translation changed or doesn't compile: run it before and after a change to the translation or the pipelines.
+Four tests run without the game ([`tests/`](tests/)). `build.sh` runs three of them after every build: the smoke test, a
+fill and a copy on the GPU through the driver alone, the tests of the MSL rewrites, and the frame rate controller's,
+which runs it on scenes of its own frame times. The shader corpus test translates and compiles again every shader the
+game had the driver translate in a recorded run, and fails when a translation changed or doesn't compile: run it before
+and after a change to the translation or the pipelines.
 
 To see what a change does across the game, run the [benchmark](../benchmark/README.md) before and after it
 (`dist/ksa-macos-port/benchmark.sh`): `check` is the quick way, the Mixed Test compared with a baseline, screenshots as

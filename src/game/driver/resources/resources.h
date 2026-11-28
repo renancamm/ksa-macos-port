@@ -101,8 +101,9 @@ void kmtlDynamicRect(double sx, double sy, int64_t x, int64_t y, int64_t w, int6
                      int64_t* x0, int64_t* y0, int64_t* x1, int64_t* y1);
 int32_t kmtlDynamicPoint(int32_t v, double s);
 id<MTLTexture> kmtlViewTexture(KImageView* v, id<MTLTexture> tex, MTLPixelFormat format = MTLPixelFormatInvalid);
-bool kmtlDynamicView(VkImageView view);                       // a view of a dynamic image
-void kmtlDynamicTranslate(const KSetLayout* l, uint64_t* slots);  // a set's copy: its textures at the frame's level
+bool kmtlDynamicView(VkImageView view);  // a view of a dynamic image
+// A set's copy: its dynamic slots' textures at the frame's level
+void kmtlDynamicTranslate(const struct KDescriptorSet* s, uint64_t* slots);
 uint32_t kmtlDynamicLevelNow();  // the level the frame being presented was drawn at
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -196,8 +197,11 @@ struct KDescriptorSet {
     uint32_t destroyedBinding = 0;            // the last of them, for the log
     uint32_t destroyedBytes = 0;
     std::atomic<bool> destroyedReported{false};
-    // Holds a dynamic image's texture (dynamicresolution.mm): bound through a copy that takes the frame's level
-    std::atomic<bool> levelTextures{false};
+    // The slots that hold a dynamic image's texture (dynamicresolution.mm): a set with any is bound through a copy whose
+    // textures there are the frame's level's. Under g_desc.m (with update-after-bind, a set may be written while another
+    // thread binds it); their count without it
+    std::vector<uint32_t> levelSlots;
+    std::atomic<uint32_t> levelSlotCount{0};
     uint64_t* slots() const { return (uint64_t*)base; }
     uint32_t* sizes() const { return (uint32_t*)(base + layout->slotCount * 8); }
     ~KDescriptorSet() { if (layout) layout->release(); }
@@ -206,6 +210,7 @@ struct KDescriptorSet {
 extern std::atomic<uint64_t> g_zeroPageAddress;  // where descriptors left on a destroyed buffer point; 0 until one is
 void kmtlForgetBuffer(KBuffer* b);
 void kmtlReportDestroyedBuffer(KDescriptorSet* s, uint32_t setIndex);
+void kmtlLevelSlots(const KDescriptorSet* s, std::vector<uint32_t>* out);  // a copy of its levelSlots, under g_desc.m
 
 struct KPipelineLayout {
     std::vector<KSetLayout*> sets;

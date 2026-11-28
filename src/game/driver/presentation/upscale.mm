@@ -171,7 +171,7 @@ struct UpscaleState {
     // Dynamic resolution's levels through the spatial scaler, one made for each level's size (width << 32 | height), as
     // MetalFX's spatial scaler doesn't take a smaller content to the whole output (the temporal one does): it scales by
     // its input and output sizes, and with less content it fills only that share of the output, the rest smeared from
-    // the content's edge. Made at a level's first frame, kept until the sizes change (nil: MetalFX made none)
+    // the content's edge. Made with the whole input's, kept until the sizes change (nil: MetalFX made none)
     std::unordered_map<uint64_t, id<MTLFXSpatialScaler>> spatialAt;
     uint32_t inW = 0, inH = 0, outW = 0, outH = 0;
     // The game's image and the output's formats, which the scalers are made for (KSA 2026.11.10 draws its main view in
@@ -200,8 +200,12 @@ struct UpscaleState {
 UpscaleState& g_up = *new UpscaleState;  // never destroyed: releasing a scaler at exit aborts in MetalFX's MPSGraph teardown
 }
 
+static id<MTLFXSpatialScaler> spatialFor(id<MTLDevice> d, uint32_t cw, uint32_t ch);
+
+// The scalers for these sizes and formats, and with dynamic resolution for its levels (g_up.m held)
 static bool prepare(KDevice* dev, uint32_t inW, uint32_t inH, uint32_t outW, uint32_t outH, bool spatial,
-                    MTLPixelFormat colorFormat, MTLPixelFormat outFormat, float minContent) {
+                    MTLPixelFormat colorFormat, MTLPixelFormat outFormat, const KFrameRateLevels& levels) {
+    float minContent = levels.leastShare();
     if (g_up.failed) return false;
     id<MTLDevice> d = dev->mtl;
     if (!g_up.motion) {
@@ -236,6 +240,10 @@ static bool prepare(KDevice* dev, uint32_t inW, uint32_t inH, uint32_t outW, uin
         sd.inputWidth = inW; sd.inputHeight = inH; sd.outputWidth = outW; sd.outputHeight = outH;
         sd.colorProcessingMode = MTLFXSpatialScalerColorProcessingModeHDR;
         g_up.spatial = [sd newSpatialScalerWithDevice:d];
+        // Every level's scaler made ahead, so that a level's first frame makes none (0.5-1.2 ms each on an M5)
+        if (g_up.spatial)
+            for (uint32_t i = 1; i < levels.count; i++)
+                spatialFor(d, kmtlDynamicScaled(inW, levels.parts[i]), kmtlDynamicScaled(inH, levels.parts[i]));
     } else {
         MTLFXTemporalScalerDescriptor* td = [MTLFXTemporalScalerDescriptor new];
         float most = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:d];
@@ -510,7 +518,7 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
     bool spatial = (info->flags & kUpscaleSpatial) || !depth;
     uint32_t outW = (uint32_t)out->mtl.width, outH = (uint32_t)out->mtl.height;
     // Read before g_up.m is taken: the controller's lock, g_fr.m, is above it (kmtl.h, "Threads and locks")
-    float minContent = kmtlFrameRateMinContent();
+    KFrameRateLevels levels = kmtlFrameRateLevels();
     std::lock_guard<std::mutex> lock(g_up.m);
     // The last image counts only from the frame just before, through MetalFX Temporal: a stretched or spatial frame
     // in between leaves it older
@@ -519,7 +527,7 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
     uint32_t cw, ch;
     contentSize(info, color, depth, spatial, &cw, &ch);
     bool ready = prepare(cb->device, info->inputWidth, info->inputHeight, outW, outH, spatial, color->mtl.pixelFormat,
-                         out->mtl.pixelFormat, minContent);
+                         out->mtl.pixelFormat, levels);
     id<MTLFXSpatialScaler> spatialScaler = ready && spatial ? spatialFor(cb->device->mtl, cw, ch) : nil;
     // A level's scaler takes a texture of its size only (a level whose texture wasn't placed keeps the full one): else
     // the stretch, which reads the content as it is

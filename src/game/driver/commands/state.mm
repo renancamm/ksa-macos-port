@@ -33,7 +33,7 @@ VKFN(void) vkCmdBindDescriptorSets(VkCommandBuffer commandBuffer, VkPipelineBind
         if (!s || idx >= kMaxSets) continue;
         if (s->destroyedSlots.load(std::memory_order_relaxed)) kmtlReportDestroyedBuffer(s, idx);
         KSetLayout* l = s->layout;
-        bool levels = s->levelTextures.load(std::memory_order_relaxed);
+        bool levels = s->levelSlotCount.load(std::memory_order_relaxed) != 0;
         if (l->dynamicCount == 0 && !levels) {
             bound[idx].buffer = s->buffer;
             bound[idx].offset = s->offset;
@@ -52,7 +52,7 @@ VKFN(void) vkCmdBindDescriptorSets(VkCommandBuffer commandBuffer, VkPipelineBind
                 uint32_t slot = l->dynamicSlots[d];
                 if (slots[slot] && slots[slot] != g_zeroPageAddress.load(std::memory_order_acquire)) slots[slot] += dynOffsets[dynUsed];
             }
-            if (levels) kmtlDynamicTranslate(l, slots);
+            if (levels) kmtlDynamicTranslate(s, slots);
             bound[idx].buffer = at.buffer;
             bound[idx].offset = at.offset;
         }
