@@ -6,6 +6,9 @@
 //   ksa-metal-tests msl
 //       The text rewrites of translated MSL (shaders/mslpatch.cpp) on small shaders written for them: each rewrite
 //       where its pattern is, and the text unchanged where it isn't.
+//   ksa-metal-tests frame-rate
+//       The Frame Rate section's controller (presentation/framerate.h) on frames of its own, each scene a load of the
+//       frame and its level: the levels and rate steps it chose, against what each scene needs.
 //   ksa-metal-tests corpus [--update] [--out <dir>] <corpus>
 //       Every translation of a shader corpus (KSA_MTL_SHADER_CORPUS) again: its key from the recorded inputs (the
 //       record holds everything that shapes it), its MSL against the recorded one, and Metal's compile of it. A changed
@@ -13,8 +16,11 @@
 //       --update records it instead.
 //
 // Exits with 1 when a test fails.
+#include "presentation/framerate.h"
 #include "shaders/mslpatch.h"
 #include "shaders/translate.h"
+#include <deque>
+#include <functional>
 #include <mach-o/dyld.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -343,6 +349,137 @@ static int corpus(const std::string& dir, const std::string& outDir, bool update
     return failed.empty() && (changed.empty() || update) ? 0 : 1;
 }
 
+// The Frame Rate section's controller (presentation/framerate.h) on frames of its own: each frame's GPU time from a load
+// of the frame and its level, which arrives two frames after the frame begins, as the game's presents complete; Steady
+// Frame Rate's steps at 60, 40 and 30 FPS on a 120 Hz display, the lowest level that of MetalFX Temporal on a Retina
+// display (43), the GPU's clock known
+namespace {
+struct Run {
+    uint32_t changes = 0, rateSteps = 0, level = kDynamicParts;
+    double frameMs = 0;
+    std::vector<uint32_t> levels;  // each frame's
+    std::vector<double> rates;     // each frame's frame time
+};
+
+// A frame's GPU time: what stays at every level and what follows the pixels, at the full size
+using Load = std::function<void(uint64_t frame, double* fixed, double* pixels)>;
+
+Run simulate(uint64_t frames, const Load& load) {
+    const double steps[] = {1000.0 / 60, 25.0, 1000.0 / 30};
+    KFrameRateController c;
+    c.start(43, true, true);
+    std::deque<KFrameRateController::Sample> inFlight;
+    std::deque<KFrameRateController::Sample> done;  // the newest first
+    uint32_t level = kDynamicParts;
+    int step = 0;
+    Run run;
+    uint32_t noise = 12345;
+    for (uint64_t i = 0; i < frames; i++) {
+        KFrameRateController::Sample samples[KFrameRateController::kSamples];
+        KFrameRateController::Frame f;
+        f.samples = samples;
+        for (const auto& s : done) {
+            if (f.count == KFrameRateController::kSamples) break;
+            samples[f.count++] = s;
+        }
+        f.level = level;
+        f.frameMs = steps[step];
+        f.slowerMs = step < 2 ? steps[step + 1] : 0;
+        f.fasterMs = step > 0 ? steps[step - 1] : 0;
+        f.clockKnown = true;
+        KFrameRateController::Decision d = c.frame(f);
+        if (d.rate) { step += d.rate; run.rateSteps++; }
+        if (d.level != level) run.changes++;
+        level = d.level;
+        double fixed = 0, pixels = 0;
+        load(i, &fixed, &pixels);
+        noise = noise * 1103515245 + 12345;
+        double r = (double)level / kDynamicParts;
+        double ms = (fixed + pixels * r * r) * (0.98 + 0.04 * ((noise >> 16) & 0x7fff) / 32767.0);
+        inFlight.push_back({level, ms, ms});
+        if (inFlight.size() > 2) {
+            done.push_front(inFlight.front());
+            inFlight.pop_front();
+            if (done.size() > KFrameRateController::kSamples) done.pop_back();
+        }
+        run.levels.push_back(level);
+        run.rates.push_back(steps[step]);
+    }
+    run.level = level;
+    run.frameMs = steps[step];
+    return run;
+}
+
+bool check(bool ok, const char* scene, const char* what) {
+    if (!ok) fprintf(stderr, "FAILED: frame-rate: %s: %s\n", scene, what);
+    return ok;
+}
+}  // namespace
+
+static int frameRate() {
+    bool ok = true;
+    const double at60 = 1000.0 / 60;
+    // Light: 10 ms at the full size, under the target (15 ms): the full size all along
+    Run light = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 6; });
+    ok &= check(light.changes == 0 && light.rateSteps == 0, "light", "a level or rate changed");
+    // Heavy in pixels: 20 ms at the full size, 4 of them fixed: down within a few frames to a level that holds 60
+    // (48-52: 13-14.6 ms), and there, without pumping
+    Run heavy = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 16; });
+    ok &= check(heavy.levels[20] < kDynamicParts, "heavy", "not down within 20 frames");
+    ok &= check(heavy.level >= 48 && heavy.level <= 52, "heavy", "not at a level that just holds the rate");
+    ok &= check(heavy.changes <= 6 && heavy.rateSteps == 0, "heavy", "the level pumps or the rate stepped");
+    // Bursts: 12 ms at the full size, and every 5-16 frames two frames 6.5 ms longer (the terrain's recompute when its
+    // mesh snaps, the same at every level): no level change
+    Run bursts = simulate(3000, [](uint64_t i, double* f, double* p) {
+        static uint64_t next = 7;
+        static uint32_t r = 99;
+        *f = 4; *p = 8;
+        if (i == next || i == next + 1) *f += 6.5;
+        if (i == next + 1) { r = r * 1103515245 + 12345; next += 5 + (r >> 16) % 12; }
+    });
+    ok &= check(bursts.changes == 0 && bursts.rateSteps == 0, "bursts", "two slow frames in a row changed the level");
+    // Bound by what no level reduces: 18 ms at the full size, 16 of them fixed. The lowest level doesn't hold 60: the
+    // rate steps to 40 once, where the full size holds, and stays (the lowest expected at 13.1 ms, over the 12.75 a
+    // faster step needs)
+    Run fixedBound = simulate(3000, [](uint64_t, double* f, double* p) { *f = 16; *p = 2; });
+    ok &= check(fixedBound.rateSteps == 1 && fixedBound.frameMs == 25.0, "fixed", "not one step to 40");
+    ok &= check(fixedBound.level == kDynamicParts, "fixed", "not back at the full size at 40");
+    // A heavy moment that passes: 24 ms at the full size for 600 frames (the lowest level holds 60), then 12: back at
+    // the full size within 120 frames, at 60 all along
+    Run passes = simulate(1500, [](uint64_t i, double* f, double* p) { *f = 4; *p = i < 600 ? 20 : 8; });
+    ok &= check(passes.levels[590] <= 48, "passes", "not down in the heavy part");
+    ok &= check(passes.levels[720] == kDynamicParts && passes.level == kDynamicParts, "passes",
+                "not back at the full size");
+    ok &= check(passes.rateSteps == 0 && passes.frameMs == at60, "passes", "the rate stepped");
+    // Heavier than the lowest level holds at 60 for 900 frames (26 ms, mostly fixed), then light: down to 40, and back
+    // to 60 once the lowest is expected to hold it
+    Run recovers = simulate(3000, [](uint64_t i, double* f, double* p) {
+        *f = i < 900 ? 18 : 5;
+        *p = i < 900 ? 8 : 5;
+    });
+    ok &= check(recovers.rates[800] == 25.0, "recovers", "not at 40 in the heavy part");
+    ok &= check(recovers.rateSteps == 2 && recovers.frameMs == at60, "recovers", "not back at 60 in one step");
+    ok &= check(recovers.level == kDynamicParts, "recovers", "not back at the full size");
+    // Heavier than 60 holds at any level for 600 frames (28 ms at the full size, mostly in pixels), then 18.5, 7 of
+    // them fixed (13.5 at level 48, 12.2 at the lowest): 40 at a lower level, then back to 60 at a lower level
+    Run faster = simulate(3000, [](uint64_t i, double* f, double* p) {
+        *f = i < 600 ? 8 : 7;
+        *p = i < 600 ? 20 : 11.5;
+    });
+    ok &= check(faster.levels[590] < kDynamicParts && faster.rates[590] == 25.0, "faster",
+                "not at a lower level at 40 in the heavy part");
+    ok &= check(faster.frameMs == at60 && faster.level <= 48, "faster", "not back at 60 at a lower level");
+    // The model: a lower level expects less time, never less than the half that stays
+    double previous = 10;
+    for (uint32_t l = kDynamicParts; l >= 43; l--) {
+        double e = KFrameRateController::expectedAt(10, l, kDynamicParts);
+        ok &= check(e <= previous && e > 5, "model", "a lower level not expected faster, or under half");
+        previous = e;
+    }
+    if (ok) printf("frame-rate: light, heavy, bursts, fixed, passes, recovers, faster, model: OK\n");
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     // Neither the shader cache on disk nor its prewarm: the tests translate and compile everything themselves. The
     // driver reads its settings before main, so the program starts again with the cache off.
@@ -358,6 +495,7 @@ int main(int argc, char** argv) {
         std::string command = argc > 1 ? argv[1] : "";
         if (command == "smoke" && argc == 2) return smoke();
         if (command == "msl" && argc == 2) return msl();
+        if (command == "frame-rate" && argc == 2) return frameRate();
         if (command == "corpus") {
             bool update = false;
             const char* tmp = getenv("TMPDIR");
@@ -370,7 +508,7 @@ int main(int argc, char** argv) {
             }
             if (!dir.empty()) return corpus(dir, out, update);
         }
-        fprintf(stderr, "usage: ksa-metal-tests smoke | msl | corpus [--update] [--out <dir>] <corpus>\n");
+        fprintf(stderr, "usage: ksa-metal-tests smoke | msl | frame-rate | corpus [--update] [--out <dir>] <corpus>\n");
         return 2;
     }
 }
