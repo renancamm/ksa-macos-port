@@ -123,6 +123,18 @@ refresh instead of moving between them, and takes the next slower rate when a fr
 (`lower_rate_under_heavy_load`). With MetalFX, `dynamic_resolution` first draws the main view smaller, and the rate
 steps when even its lowest level would miss.
 
+**Frames in between.** With `frame_interpolation` (Interpolate Above the Limit), at the rate's own 60 FPS on a display
+where that is two refreshes (120 Hz), the controller decides each frame whether MetalFX adds a frame in between
+([MetalFX](#metalfx)): on, after a wait, when the frames at the full size and the interpolator's own GPU time (its
+command buffer apart from the frame's) are expected under 90 % of the target; off first, before a lower level or a
+slower rate, when they run over it, and when the game's frames come late while it runs. In a window, or with Fit Below
+the Notch, macOS composites the game's window and holds each image about 21 ms, and a layer's three drawables don't
+carry 120 images a second: the game runs at 35-41 FPS with its GPU half idle, and at the display's own size at 60 with
+116-120 images shown. A try that didn't hold doubles the wait (2 s at first); frames that came late make it 16 s,
+doubling to about a minute, and after three such tries it stays off until the window is rebuilt. Each image then takes
+one refresh and is presented plainly: asked as a minimum of exactly one refresh, the slightest early timing puts it a
+refresh later.
+
 Paced frames leave the GPU idle, and macOS then lowers its clock until the frame just fits its slot, so a frame's GPU
 time no longer shows its work: the rate's steps and dynamic resolution scale each one by the GPU's clock, read from
 macOS's IOReport as Activity Monitor does, to its time at the full clock.
@@ -162,8 +174,20 @@ frame's image wins. The colour error of that prediction: on cloud pixels in a de
 lower in its cloudiest seconds, on a launch seen from the ground 26-39 % lower near the rocket; GPU time the same in
 the Mixed Test, 2 % more on that launch.
 
-**Frame interpolation** presents a frame MetalFX makes from the last two scenes and this frame's motion and depth, with
-this frame's UI on top, before each real one.
+**Frame interpolation** presents a frame MetalFX makes from the last two scenes and this frame's motion and depth before
+each real one the Frame Rate section chooses ([Presentation](#presentation)), at every dynamic resolution level (the
+content's depth and motion stretched to the input size: macOS 26's interpolator takes no smaller content). MetalFX makes
+it at `frame_interpolation_scale` of each side (no smaller than the motion), from the scenes made that size: its cost
+mostly follows its pixels (at a Retina display's 3024x1964 on an M5, 8.4 ms a frame, at 0.75 a side 5.3 ms, at 0.5 2.9
+ms). Two passes then make the frame shown: MetalFX's frame scaled to the drawable, this frame's UI (where the frame as
+shown differs from its scene) sharp at any size, and this frame where either frame's reactive mask marks smoke and
+flames, or where the motion leaves what changed unexplained: this frame's colour outside the last frame's 3x3 around
+where the motion puts the pixel, in at least a few of the 3x3 motion pixels around (a lone one is foliage sparkling).
+MetalFX takes one motion per pixel and no reactive mask, so where smoke crosses moving ground its own frame tears the
+smoke's edges, and it mangles what moves without motion vectors of its own (the launch tower's arms). In a rocket's
+close-up launch 0.05 % of the frame's pixels are outside both real frames' colours, against 0.19 % in MetalFX's own (the
+worst 64-pixel block 12 % against 28 %), with 1-5 % held. All in, the GPU time a game frame grows by 9.4 ms at the full
+size, 6.5 ms at 0.75 and 3.8 ms at 0.5 (Balanced, the kitten view).
 
 **The cockpit's ray-traced lighting.** `vkCmdRayHistoryKSA` gives the cockpit's ray-traced lighting images (direct
 light, indirect light, reflections) a history of their own, after the game has smoothed them: each is blended with its
@@ -261,7 +285,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 | `presentation/interpolate.mm` | MetalFX: frame interpolation at present, the scene before the UI (`vkCmdMarkUiKSA`) |
 | `presentation/rayhistory.mm` | MetalFX: the cockpit's ray-traced lighting with a history of its own |
 | `presentation/gpuclock.mm` | the GPU's clock from IOReport, for the frame rate's GPU times under paced frames |
-| `presentation/framerate.mm`, `framerate.h` | the Frame Rate section's controller: Steady Frame Rate's rate steps (`lower_rate_under_heavy_load`) and dynamic resolution's level each frame; its choice (`KFrameRateController`, which the tests run too) apart from the driver around it |
+| `presentation/framerate.mm`, `framerate.h` | the Frame Rate section's controller: Steady Frame Rate's rate steps (`lower_rate_under_heavy_load`), dynamic resolution's level and frame interpolation each frame; its choice (`KFrameRateController`, which the tests run too) apart from the driver around it |
 | `diagnostics/instruments.mm` | what is measured at each present: frame log, screenshots, exits, the benchmark's interface, frame captures, signposts |
 | `diagnostics/drain.mm` | the benchmark's drain: what is measured, as records for its run's store |
 | `diagnostics/passdump.mm` | one frame's images, pass by pass (`ksaMtlPassDump`) |
@@ -319,7 +343,8 @@ These switches turn a feature off or change a default, to work around a problem 
 | `shared_shadow_samples` | off: every pixel filters the terrain's sun shadow with all its samples, as the game does, instead of sharing them with its 2x2 quad ([Shaders](#shaders)); slower, try it when a shadow on the ground looks wrong |
 | `early_fragment_tests` | off: no second state that tests depth first for pipelines whose fragment shader stores to an image ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
-| `frame_interpolation` | on: frame interpolation ([MetalFX](#metalfx)) |
+| `frame_interpolation` | on, with `steady_frame_rate` at 60 and MetalFX Temporal: Interpolate Above the Limit, a frame in between while the frames leave room for it ([Presentation](#presentation), [MetalFX](#metalfx)) |
+| `frame_interpolation_scale` | `0.5` (the default) to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |
 | `vsync_pacing` | off: with Vsync, the game's wait for an earlier frame ends only when the display shows it ([Presentation](#presentation)); in a window, frames that take less than about 23 ms on the GPU then run slower |
 | `steady_frame_rate` | `30`, `40` or `60`, with Vsync: each game frame shown at least that rate's whole refreshes of the display the window is on after the one before, never faster (40 is 30 at 60 Hz; an even count with frame interpolation; one refresh is Vsync's own, unpaced), set again when the window moves to another display; at 40 fps or less with two drawables instead of three, one frame less latency (three with frame interpolation) ([Presentation](#presentation)) |

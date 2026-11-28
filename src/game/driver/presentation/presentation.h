@@ -31,6 +31,11 @@ struct KPresentState {
     double startDelay = 0;                 // late_frame_start: how much longer the game's wait lasts (seconds)
     double lastShown = 0;                  // when the display showed the last game frame, and its present
     uint64_t lastShownPresent = 0;
+    // The last game frames shown later than their slot (a bit each, the newest lowest; kmtlShownLateShare), and the
+    // last one shown and its present
+    uint32_t lateBits = 0, lateCount = 0;
+    double lastFrameShown = 0;
+    uint64_t lastFramePresent = 0;
 };
 
 // Pixel size of a surface's layer (bounds x contentsScale): the surface's current extent (surface.mm)
@@ -68,7 +73,9 @@ void kmtlLatencyAtPresent(id<CAMetalDrawable> drawable, id<MTLCommandBuffer> cb)
 
 // The Frame Rate section (framerate.mm): the levels a frame may take, for MetalFX's scalers (in parts of the main
 // view's size, the full size first and the lowest last; none: no levels); a frame's GPU time and its swapchain as its
-// present completes, for the level's and the rate's choice
+// present completes, for the level's and the rate's choice; the interpolator's for a frame, as its command buffer
+// completes; whether the frames now recorded are interpolated (the controller's choice; with a swapchain, only its
+// main one's)
 struct KFrameRateLevels {
     uint32_t count = 0;
     uint32_t parts[16];
@@ -76,11 +83,17 @@ struct KFrameRateLevels {
 };
 KFrameRateLevels kmtlFrameRateLevels();
 void kmtlFrameRateNoteFrame(uint32_t level, double gpuMs, VkSwapchainKHR swapchain);
+void kmtlFrameRateNoteInterpolation(double gpuMs, VkSwapchainKHR swapchain);
+bool kmtlInterpolating(VkSwapchainKHR swapchain);
 // pacing.mm: Steady Frame Rate's rate (0: off); the frame time a swapchain's cadence holds (0: none, or not a live
-// swapchain); its next step (dir 1: slower, -1: faster) and that step's frame time (0: none), with take taken
+// swapchain); its next step (dir 1: slower, -1: faster) and that step's frame time (0: none), with take taken; whether
+// frame interpolation fits its step (the rate's own, 60 FPS, two refreshes of its display); the share of its last
+// frames the display showed later than their slot
 int kmtlSteadyFps();
 double kmtlFrameMs(VkSwapchainKHR swapchain);
 double kmtlSteadyStep(VkSwapchainKHR swapchain, int dir, bool take);
+bool kmtlInterpolationFits(VkSwapchainKHR swapchain);
+double kmtlShownLateShare(VkSwapchainKHR swapchain);
 // upscale.mm: how far MetalFX's temporal scaler scales on this Mac; its output from a content size, scaled that far
 float kmtlUpscaleMaxScale();
 uint32_t kmtlUpscaleReach(uint32_t content, float most);
@@ -90,12 +103,13 @@ void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* val
 void kmtlFxBarrier(KCommandBuffer* cb);
 
 // Players' frame timing (frametime.mm): a present counted (its number); from completion handlers, a command buffer's
-// GPU busy time; one frame's GPU busy time in seconds since the last present completed, and since the instruments
-// took it at the last present, each reset; from the presented handlers, the display showed a drawable at t
-// (presentedTime), timed: a game frame, whose interval since the last one is display_ms (interpolated frames only
-// count); the drawables shown, the latest display_ms
+// GPU busy time (returned, in seconds; frame false: in the GPU's total only, not the frame's: the interpolator's); one
+// frame's GPU busy time in seconds since the last present completed, and since the instruments took it at the last
+// present, each reset; from the presented handlers, the display showed a drawable at t (presentedTime), timed: a game
+// frame, whose interval since the last one is display_ms (interpolated frames only count); the drawables shown, the
+// latest display_ms
 uint64_t kmtlCountPresent();
-void kmtlNoteGpuTime(id<MTLCommandBuffer> cb);
+double kmtlNoteGpuTime(id<MTLCommandBuffer> cb, bool frame = true);
 double kmtlTakeFrameGpuTime();
 double kmtlTakePresentGpuTime();
 void kmtlNoteShown(double t, bool timed);
@@ -110,7 +124,8 @@ double kmtlGpuClockMhz();
 bool kmtlGpuClockKnown();
 
 // interpolate.mm: the present's MetalFX pass, a frame between the last one and this one (the texture to present
-// first, or nil); the upscale's handover of a temporal frame's depth, motion, input size, jitter and camera
+// first, or nil); the upscale's handover of a temporal frame's depth, motion, reactive mask, their content's size, the
+// input size, jitter and camera
 id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<MTLTexture> color);
-void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, uint32_t inW, uint32_t inH,
-                              const VkUpscaleInfoKSA* info);
+void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> reactive, uint32_t cw,
+                              uint32_t ch, uint32_t inW, uint32_t inH, const VkUpscaleInfoKSA* info);

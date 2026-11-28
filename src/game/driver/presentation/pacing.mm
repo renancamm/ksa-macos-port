@@ -100,15 +100,14 @@ int kmtlSteadyFps() {
 }
 
 // Steady Frame Rate's steps: the frame time at its rate, then at 40 and 30 where slower. With Vsync, as whole refreshes
-// of the display, never faster (60 fps at 60 or 120 Hz, 40 at 120 Hz and 30 at 60 Hz, 30 at either), and an even count
-// with frame interpolation, which shows two images a frame, each for half of it. Only with Vsync (applyCadence)
+// of the display, never faster (60 fps at 60 or 120 Hz, 40 at 120 Hz and 30 at 60 Hz, 30 at either). Only with Vsync
+// (applyCadence)
 static std::vector<double> steadySteps(double hz) {
     std::vector<double> steps;
     int fps = kmtlSteadyFps();
     for (int f : {60, 40, 30}) {
         if (f > fps) continue;
         double refreshes = std::max(1.0, std::ceil(hz / f - 1e-3));
-        if (kmtlConfig().frameInterpolation && std::fmod(refreshes, 2.0) != 0) refreshes += 1;
         double ms = refreshes * 1000.0 / hz;
         if (steps.empty() || ms > steps.back() + 0.01) steps.push_back(ms);
     }
@@ -133,8 +132,8 @@ static void takeStep(KSwapchain* sc, size_t step) {
 // window moves to another display or a display changes (the rate's own step then); KSA_MTL_FRAME_CADENCE sets the
 // interval itself. 2 drawables hold the display queue to one frame: at 25 ms a frame or more (40 fps or less), one
 // frame less latency with the same cadence; at 60 fps the game blocks on a drawable and misses slots, so 3
-// (KSA_MTL_DRAWABLE_COUNT=2 or 3 decides instead). Frame interpolation takes two drawables in one present, so it
-// needs 3. A slower step taken later keeps the drawables of the rate's own
+// (KSA_MTL_DRAWABLE_COUNT=2 or 3 decides instead). Frame interpolation, which takes two drawables in one present, runs
+// at 60 only. A slower step taken later keeps the drawables of the rate's own
 static void applyCadence(KSwapchain* sc) {
     CAMetalLayer* layer = sc->surface->layer;
     // Steady Frame Rate only with Vsync (without it nothing is paced: no frame time, no dynamic resolution); frame_cadence,
@@ -162,7 +161,7 @@ static void applyCadence(KSwapchain* sc) {
     }
     int forced = kmtlConfig().drawableCount;
     bool two = forced == 2 || (forced != 3 && own >= 25);
-    layer.maximumDrawableCount = two && !kmtlConfig().frameInterpolation ? 2 : 3;
+    layer.maximumDrawableCount = two ? 2 : 3;
 }
 
 // The swapchain behind a handle while it is alive (g_pace.m held): the hooks' handle may outlive it
@@ -177,6 +176,32 @@ double kmtlFrameMs(VkSwapchainKHR swapchain) {
     std::lock_guard<std::mutex> lock(g_pace.m);
     KSwapchain* sc = listed(swapchain);
     return sc ? sc->frameMs.load() : 0;
+}
+
+// Whether frame interpolation fits a swapchain's step: the rate's own, 60 FPS, at two refreshes of its display (120
+// Hz), so that each of a frame's two images takes one (at 60 Hz the step is one refresh, 40 at 120 Hz three, and at 90
+// or 100 Hz the rate's own step is 45 or 50 FPS)
+bool kmtlInterpolationFits(VkSwapchainKHR swapchain) {
+    std::lock_guard<std::mutex> lock(g_pace.m);
+    KSwapchain* sc = listed(swapchain);
+    if (!sc || sc->steadySteps.empty() || sc->steadyStep != 0 || sc->refreshHz <= 0 || kmtlSteadyFps() != 60)
+        return false;
+    double step = sc->steadySteps[0];
+    return std::fabs(step - 1000.0 / 60) < 0.1 && std::fabs(step - 2000.0 / sc->refreshHz) < 0.1;
+}
+
+// The share of a swapchain's last 16 game frames the display showed later than their slot (0 with fewer than 8)
+double kmtlShownLateShare(VkSwapchainKHR swapchain) {
+    std::shared_ptr<KPresentState> state;
+    {
+        std::lock_guard<std::mutex> lock(g_pace.m);
+        KSwapchain* sc = listed(swapchain);
+        if (!sc) return 0;
+        state = sc->presentState;
+    }
+    std::lock_guard<std::mutex> lock(state->m);
+    uint32_t n = std::min(state->lateCount, 16u);
+    return n < 8 ? 0 : (double)__builtin_popcount(state->lateBits & ((1u << n) - 1)) / n;
 }
 
 // Steady Frame Rate's next step of a swapchain (dir 1: slower, -1: faster): its frame time (0: none that way); with
@@ -309,6 +334,21 @@ static void noteShownForStart(KPresentState& st, uint64_t present, double shownA
     st.lastShownPresent = present;
 }
 
+// A game frame shown (shownAt 0: never) after the last one, for kmtlShownLateShare: late when shown more than 2 ms
+// after its slot, a frame time after the last, or not at all
+static void noteLate(KPresentState& st, uint64_t present, double shownAt, double frameMs) {
+    if (frameMs <= 0) return;
+    bool late = shownAt <= 0;
+    if (!late && st.lastFramePresent && st.lastFramePresent + 1 == present)
+        late = (shownAt - st.lastFrameShown) * 1e3 > frameMs + 2.0;
+    if (shownAt > 0) {
+        st.lastFrameShown = shownAt;
+        st.lastFramePresent = present;
+    }
+    st.lateBits = st.lateBits << 1 | (late ? 1u : 0u);
+    st.lateCount++;
+}
+
 // At a present, for vkWaitForPresentKHR: when it was made, and the handlers that note when it ended on the GPU (its
 // frame's GPU time, for pacing and the Frame Rate section) and when it was shown. Its present id (0: none), its number
 // as the present record has it, and whether a screenshot's copy is in its GPU time
@@ -348,9 +388,11 @@ void kmtlPaceAtPresent(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawab
     bool late = kmtlConfig().lateFrameStart > 0 && !kmtlConfig().frameInterpolation;
     double cadence = late && sc->vsync ? sc->frameMs.load() : 0;  // also at one refresh, which isn't paced
     double step = kmtlConfig().lateFrameStart;
+    double frameMs = sc->vsync ? sc->frameMs.load() : 0;
     if (drawable) [drawable addPresentedHandler:^(id<MTLDrawable> d) {
         std::lock_guard<std::mutex> lock(state->m);
         if (cadence > 0) noteShownForStart(*state, n, d.presentedTime, cadence, step);
+        noteLate(*state, n, d.presentedTime, frameMs);
         if (KPresentState::Frame* f = findFrame(*state, n)) f->shown = true;
         state->presented = std::max(state->presented, presentId);
         state->cv.notify_all();
@@ -359,9 +401,12 @@ void kmtlPaceAtPresent(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawab
 
 // The swapchain's cadence (steady_frame_rate, frame_cadence): each drawable is shown at least that long after the one
 // before (with frame interpolation two are shown per game frame, so half as long), so the frame rate holds one step of
-// the display's refresh instead of moving between them
+// the display's refresh instead of moving between them. A drawable's share of one refresh is what Vsync does by
+// itself, and asked for as a minimum the slightest early timing puts it a refresh later: frame interpolation at 60 on a
+// 120 Hz display would show its images two refreshes apart, the game at 20-24 fps with the GPU idle
 void kmtlPresentPaced(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawable> d, bool interpolated) {
-    double ms = sc->cadenceMs;
-    if (ms > 0) [cb presentDrawable:d afterMinimumDuration:(interpolated ? ms / 2 : ms) / 1000.0];
+    double ms = interpolated ? sc->cadenceMs / 2 : sc->cadenceMs.load();
+    double refresh = sc->refreshHz > 0 ? 1000.0 / sc->refreshHz : 0;
+    if (ms > 0 && !(refresh > 0 && ms < 1.5 * refresh)) [cb presentDrawable:d afterMinimumDuration:ms / 1000.0];
     else [cb presentDrawable:d];
 }

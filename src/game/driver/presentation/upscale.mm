@@ -505,7 +505,7 @@ static void encodeTemporal(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<
         g_up.rest.inputContentHeight = g_up.restTex.height;
         [g_up.rest encodeToCommandBuffer:cb->mtl];
     }
-    kmtlInterpolateTakeFrame(depth, g_up.motionTex, g_up.inW, g_up.inH, info);
+    kmtlInterpolateTakeFrame(depth, g_up.motionTex, g_up.reactiveTex, cw, ch, g_up.inW, g_up.inH, info);
 }
 
 VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA* info) {

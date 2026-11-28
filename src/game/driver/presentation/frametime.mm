@@ -22,14 +22,15 @@ FrameTimeState& g_ft = *new FrameTimeState;
 uint64_t kmtlCountPresent() { return ++g_ft.presents; }
 uint64_t kmtlPresentCount() { return g_ft.presents; }
 
-void kmtlNoteGpuTime(id<MTLCommandBuffer> cb) {
+double kmtlNoteGpuTime(id<MTLCommandBuffer> cb, bool frame) {
     double s = cb.GPUStartTime, e = cb.GPUEndTime;
-    if (e <= s) return;
+    if (e <= s) return 0;
     std::lock_guard<std::mutex> lock(g_ft.m);
     double busy = e - std::max(s, std::min(e, g_ft.gpuLastEnd));
     g_ft.gpuBusy += busy;
-    g_ft.gpuBusyFrame += busy;
+    if (frame) g_ft.gpuBusyFrame += busy;
     g_ft.gpuLastEnd = std::max(g_ft.gpuLastEnd, e);
+    return busy;
 }
 
 double kmtlTakeFrameGpuTime() {
