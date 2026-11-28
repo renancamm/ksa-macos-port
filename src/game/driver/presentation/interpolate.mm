@@ -251,8 +251,10 @@ static bool prepare(id<MTLDevice> d, id<MTLTexture> color) {
     }
     MTLTextureUsage usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
     g_fi.between = kmtlPrivateTexture(d, color.pixelFormat, input.width, input.height, usage);
-    g_fi.fiDepth = kmtlPrivateTexture(d, MTLPixelFormatR32Float, g_fi.inW, g_fi.inH, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
-    g_fi.fiMotion = kmtlPrivateTexture(d, MTLPixelFormatRG16Float, g_fi.inW, g_fi.inH, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    g_fi.fiDepth = kmtlPrivateTexture(d, MTLPixelFormatR32Float, g_fi.inW, g_fi.inH,
+                                      g_fi.interpolator.depthTextureUsage | MTLTextureUsageShaderWrite);
+    g_fi.fiMotion = kmtlPrivateTexture(d, MTLPixelFormatRG16Float, g_fi.inW, g_fi.inH,
+                                       g_fi.interpolator.motionTextureUsage | MTLTextureUsageShaderWrite);
     g_fi.interpolated = kmtlPrivateTexture(d, color.pixelFormat, color.width, color.height, usage);
     KLOG(0, "frame interpolation: %ux%u motion -> %lux%lu, shown at %lux%lu", g_fi.inW, g_fi.inH, (unsigned long)input.width,
          (unsigned long)input.height, (unsigned long)color.width, (unsigned long)color.height);
