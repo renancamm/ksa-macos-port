@@ -162,8 +162,19 @@ frame's image wins. The colour error of that prediction: on cloud pixels in a de
 lower in its cloudiest seconds, on a launch seen from the ground 26-39 % lower near the rocket; GPU time the same in
 the Mixed Test, 2 % more on that launch.
 
-**Frame interpolation** presents a frame MetalFX makes from the last two scenes and this frame's motion and depth, with
-this frame's UI on top, before each real one.
+**Frame interpolation** presents a frame MetalFX makes from the last two scenes and this frame's motion and depth
+before each real one. MetalFX makes it at `frame_interpolation_scale` of each side (no smaller than the motion), from
+the scenes made that size: its cost mostly follows its pixels (at a Retina display's 3024x1964 on an M5, 8.4 ms a
+frame, at 0.75 a side 5.3 ms, at 0.5 2.9 ms). Two passes then make the frame shown: MetalFX's frame scaled to the
+drawable, this frame's UI (where the frame as shown differs from its scene) sharp at any size, and this frame where
+either frame's reactive mask marks smoke and flames, or where the motion leaves what changed unexplained: this frame's
+colour outside the last frame's 3x3 around where the motion puts the pixel, in at least a few of the 3x3 motion pixels
+around (a lone one is foliage sparkling). MetalFX takes one motion per pixel and no reactive mask, so where smoke
+crosses moving ground its own frame tears the smoke's edges, and it mangles what moves without motion vectors of its
+own (the launch tower's arms). In a rocket's close-up launch 0.05 % of the frame's pixels are outside both real
+frames' colours, against 0.19 % in MetalFX's own (the worst 64-pixel block 12 % against 28 %), with 1-5 % held. All
+in, the GPU time a game frame grows by 9.4 ms at the full size, 6.5 ms at 0.75 and 3.8 ms at 0.5 (Balanced, the
+kitten view).
 
 **The cockpit's ray-traced lighting.** `vkCmdRayHistoryKSA` gives the cockpit's ray-traced lighting images (direct
 light, indirect light, reflections) a history of their own, after the game has smoothed them: each is blended with its
@@ -320,6 +331,7 @@ These switches turn a feature off or change a default, to work around a problem 
 | `early_fragment_tests` | off: no second state that tests depth first for pipelines whose fragment shader stores to an image ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
 | `frame_interpolation` | on: frame interpolation ([MetalFX](#metalfx)) |
+| `frame_interpolation_scale` | `0.5` to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |
 | `vsync_pacing` | off: with Vsync, the game's wait for an earlier frame ends only when the display shows it ([Presentation](#presentation)); in a window, frames that take less than about 23 ms on the GPU then run slower |
 | `steady_frame_rate` | `30`, `40` or `60`, with Vsync: each game frame shown at least that rate's whole refreshes of the display the window is on after the one before, never faster (40 is 30 at 60 Hz; an even count with frame interpolation; one refresh is Vsync's own, unpaced), set again when the window moves to another display; at 40 fps or less with two drawables instead of three, one frame less latency (three with frame interpolation) ([Presentation](#presentation)) |
