@@ -178,14 +178,16 @@ double kmtlFrameMs(VkSwapchainKHR swapchain) {
     return sc ? sc->frameMs.load() : 0;
 }
 
-// Whether frame interpolation fits a swapchain's step: the rate's own, 60 FPS, at two refreshes of its display, so that
-// each of a frame's two images takes one (at 60 Hz the step is one refresh, and 40 at 120 Hz three)
+// Whether frame interpolation fits a swapchain's step: the rate's own, 60 FPS, at two refreshes of its display (120 Hz),
+// so that each of a frame's two images takes one (at 60 Hz the step is one refresh, 40 at 120 Hz three, and at 90 or
+// 100 Hz the rate's own step is 45 or 50 FPS)
 bool kmtlInterpolationFits(VkSwapchainKHR swapchain) {
     std::lock_guard<std::mutex> lock(g_pace.m);
     KSwapchain* sc = listed(swapchain);
     if (!sc || sc->steadySteps.empty() || sc->steadyStep != 0 || sc->refreshHz <= 0 || kmtlSteadyFps() != 60)
         return false;
-    return std::fabs(sc->steadySteps[0] - 2000.0 / sc->refreshHz) < 0.1;
+    double step = sc->steadySteps[0];
+    return std::fabs(step - 1000.0 / 60) < 0.1 && std::fabs(step - 2000.0 / sc->refreshHz) < 0.1;
 }
 
 // The share of a swapchain's last 16 game frames the display showed later than their slot (0 with fewer than 8)
@@ -401,7 +403,7 @@ void kmtlPaceAtPresent(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawab
 // before (with frame interpolation two are shown per game frame, so half as long), so the frame rate holds one step of
 // the display's refresh instead of moving between them. A drawable's share of one refresh is what Vsync does by
 // itself, and asked for as a minimum the slightest early timing puts it a refresh later: frame interpolation at 60 on a
-// 120 Hz display (or at 30 on 60 Hz) would show its images two refreshes apart, the game at 20-24 fps with the GPU idle
+// 120 Hz display would show its images two refreshes apart, the game at 20-24 fps with the GPU idle
 void kmtlPresentPaced(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawable> d, bool interpolated) {
     double ms = interpolated ? sc->cadenceMs / 2 : sc->cadenceMs.load();
     double refresh = sc->refreshHz > 0 ? 1000.0 / sc->refreshHz : 0;

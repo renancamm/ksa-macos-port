@@ -51,7 +51,8 @@ struct KFrameRateController {
     static double expectedAt(double ms, uint32_t level, uint32_t now);
 
     // State (start() resets it): frames seen, the levels' and the rate's last change and wait, a level's ceiling, the
-    // rate's last expectation and bias, and whether the frames are interpolated, since when and the wait to try again
+    // rate's last expectation and bias, and whether the frames are interpolated, since when, the wait to try again and
+    // the tries that ended with frames shown late
     bool levels = false, rateSteps = false;
     uint64_t frames = 0;
     uint64_t changedAt = 0;
@@ -65,7 +66,7 @@ struct KFrameRateController {
     double rateExpected = 0, rateBias = 1;
     bool interpolating = false;
     uint64_t interpolationChangedAt = 0;
-    uint32_t interpolationWait = 0;
+    uint32_t interpolationWait = 0, interpolationLateTries = 0;
 
   private:
     uint32_t samplesAt(const Frame& f, uint32_t level, double* ms, double* measured = nullptr) const;

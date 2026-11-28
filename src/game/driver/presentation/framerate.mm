@@ -57,11 +57,12 @@ static constexpr double kRateUpShare = 0.85;
 static constexpr double kRateBiasMost = 2.5, kRateBiasKeep = 0.99914;
 // Frame interpolation: on after this many frames without it (doubled after a try that didn't hold, to kMostWaits
 // times), held after kInterpolationHeldFrames; after frames that came late while it ran (the display's pipeline can't
-// take two images a frame), not before kInterpolationLateFrames (doubled, to kInterpolationLateMostFrames); late means
-// this share of the last frames, judged once kInterpolationSettleFrames have run with it
+// take two images a frame), not before kInterpolationLateFrames (doubled, to kInterpolationLateMostFrames), and after
+// kInterpolationLateTries of those not until the next start (a window that stays composited); late means this share of
+// the last frames, judged once kInterpolationSettleFrames have run with it
 static constexpr uint32_t kInterpolationFrames = 120, kInterpolationHeldFrames = 240;
 static constexpr uint32_t kInterpolationLateFrames = 960, kInterpolationLateMostFrames = 3840;
-static constexpr uint32_t kInterpolationSettleFrames = 20;
+static constexpr uint32_t kInterpolationSettleFrames = 20, kInterpolationLateTries = 3;
 static constexpr double kLateShare = 0.5;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -93,6 +94,7 @@ void KFrameRateController::start(uint32_t lowestLevel, bool levelsFollow, bool s
     interpolating = false;
     interpolationChangedAt = frames;
     interpolationWait = kInterpolationFrames;
+    interpolationLateTries = 0;
 }
 
 // The GPU times of the last frames drawn at this level, at the full clock, the newest first (completed presents lag the
@@ -229,11 +231,13 @@ bool KFrameRateController::interpolation(const Frame& f, double t, Decision* d) 
             if (frames > interpolationChangedAt + kInterpolationHeldFrames) interpolationWait = kInterpolationFrames;
             return true;
         }
-        if (late)
+        if (late) {
             interpolationWait =
                 std::min(std::max(interpolationWait * 2, kInterpolationLateFrames), kInterpolationLateMostFrames);
-        else if (frames <= interpolationChangedAt + kInterpolationHeldFrames)
+            interpolationLateTries++;
+        } else if (over && frames <= interpolationChangedAt + kInterpolationHeldFrames) {
             interpolationWait = std::min(interpolationWait * 2, kInterpolationFrames * kMostWaits);
+        }
         d->interpolation = -1;
         d->late = late;
         if (n >= kDownFrames) d->interpolationFrameMs = kmtlMedian(ms, kDownFrames) + f.interpolationMs;
@@ -241,7 +245,9 @@ bool KFrameRateController::interpolation(const Frame& f, double t, Decision* d) 
         interpolationChangedAt = frames;
         return false;
     }
-    if (!can || frames < interpolationChangedAt + interpolationWait || n < kUpSamples) return false;
+    if (!can || interpolationLateTries >= kInterpolationLateTries || frames < interpolationChangedAt + interpolationWait ||
+        n < kUpSamples)
+        return false;
     double with = kmtlMedian(ms, n) + f.interpolationMs;
     if (with > kUpShare * t) return false;
     d->interpolation = 1;
@@ -256,7 +262,11 @@ KFrameRateController::Decision KFrameRateController::frame(const Frame& f) {
     Decision d;
     d.level = f.level;
     if (f.frameMs <= 0) {
-        interpolating = false;
+        if (interpolating) {
+            interpolating = false;
+            interpolationChangedAt = frames;
+            d.interpolation = -1;
+        }
         return d;
     }
     // The rate first, whose target the level then follows (also without levels), then the interpolation
@@ -342,7 +352,8 @@ static double interpolationMs() {
     return n ? kmtlMedian(g_fr.interpolationMs, n) : 0;
 }
 
-bool kmtlInterpolating() {
+bool kmtlInterpolating(VkSwapchainKHR swapchain) {
+    if (swapchain && swapchain != g_fr.main.load(std::memory_order_relaxed)) return false;
     return g_fr.interpolate.load(std::memory_order_relaxed);
 }
 
@@ -406,6 +417,11 @@ KMTL_EXPORT void ksaMtlFrameRateView(VkSwapchainKHR swapchain, uint32_t width, u
     KTRACE_FIRST();  // with a pool: a level change's command buffer and encoders, from a .NET thread
     std::lock_guard<std::mutex> lock(g_fr.m);
     g_fr.main = swapchain;
+    {
+        // The interpolator's time at the last size tells nothing of this one's
+        std::lock_guard<std::mutex> samples(g_fr.samplesMutex);
+        g_fr.interpolationCount = 0;
+    }
     // Steady Frame Rate's, with the main window's swapchain to take its frame time from (with Vsync): its rate's
     // steps, and with Dynamic Resolution the levels; or the experiment's level. Vsync turned on later waits for the next
     // rebuild, levels and rate steps alike
@@ -486,10 +502,12 @@ KMTL_EXPORT void ksaMtlFrameRateBeginFrame(uint32_t* width, uint32_t* height, ui
         f.fasterMs = kmtlSteadyStep(main, -1, false);
     }
     f.clockKnown = kmtlGpuClockKnown();
-    if (kmtlConfig().frameInterpolation && f.frameMs > 0 && kmtlInterpolationFits(main)) {
-        f.interpolationAllowed = true;
+    if (kmtlConfig().frameInterpolation) {
         f.interpolationMs = interpolationMs();
-        f.lateShare = kmtlShownLateShare(main);
+        if (f.frameMs > 0 && kmtlInterpolationFits(main)) {
+            f.interpolationAllowed = true;
+            f.lateShare = kmtlShownLateShare(main);
+        }
     }
     KFrameRateController::Decision d = c.frame(f);
     if (d.rate) logRate(d, kmtlSteadyStep(main, d.rate, true), f.fasterMs);

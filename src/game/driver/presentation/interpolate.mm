@@ -136,7 +136,7 @@ struct FrameInterpolationState {
     // makes a frame in between. The textures are chosen when the game records its frame, so this needs the game to
     // record a frame, present it, then record the next (as it does)
     uint64_t prevSerial = 0;
-    // The barriers around the interpolator in the present's command buffer, and its KSA_MTL_FX_SHOTS count
+    // The barriers around the interpolator in its command buffer, and its KSA_MTL_FX_SHOTS count
     id<MTLEvent> presentEvent = nil;
     uint64_t presentEventValue = 0, fxShotCount = 0;
     // The input and output MetalFX made no interpolator for (0: none)
@@ -194,7 +194,7 @@ static void sceneTextures(id<MTLDevice> d, NSUInteger width, NSUInteger height, 
 VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
-    if (!kmtlConfig().frameInterpolation || !kmtlInterpolating() || !cb->pass.active || !cb->pass.desc) return;
+    if (!kmtlConfig().frameInterpolation || !kmtlInterpolating(VK_NULL_HANDLE) || !cb->pass.active || !cb->pass.desc) return;
     id<MTLTexture> src = cb->pass.desc.colorAttachments[0].texture;
     if (!src || src.sampleCount > 1 || src.storageMode == MTLStorageModeMemoryless) return;
     std::lock_guard<std::mutex> lock(g_fi.m);

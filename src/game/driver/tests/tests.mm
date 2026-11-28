@@ -369,6 +369,8 @@ struct Interpolation {
     bool allowed = false;
     double ms = 3.5;
     bool lateWhileOn = false;
+    uint32_t lateEvery = 1;  // of the frames while on, every this many late
+    bool levels = true;      // Dynamic Resolution on
 };
 
 // A frame's GPU time: what stays at every level and what follows the pixels, at the full size
@@ -377,7 +379,8 @@ using Load = std::function<void(uint64_t frame, double* fixed, double* pixels)>;
 Run simulate(uint64_t frames, const Load& load, Interpolation ip = {}) {
     const double steps[] = {1000.0 / 60, 25.0, 1000.0 / 30};
     KFrameRateController c;
-    c.start(43, true, true);
+    if (ip.levels) c.start(43, true, true);
+    else c.start(kDynamicParts, false, true);
     std::deque<KFrameRateController::Sample> inFlight;
     std::deque<KFrameRateController::Sample> done;  // the newest first
     uint32_t level = kDynamicParts;
@@ -408,7 +411,7 @@ Run simulate(uint64_t frames, const Load& load, Interpolation ip = {}) {
         if (d.rate) { step += d.rate; run.rateSteps++; }
         if (d.interpolate && !interpolating) run.interpolationOn++;
         interpolating = d.interpolate;
-        late.push_front(interpolating && ip.lateWhileOn);
+        late.push_front(interpolating && ip.lateWhileOn && i % ip.lateEvery == 0);
         if (late.size() > 16) late.pop_back();
         if (d.level != level) run.changes++;
         level = d.level;
@@ -539,9 +542,35 @@ static int frameRate() {
         if (i == next + 1) { r = r * 1103515245 + 12345; next += 5 + (r >> 16) % 12; }
     }, on);
     ok &= check(betweenBursts.interpolationOn == 1, "between bursts", "two slow frames in a row turned it off");
+    // A quarter of the frames late while on (under half): on all along
+    Interpolation someLate{true, 3.5, true, 4};
+    Run betweenSomeLate = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; }, someLate);
+    ok &= check(betweenSomeLate.interpolationOn == 1 && count(betweenSomeLate, 200, 3000) == 2800, "between some late",
+                "off with a quarter of the frames late");
+    // In a window all along: three tries at most, ever (6000 frames)
+    Run betweenWindowLong = simulate(6000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; }, window);
+    ok &= check(betweenWindowLong.interpolationOn <= 3, "between window long", "tried again after three late tries");
+    // Without Dynamic Resolution: on in a light scene as with it
+    Interpolation noLevels{true, 3.5, false, 1, false};
+    Run betweenNoLevels = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; }, noLevels);
+    ok &= check(betweenNoLevels.interpolationOn == 1 && count(betweenNoLevels, 200, 3000) == 2800, "between no levels",
+                "not on all along");
+    // Light, then heavier than 60 holds at any level for 900 frames (26 ms, mostly fixed), then light: off before the
+    // rate steps, 40 in the heavy part, back to 60 and on again after it
+    Run betweenStep = simulate(4000, [](uint64_t i, double* f, double* p) {
+        bool heavy = i >= 600 && i < 1500;
+        *f = heavy ? 18 : 4;
+        *p = heavy ? 8 : 4;
+    }, on);
+    ok &= check(count(betweenStep, 400, 600) == 200, "between step", "not on before the heavy part");
+    ok &= check(betweenStep.rates[1400] == 25.0 && count(betweenStep, 620, 1500) == 0, "between step",
+                "not off at 40 in the heavy part");
+    ok &= check(betweenStep.frameMs == 1000.0 / 60 && betweenStep.between.back(), "between step",
+                "not back at 60 and on after it");
     if (ok)
         printf("frame-rate: light, heavy, bursts, fixed, passes, recovers, faster, model, between light, between heavy, "
-               "between rises, between window, between not allowed, between bursts: OK\n");
+               "between rises, between window, between not allowed, between bursts, between some late, between window "
+               "long, between no levels, between step: OK\n");
     return ok ? 0 : 1;
 }
 

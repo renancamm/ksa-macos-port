@@ -114,14 +114,16 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
             // last one and this one, made in a command buffer of its own (its GPU time apart from the frame's, for that
             // choice), goes to the display first
             id<MTLTexture> mid = nil;
-            if (kmtlConfig().frameInterpolation && kmtlInterpolating()) {
+            if (kmtlConfig().frameInterpolation && kmtlInterpolating((VkSwapchainKHR)sc)) {
                 id<MTLCommandBuffer> between = [q->mtl commandBuffer];
                 between.label = @"frame between";
                 id<MTLBlitCommandEncoder> w = [between blitCommandEncoder];
                 [w waitForFence:q->chain];
                 [w endEncoding];
                 mid = kmtlPresentInterpolate(q->device, between, img->mtl);
+                // After what it waited for, also when nothing was made between
                 id<MTLBlitCommandEncoder> u = [between blitCommandEncoder];
+                [u waitForFence:q->chain];
                 [u updateFence:q->chain];
                 [u endEncoding];
                 VkSwapchainKHR handle = (VkSwapchainKHR)sc;

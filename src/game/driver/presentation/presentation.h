@@ -74,7 +74,8 @@ void kmtlLatencyAtPresent(id<CAMetalDrawable> drawable, id<MTLCommandBuffer> cb)
 // The Frame Rate section (framerate.mm): the levels a frame may take, for MetalFX's scalers (in parts of the main
 // view's size, the full size first and the lowest last; none: no levels); a frame's GPU time and its swapchain as its
 // present completes, for the level's and the rate's choice; the interpolator's for a frame, as its command buffer
-// completes; whether the frames now recorded are interpolated (the controller's choice)
+// completes; whether the frames now recorded are interpolated (the controller's choice; with a swapchain, only its
+// main one's)
 struct KFrameRateLevels {
     uint32_t count = 0;
     uint32_t parts[16];
@@ -83,7 +84,7 @@ struct KFrameRateLevels {
 KFrameRateLevels kmtlFrameRateLevels();
 void kmtlFrameRateNoteFrame(uint32_t level, double gpuMs, VkSwapchainKHR swapchain);
 void kmtlFrameRateNoteInterpolation(double gpuMs, VkSwapchainKHR swapchain);
-bool kmtlInterpolating();
+bool kmtlInterpolating(VkSwapchainKHR swapchain);
 // pacing.mm: Steady Frame Rate's rate (0: off); the frame time a swapchain's cadence holds (0: none, or not a live
 // swapchain); its next step (dir 1: slower, -1: faster) and that step's frame time (0: none), with take taken; whether
 // frame interpolation fits its step (the rate's own, 60 FPS, two refreshes of its display); the share of its last

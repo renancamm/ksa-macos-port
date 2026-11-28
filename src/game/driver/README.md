@@ -131,8 +131,9 @@ slower rate, when they run over it, and when the game's frames come late while i
 the Notch, macOS composites the game's window and holds each image about 21 ms, and a layer's three drawables don't
 carry 120 images a second: the game runs at 35-41 FPS with its GPU half idle, and at the display's own size at 60 with
 116-120 images shown. A try that didn't hold doubles the wait (2 s at first); frames that came late make it 16 s,
-doubling to about a minute. Each image then takes one refresh and is presented plainly: asked as a minimum of exactly
-one refresh, the slightest early timing puts it a refresh later.
+doubling to about a minute, and after three such tries it stays off until the window is rebuilt. Each image then takes
+one refresh and is presented plainly: asked as a minimum of exactly one refresh, the slightest early timing puts it a
+refresh later.
 
 Paced frames leave the GPU idle, and macOS then lowers its clock until the frame just fits its slot, so a frame's GPU
 time no longer shows its work: the rate's steps and dynamic resolution scale each one by the GPU's clock, read from
