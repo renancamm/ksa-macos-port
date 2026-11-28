@@ -1,16 +1,17 @@
-// MetalFX's frame interpolation at present (KSA_MTL_FRAME_INTERPOLATION): a frame between the last presented one and
-// this one, from the two scenes without the UI, which the game marks inside its final pass (vkCmdMarkUiKSA), and the
-// depth, motion and reactive mask of this frame's upscale, which upscale.mm hands over (kmtlInterpolateTakeFrame).
-// MetalFX interpolates at KSA_MTL_FRAME_INTERPOLATION_SCALE of the drawable's size (no smaller than the motion; its cost
-// mostly follows its pixels), from the scenes made that size, and from the depth and motion at the upscale's input
-// size: at a dynamic resolution's lower level its content stretched to that size (on macOS 26 the interpolator takes no
-// smaller content), the depth as a float texture a kernel can write. Two passes then make the frame shown: one marks, per
-// motion pixel, what the motion leaves unexplained; the other takes MetalFX's frame scaled to the drawable, this frame
-// as shown where it isn't its scene (the UI, sharp at any scale), and this frame where either frame's reactive mask
-// marks smoke and flames, or where enough of the motion pixels around are unexplained. MetalFX
-// has a single motion a pixel and no reactive mask: where smoke crosses moving ground its frame tears the smoke apart,
-// and where something moves that the motion vectors don't follow (the launch tower's arms) it mangles it; at the game's
-// rate both are shown as drawn.
+// MetalFX's frame interpolation at present (KSA_MTL_FRAME_INTERPOLATION), for the frames the Frame Rate section chooses
+// (framerate.mm: at 60 FPS, while the frames and the interpolation fit the target): a frame between the last presented
+// one and this one, from the two scenes without the UI, which the game marks inside its final pass (vkCmdMarkUiKSA),
+// and the depth, motion and reactive mask of this frame's upscale, which upscale.mm hands over
+// (kmtlInterpolateTakeFrame). MetalFX interpolates at KSA_MTL_FRAME_INTERPOLATION_SCALE of the drawable's size (no
+// smaller than the motion; its cost mostly follows its pixels), from the scenes made that size, and from the depth and
+// motion at the upscale's input size: at a dynamic resolution's lower level its content stretched to that size (on
+// macOS 26 the interpolator takes no smaller content), the depth as a float texture a kernel can write. Two passes then
+// make the frame shown: one marks, per motion pixel, what the motion leaves unexplained; the other takes MetalFX's
+// frame scaled to the drawable, this frame as shown where it isn't its scene (the UI, sharp at any scale), and this
+// frame where either frame's reactive mask marks smoke and flames, or where enough of the motion pixels around are
+// unexplained. MetalFX has a single motion a pixel and no reactive mask: where smoke crosses moving ground its frame
+// tears the smoke apart, and where something moves that the motion vectors don't follow (the launch tower's arms) it
+// mangles it; at the game's rate both are shown as drawn.
 #import <MetalFX/MetalFX.h>
 #include "kmtl.h"
 
@@ -187,12 +188,13 @@ static void sceneTextures(id<MTLDevice> d, NSUInteger width, NSUInteger height, 
     g_fi.prevSerial = 0;
 }
 
-// For frame interpolation: the game calls it inside its final pass, between the composited scene and the UI. The pass
-// is suspended (its attachments stored), the colour attachment copied, and the pass resumed.
+// For frame interpolation: the game calls it inside its final pass, between the composited scene and the UI. When the
+// Frame Rate section chose to interpolate this frame, the pass is suspended (its attachments stored), the colour
+// attachment copied, and the pass resumed.
 VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
-    if (!kmtlConfig().frameInterpolation || !cb->pass.active || !cb->pass.desc) return;
+    if (!kmtlConfig().frameInterpolation || !kmtlInterpolating() || !cb->pass.active || !cb->pass.desc) return;
     id<MTLTexture> src = cb->pass.desc.colorAttachments[0].texture;
     if (!src || src.sampleCount > 1 || src.storageMode == MTLStorageModeMemoryless) return;
     std::lock_guard<std::mutex> lock(g_fi.m);
@@ -330,8 +332,9 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
 }
 
-// KSA_MTL_FRAME_INTERPOLATION=1: a frame between the last presented one and this one (encodeBetween). Returns the
-// texture to present first, or nil.
+// KSA_MTL_FRAME_INTERPOLATION=1, a frame the Frame Rate section chose to interpolate: a frame between the last
+// presented one and this one (encodeBetween), in cb, a command buffer of its own. Returns the texture to present first,
+// or nil.
 id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     std::lock_guard<std::mutex> lock(g_fi.m);
     if (!g_fi.frameDepth || !g_fi.reactiveTex || g_fi.frameSerial == g_fi.presentedSerial) return nil;

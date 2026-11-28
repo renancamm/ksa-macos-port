@@ -359,12 +359,22 @@ struct Run {
     double frameMs = 0;
     std::vector<uint32_t> levels;  // each frame's
     std::vector<double> rates;     // each frame's frame time
+    std::vector<bool> between;     // each frame's: interpolated
+    uint32_t interpolationOn = 0;  // times interpolation went on
+};
+
+// Frame interpolation: allowed (the row on, at 60 on a 120 Hz display), its own GPU time, and whether a frame shown
+// while interpolating comes late (a window: the window server's delay)
+struct Interpolation {
+    bool allowed = false;
+    double ms = 3.5;
+    bool lateWhileOn = false;
 };
 
 // A frame's GPU time: what stays at every level and what follows the pixels, at the full size
 using Load = std::function<void(uint64_t frame, double* fixed, double* pixels)>;
 
-Run simulate(uint64_t frames, const Load& load) {
+Run simulate(uint64_t frames, const Load& load, Interpolation ip = {}) {
     const double steps[] = {1000.0 / 60, 25.0, 1000.0 / 30};
     KFrameRateController c;
     c.start(43, true, true);
@@ -374,6 +384,8 @@ Run simulate(uint64_t frames, const Load& load) {
     int step = 0;
     Run run;
     uint32_t noise = 12345;
+    bool interpolating = false;
+    std::deque<bool> late;  // the last frames' shown late, the newest first
     for (uint64_t i = 0; i < frames; i++) {
         KFrameRateController::Sample samples[KFrameRateController::kSamples];
         KFrameRateController::Frame f;
@@ -387,8 +399,17 @@ Run simulate(uint64_t frames, const Load& load) {
         f.slowerMs = step < 2 ? steps[step + 1] : 0;
         f.fasterMs = step > 0 ? steps[step - 1] : 0;
         f.clockKnown = true;
+        f.interpolationAllowed = ip.allowed && step == 0;
+        f.interpolationMs = ip.ms;
+        uint32_t lateFrames = 0;
+        for (bool l : late) lateFrames += l;
+        f.lateShare = late.size() >= 8 ? (double)lateFrames / late.size() : 0;
         KFrameRateController::Decision d = c.frame(f);
         if (d.rate) { step += d.rate; run.rateSteps++; }
+        if (d.interpolate && !interpolating) run.interpolationOn++;
+        interpolating = d.interpolate;
+        late.push_front(interpolating && ip.lateWhileOn);
+        if (late.size() > 16) late.pop_back();
         if (d.level != level) run.changes++;
         level = d.level;
         double fixed = 0, pixels = 0;
@@ -404,6 +425,7 @@ Run simulate(uint64_t frames, const Load& load) {
         }
         run.levels.push_back(level);
         run.rates.push_back(steps[step]);
+        run.between.push_back(interpolating);
     }
     run.level = level;
     run.frameMs = steps[step];
@@ -476,7 +498,50 @@ static int frameRate() {
         ok &= check(e <= previous && e > 5, "model", "a lower level not expected faster, or under half");
         previous = e;
     }
-    if (ok) printf("frame-rate: light, heavy, bursts, fixed, passes, recovers, faster, model: OK\n");
+    // Interpolate Above the Limit, at 60 on a 120 Hz display, its own time 3.5 ms. Light (8 ms): on after its first
+    // wait, and on from then on
+    Interpolation on{true};
+    auto count = [](const Run& r, uint64_t from, uint64_t to) {
+        uint32_t n = 0;
+        for (uint64_t i = from; i < to; i++) n += r.between[i];
+        return n;
+    };
+    Run betweenLight = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; }, on);
+    ok &= check(betweenLight.interpolationOn == 1 && count(betweenLight, 200, 3000) == 2800, "between light",
+                "not on all along after its wait");
+    ok &= check(betweenLight.changes == 0 && betweenLight.rateSteps == 0, "between light", "a level or rate changed");
+    // Heavy (13 ms: with it 16.5, over the target): never on, and the full size kept for the frame alone
+    Run betweenHeavy = simulate(3000, [](uint64_t, double* f, double* p) { *f = 5; *p = 8; }, on);
+    ok &= check(betweenHeavy.interpolationOn == 0, "between heavy", "on with no room for it");
+    ok &= check(betweenHeavy.changes == 0, "between heavy", "the level dropped for the interpolation");
+    // A scene that gets heavier (8 ms, then 12.5 from frame 1500): on in the light part, off in the heavier one, the full
+    // size all along
+    Run betweenRises = simulate(3000, [](uint64_t i, double* f, double* p) { *f = 4; *p = i < 1500 ? 4 : 8.5; }, on);
+    ok &= check(count(betweenRises, 1000, 1500) == 500, "between rises", "not on in the light part");
+    ok &= check(count(betweenRises, 1600, 3000) == 0, "between rises", "on in the heavier part");
+    ok &= check(betweenRises.changes == 0 && betweenRises.rateSteps == 0, "between rises", "a level or rate changed");
+    // In a window (every frame late while it runs): off within a few frames, and tried again rarely (3 tries at most in
+    // 3000 frames)
+    Interpolation window{true, 3.5, true};
+    Run betweenWindow = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; }, window);
+    ok &= check(betweenWindow.interpolationOn >= 1 && betweenWindow.interpolationOn <= 3, "between window",
+                "not off for long after late frames");
+    ok &= check(count(betweenWindow, 0, 3000) < 150, "between window", "on for long with the frames late");
+    // Not allowed (at 60 on a 60 Hz display, say): never on
+    Run betweenNot = simulate(3000, [](uint64_t, double* f, double* p) { *f = 4; *p = 4; });
+    ok &= check(betweenNot.interpolationOn == 0, "between not allowed", "on");
+    // Bursts (8 ms, and two frames 6.5 ms longer every 5-16 frames): two slow frames in a row don't turn it off
+    Run betweenBursts = simulate(3000, [](uint64_t i, double* f, double* p) {
+        static uint64_t next = 7;
+        static uint32_t r = 99;
+        *f = 4; *p = 4;
+        if (i == next || i == next + 1) *f += 6.5;
+        if (i == next + 1) { r = r * 1103515245 + 12345; next += 5 + (r >> 16) % 12; }
+    }, on);
+    ok &= check(betweenBursts.interpolationOn == 1, "between bursts", "two slow frames in a row turned it off");
+    if (ok)
+        printf("frame-rate: light, heavy, bursts, fixed, passes, recovers, faster, model, between light, between heavy, "
+               "between rises, between window, between not allowed, between bursts: OK\n");
     return ok ? 0 : 1;
 }
 

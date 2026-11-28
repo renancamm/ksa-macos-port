@@ -264,9 +264,8 @@ internal static class Tests
         Check(!Met("skip_game_anti_aliasing"), "skip_game_anti_aliasing without upscaling");
         values["upscaling"] = "spatial";
         Check(Met("render_scale"), "render_scale with spatial upscaling");
-        Check(!Met("frame_interpolation"), "frame_interpolation with spatial upscaling");
         values["upscaling"] = "metalfx";
-        Check(Met("frame_interpolation") && Met("skip_game_anti_aliasing"), "frame_interpolation with MetalFX");
+        Check(Met("skip_game_anti_aliasing"), "skip_game_anti_aliasing with MetalFX");
         Check(Met("ray_tracing"), "ray_tracing with ray queries");
         values["ray_queries"] = "false";
         Check(!Met("ray_tracing"), "ray_tracing without ray queries");
@@ -274,15 +273,22 @@ internal static class Tests
         values["watch"] = "~/watch";
         Check(Met("watch_white"), "watch_white with watch");
         Check(!Met("lighter_plume_shadows", game: false), "lighter_plume_shadows without the game's plume trail shadows");
-        // The Frame Rate rows: the rate needs only Vsync, its two helpers the rate, Dynamic Resolution MetalFX too
+        // The Frame Rate rows: the rate needs only Vsync, its helpers the rate, Dynamic Resolution MetalFX too,
+        // Interpolate Above the Limit the rate at 60 and MetalFX Temporal
         values["upscaling"] = "off";
         Check(Met("steady_frame_rate") && !Met("steady_frame_rate", game: false), "steady_frame_rate without upscaling, with Vsync only");
         Check(!Met("dynamic_resolution") && !Met("lower_rate_under_heavy_load"), "dynamic_resolution, lower_rate_under_heavy_load without steady_frame_rate");
         values["steady_frame_rate"] = "60";
         Check(!Met("dynamic_resolution"), "dynamic_resolution without upscaling");
         Check(Met("lower_rate_under_heavy_load"), "lower_rate_under_heavy_load with steady_frame_rate");
+        Check(!Met("frame_interpolation"), "frame_interpolation without upscaling");
         values["upscaling"] = "spatial";
         Check(Met("dynamic_resolution"), "dynamic_resolution with upscaling and steady_frame_rate");
+        Check(!Met("frame_interpolation"), "frame_interpolation with Spatial");
+        values["upscaling"] = "metalfx";
+        Check(Met("frame_interpolation"), "frame_interpolation with Temporal at 60");
+        values["steady_frame_rate"] = "40";
+        Check(!Met("frame_interpolation"), "frame_interpolation at 40");
     }
 
     private static void FromEnvironment()

@@ -110,25 +110,37 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
             auto* sc = (KSwapchain*)pi->pSwapchains[i];
             VkResult r = outdated(sc) ? VK_SUBOPTIMAL_KHR : VK_SUCCESS;
             KImage* img = sc->images[pi->pImageIndices[i]];
+            // KSA_MTL_FRAME_INTERPOLATION, when the Frame Rate section chose it for this frame: a frame between the
+            // last one and this one, made in a command buffer of its own (its GPU time apart from the frame's, for that
+            // choice), goes to the display first
+            id<MTLTexture> mid = nil;
+            if (kmtlConfig().frameInterpolation && kmtlInterpolating()) {
+                id<MTLCommandBuffer> between = [q->mtl commandBuffer];
+                between.label = @"frame between";
+                id<MTLBlitCommandEncoder> w = [between blitCommandEncoder];
+                [w waitForFence:q->chain];
+                [w endEncoding];
+                mid = kmtlPresentInterpolate(q->device, between, img->mtl);
+                id<MTLBlitCommandEncoder> u = [between blitCommandEncoder];
+                [u updateFence:q->chain];
+                [u endEncoding];
+                VkSwapchainKHR handle = (VkSwapchainKHR)sc;
+                bool made = mid != nil;
+                [between addCompletedHandler:^(id<MTLCommandBuffer> c) {
+                    double ms = kmtlNoteGpuTime(c, false) * 1e3;
+                    if (made) kmtlFrameRateNoteInterpolation(ms, handle);
+                }];
+                [between commit];
+            }
             id<MTLCommandBuffer> cb = [q->mtl commandBuffer];
             cb.label = @"present";
             id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
             [b waitForFence:q->chain];
-            // KSA_MTL_FRAME_INTERPOLATION: a frame between the last one and this one goes to the display first
-            id<CAMetalDrawable> first = nil;
-            if (kmtlConfig().frameInterpolation) {
-                [b endEncoding];
-                id<MTLTexture> mid = kmtlPresentInterpolate(q->device, cb, img->mtl);
-                first = mid ? [sc->surface->layer nextDrawable] : nil;
-                if (first) {
-                    id<MTLBlitCommandEncoder> copy = [cb blitCommandEncoder];
-                    present(copy, mid, first.texture);
-                    [copy endEncoding];
-                    [first addPresentedHandler:^(id<MTLDrawable> d) { if (d.presentedTime > 0) kmtlNoteShown(d.presentedTime, false); }];
-                    kmtlPresentPaced(sc, cb, first, true);
-                }
-                b = [cb blitCommandEncoder];
-                [b waitForFence:q->chain];
+            id<CAMetalDrawable> first = mid ? [sc->surface->layer nextDrawable] : nil;
+            if (first) {
+                present(b, mid, first.texture);
+                [first addPresentedHandler:^(id<MTLDrawable> d) { if (d.presentedTime > 0) kmtlNoteShown(d.presentedTime, false); }];
+                kmtlPresentPaced(sc, cb, first, true);
             }
             id<CAMetalDrawable> drawable;
             {
