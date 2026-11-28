@@ -194,7 +194,8 @@ static void sceneTextures(id<MTLDevice> d, NSUInteger width, NSUInteger height, 
 VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
-    if (!kmtlConfig().frameInterpolation || !kmtlInterpolating(VK_NULL_HANDLE) || !cb->pass.active || !cb->pass.desc) return;
+    if (!kmtlConfig().frameInterpolation || !kmtlInterpolating(VK_NULL_HANDLE)) return;
+    if (!cb->pass.active || !cb->pass.desc) return;
     id<MTLTexture> src = cb->pass.desc.colorAttachments[0].texture;
     if (!src || src.sampleCount > 1 || src.storageMode == MTLStorageModeMemoryless) return;
     std::lock_guard<std::mutex> lock(g_fi.m);

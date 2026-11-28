@@ -245,9 +245,9 @@ bool KFrameRateController::interpolation(const Frame& f, double t, Decision* d) 
         interpolationChangedAt = frames;
         return false;
     }
-    if (!can || interpolationLateTries >= kInterpolationLateTries || frames < interpolationChangedAt + interpolationWait ||
-        n < kUpSamples)
-        return false;
+    bool waiting = frames < interpolationChangedAt + interpolationWait;
+    if (interpolationLateTries >= kInterpolationLateTries) waiting = true;
+    if (!can || waiting || n < kUpSamples) return false;
     double with = kmtlMedian(ms, n) + f.interpolationMs;
     if (with > kUpShare * t) return false;
     d->interpolation = 1;

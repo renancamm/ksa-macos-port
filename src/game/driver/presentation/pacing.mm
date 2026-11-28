@@ -178,9 +178,9 @@ double kmtlFrameMs(VkSwapchainKHR swapchain) {
     return sc ? sc->frameMs.load() : 0;
 }
 
-// Whether frame interpolation fits a swapchain's step: the rate's own, 60 FPS, at two refreshes of its display (120 Hz),
-// so that each of a frame's two images takes one (at 60 Hz the step is one refresh, 40 at 120 Hz three, and at 90 or
-// 100 Hz the rate's own step is 45 or 50 FPS)
+// Whether frame interpolation fits a swapchain's step: the rate's own, 60 FPS, at two refreshes of its display (120
+// Hz), so that each of a frame's two images takes one (at 60 Hz the step is one refresh, 40 at 120 Hz three, and at 90
+// or 100 Hz the rate's own step is 45 or 50 FPS)
 bool kmtlInterpolationFits(VkSwapchainKHR swapchain) {
     std::lock_guard<std::mutex> lock(g_pace.m);
     KSwapchain* sc = listed(swapchain);
