@@ -110,8 +110,8 @@ double kmtlGpuClockMhz();
 bool kmtlGpuClockKnown();
 
 // interpolate.mm: the present's MetalFX pass, a frame between the last one and this one (the texture to present
-// first, or nil); the upscale's handover of a temporal frame's depth, motion, reactive mask, input size, jitter and
-// camera
+// first, or nil); the upscale's handover of a temporal frame's depth, motion, reactive mask, their content's size, the
+// input size, jitter and camera
 id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<MTLTexture> color);
-void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> reactive, uint32_t inW,
-                              uint32_t inH, const VkUpscaleInfoKSA* info);
+void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> reactive, uint32_t cw,
+                              uint32_t ch, uint32_t inW, uint32_t inH, const VkUpscaleInfoKSA* info);

@@ -2,7 +2,9 @@
 // this one, from the two scenes without the UI, which the game marks inside its final pass (vkCmdMarkUiKSA), and the
 // depth, motion and reactive mask of this frame's upscale, which upscale.mm hands over (kmtlInterpolateTakeFrame).
 // MetalFX interpolates at KSA_MTL_FRAME_INTERPOLATION_SCALE of the drawable's size (no smaller than the motion; its cost
-// mostly follows its pixels), from the scenes made that size. Two passes then make the frame shown: one marks, per
+// mostly follows its pixels), from the scenes made that size, and from the depth and motion at the upscale's input
+// size: at a dynamic resolution's lower level its content stretched to that size (on macOS 26 the interpolator takes no
+// smaller content), the depth as a float texture a kernel can write. Two passes then make the frame shown: one marks, per
 // motion pixel, what the motion leaves unexplained; the other takes MetalFX's frame scaled to the drawable, this frame
 // as shown where it isn't its scene (the UI, sharp at any scale), and this frame where either frame's reactive mask
 // marks smoke and flames, or where enough of the motion pixels around are unexplained. MetalFX
@@ -31,6 +33,16 @@ kernel void shrink(texture2d<half, access::sample> scene [[texture(0)]], texture
     if (gid.x >= small.get_width() || gid.y >= small.get_height()) return;
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     small.write(scene.sample(s, (float2(gid) + 0.5) / float2(small.get_width(), small.get_height())), gid);
+}
+// The interpolator's depth and motion: this frame's content, stretched to the input size, the motion in its pixels
+struct InputParams { float2 content; float2 input; };
+kernel void inputs(depth2d<float, access::read> depth [[texture(0)]], texture2d<half, access::read> motion [[texture(1)]],
+                   texture2d<float, access::write> outDepth [[texture(2)]], texture2d<half, access::write> outMotion [[texture(3)]],
+                   constant InputParams& p [[buffer(0)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= uint(p.input.x) || gid.y >= uint(p.input.y)) return;
+    uint2 c = uint2(min((float2(gid) + 0.5) * p.content / p.input, p.content - 1));
+    outDepth.write(float4(depth.read(c)), gid);
+    outMotion.write(half4(half2(float2(motion.read(c).xy) * p.input / p.content), 0, 0), gid);
 }
 // Per motion pixel, how far the motion leaves what changed unexplained: this frame's colour (from the interpolator's
 // inputs) outside the last frame's 3x3 of motion pixels around where the motion says the pixel was (a range, so that
@@ -88,18 +100,25 @@ struct FinishParams {
     float holdGain, missFrom, missGain, clusterFrom, clusterGain, pad;
 };
 static_assert(sizeof(FinishParams) == 40, "FinishParams must match kFinishSource's Params");
+// The inputs kernel's parameters, as kFinishSource's InputParams
+struct InputParams {
+    float content[2], input[2];
+};
 
 namespace {
 struct FrameInterpolationState {
     std::mutex m;
     id<MTLFXFrameInterpolator> interpolator = nil;
-    id<MTLComputePipelineState> shrink = nil, unexplained = nil, finish = nil;
+    id<MTLComputePipelineState> inputs = nil, shrink = nil, unexplained = nil, finish = nil;
     bool kernelsFailed = false;
     id<MTLTexture> between = nil;       // MetalFX's frame, at its size
     id<MTLTexture> interpolated = nil;  // the frame shown, at the drawable's size
-    // The last temporal upscale's inputs (kmtlInterpolateTakeFrame): its depth, motion and reactive mask, the scaler's
-    // input size, and the frame's jitter and camera; the last frame's mask, kept here
+    // The last temporal upscale's inputs (kmtlInterpolateTakeFrame): its depth, motion and reactive mask, the size of
+    // their content and the scaler's input size, and the frame's jitter and camera; the last frame's mask, kept here,
+    // and its content's size
     id<MTLTexture> frameDepth = nil, motionTex = nil, reactiveTex = nil, lastReactive = nil;
+    uint32_t contentW = 0, contentH = 0, lastContentW = 0, lastContentH = 0;
+    id<MTLTexture> fiDepth = nil, fiMotion = nil;  // the interpolator's depth and motion, at the input size
     id<MTLTexture> unexplainedTex = nil;  // per motion pixel, how much of what changed the motion leaves unexplained
     bool lastReactiveValid = false;
     uint32_t inW = 0, inH = 0;
@@ -131,14 +150,16 @@ static double interpolationScale() {
     return std::min(1.0, std::max(0.5, kmtlConfig().frameInterpolationScale));
 }
 
-// The upscale's handover (g_up.m held): this temporal frame's depth, motion and reactive mask, the scaler's input size,
-// its jitter and camera
-void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> reactive, uint32_t inW,
-                              uint32_t inH, const VkUpscaleInfoKSA* info) {
+// The upscale's handover (g_up.m held): this temporal frame's depth, motion and reactive mask, their content's size
+// (below the input size at a dynamic resolution's lower level), the scaler's input size, its jitter and camera
+void kmtlInterpolateTakeFrame(id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> reactive, uint32_t cw,
+                              uint32_t ch, uint32_t inW, uint32_t inH, const VkUpscaleInfoKSA* info) {
     std::lock_guard<std::mutex> lock(g_fi.m);
     g_fi.frameDepth = depth;
     g_fi.motionTex = motion;
     g_fi.reactiveTex = reactive;
+    g_fi.contentW = cw;
+    g_fi.contentH = ch;
     g_fi.inW = inW;
     g_fi.inH = inH;
     g_fi.frameJitter[0] = info->jitterX; g_fi.frameJitter[1] = info->jitterY;
@@ -191,11 +212,12 @@ VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
 static bool prepare(id<MTLDevice> d, id<MTLTexture> color) {
     if (!g_fi.shrink && !g_fi.kernelsFailed) {
         std::string err;
-        auto kernels = kmtlComputePipelines(d, kFinishSource, {"shrink", "unexplained", "finish"}, &err);
-        g_fi.shrink = kernels[0];
-        g_fi.unexplained = kernels[1];
-        g_fi.finish = kernels[2];
-        if (!g_fi.shrink || !g_fi.unexplained || !g_fi.finish) {
+        auto kernels = kmtlComputePipelines(d, kFinishSource, {"inputs", "shrink", "unexplained", "finish"}, &err);
+        g_fi.inputs = kernels[0];
+        g_fi.shrink = kernels[1];
+        g_fi.unexplained = kernels[2];
+        g_fi.finish = kernels[3];
+        if (!g_fi.inputs || !g_fi.shrink || !g_fi.unexplained || !g_fi.finish) {
             KERR("frame interpolation: kernels: %s", err.c_str());
             g_fi.kernelsFailed = true;
         }
@@ -214,7 +236,7 @@ static bool prepare(id<MTLDevice> d, id<MTLTexture> color) {
     MTLFXFrameInterpolatorDescriptor* fd = [MTLFXFrameInterpolatorDescriptor new];
     fd.colorTextureFormat = color.pixelFormat;
     fd.outputTextureFormat = color.pixelFormat;
-    fd.depthTextureFormat = MTLPixelFormatDepth32Float;
+    fd.depthTextureFormat = MTLPixelFormatR32Float;
     fd.motionTextureFormat = MTLPixelFormatRG16Float;
     fd.inputWidth = g_fi.inW; fd.inputHeight = g_fi.inH;
     fd.outputWidth = input.width; fd.outputHeight = input.height;
@@ -229,6 +251,8 @@ static bool prepare(id<MTLDevice> d, id<MTLTexture> color) {
     }
     MTLTextureUsage usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
     g_fi.between = kmtlPrivateTexture(d, color.pixelFormat, input.width, input.height, usage);
+    g_fi.fiDepth = kmtlPrivateTexture(d, MTLPixelFormatR32Float, g_fi.inW, g_fi.inH, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    g_fi.fiMotion = kmtlPrivateTexture(d, MTLPixelFormatRG16Float, g_fi.inW, g_fi.inH, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
     g_fi.interpolated = kmtlPrivateTexture(d, color.pixelFormat, color.width, color.height, usage);
     KLOG(0, "frame interpolation: %ux%u motion -> %lux%lu, shown at %lux%lu", g_fi.inW, g_fi.inH, (unsigned long)input.width,
          (unsigned long)input.height, (unsigned long)color.width, (unsigned long)color.height);
@@ -246,13 +270,23 @@ static id<MTLComputeCommandEncoder> computePass(id<MTLCommandBuffer> cb, id<MTLC
 
 // MetalFX's frame between the last one and this one (g_fi.m held), and the frame shown made from it
 static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
+    InputParams ip = {{(float)g_fi.contentW, (float)g_fi.contentH}, {(float)g_fi.inW, (float)g_fi.inH}};
+    id<MTLComputeCommandEncoder> i = computePass(cb, g_fi.inputs, @"frame between, depth and motion");
+    [i setTexture:g_fi.frameDepth atIndex:0];
+    [i setTexture:g_fi.motionTex atIndex:1];
+    [i setTexture:g_fi.fiDepth atIndex:2];
+    [i setTexture:g_fi.fiMotion atIndex:3];
+    [i setBytes:&ip length:sizeof(ip) atIndex:0];
+    [i dispatchThreads:MTLSizeMake(g_fi.inW, g_fi.inH, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+    [i endEncoding];
+    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     id<MTLFXFrameInterpolator> fi = g_fi.interpolator;
     fi.colorTexture = g_fi.colors[g_fi.cur];
     fi.prevColorTexture = g_fi.colors[g_fi.cur ^ 1];
     fi.uiTexture = nil;
     fi.uiTextureComposited = NO;
-    fi.depthTexture = g_fi.frameDepth;
-    fi.motionTexture = g_fi.motionTex;
+    fi.depthTexture = g_fi.fiDepth;
+    fi.motionTexture = g_fi.fiMotion;
     fi.motionVectorScaleX = 1.f;
     fi.motionVectorScaleY = 1.f;
     fi.deltaTime = g_fi.deltaTime;
@@ -260,14 +294,14 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     fi.farPlane = g_fi.farPlane;
     fi.fieldOfView = g_fi.fovY * 57.29578f;
     fi.aspectRatio = (float)color.width / (float)color.height;
-    fi.jitterOffsetX = g_fi.frameJitter[0];
-    fi.jitterOffsetY = g_fi.frameJitter[1];
+    fi.jitterOffsetX = g_fi.frameJitter[0] * g_fi.inW / g_fi.contentW;
+    fi.jitterOffsetY = g_fi.frameJitter[1] * g_fi.inH / g_fi.contentH;
     fi.shouldResetHistory = NO;
     fi.depthReversed = YES;
     fi.outputTexture = g_fi.between;
     [fi encodeToCommandBuffer:cb];
     kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
-    FinishParams p = {{(float)color.width, (float)color.height}, {(float)g_fi.reactiveTex.width, (float)g_fi.reactiveTex.height},
+    FinishParams p = {{(float)color.width, (float)color.height}, {(float)g_fi.contentW, (float)g_fi.contentH},
                       kHoldGain, kMissFrom, kMissGain, kClusterFrom, kClusterGain, 0};
     id<MTLComputeCommandEncoder> u = computePass(cb, g_fi.unexplained, @"frame between, what the motion leaves unexplained");
     [u setTexture:g_fi.motionTex atIndex:0];
@@ -275,7 +309,7 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     [u setTexture:g_fi.colors[g_fi.cur] atIndex:2];
     [u setTexture:g_fi.unexplainedTex atIndex:3];
     [u setBytes:&p length:sizeof(p) atIndex:0];
-    [u dispatchThreads:MTLSizeMake(g_fi.reactiveTex.width, g_fi.reactiveTex.height, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+    [u dispatchThreads:MTLSizeMake(g_fi.contentW, g_fi.contentH, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [u endEncoding];
     kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     id<MTLComputeCommandEncoder> e = computePass(cb, g_fi.finish, @"frame between, finished");
@@ -283,7 +317,9 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     [e setTexture:color atIndex:1];
     [e setTexture:g_fi.scene atIndex:2];
     [e setTexture:g_fi.reactiveTex atIndex:3];
-    [e setTexture:g_fi.lastReactiveValid ? g_fi.lastReactive : g_fi.reactiveTex atIndex:4];
+    // The last frame's mask where its content had this frame's size
+    bool lastFits = g_fi.lastReactiveValid && g_fi.lastContentW == g_fi.contentW && g_fi.lastContentH == g_fi.contentH;
+    [e setTexture:lastFits ? g_fi.lastReactive : g_fi.reactiveTex atIndex:4];
     [e setTexture:g_fi.interpolated atIndex:5];
     [e setTexture:g_fi.unexplainedTex atIndex:6];
     [e setBytes:&p length:sizeof(p) atIndex:0];
@@ -298,11 +334,7 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
     std::lock_guard<std::mutex> lock(g_fi.m);
     if (!g_fi.frameDepth || !g_fi.reactiveTex || g_fi.frameSerial == g_fi.presentedSerial) return nil;
     g_fi.presentedSerial = g_fi.frameSerial;
-    // Not at a dynamic resolution's lower level: the interpolator takes no smaller content
-    if (g_fi.frameDepth.width != g_fi.inW || g_fi.frameDepth.height != g_fi.inH) {
-        g_fi.prevSerial = 0;
-        return nil;
-    }
+    if (!g_fi.contentW || !g_fi.contentH) return nil;
     // Without this frame's scene (no UI mark: a loading screen), no frame in between, and no history for the next
     if (g_fi.sceneSerial != g_fi.frameSerial || !kmtlTextureIs(g_fi.scene, color.width, color.height, color.pixelFormat)) {
         g_fi.prevSerial = 0;
@@ -348,6 +380,8 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
     [b endEncoding];
     kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     g_fi.lastReactiveValid = true;
+    g_fi.lastContentW = g_fi.contentW;
+    g_fi.lastContentH = g_fi.contentH;
     g_fi.prevSerial = g_fi.frameSerial;
     g_fi.cur ^= 1;
     if (input == g_fi.scene) g_fi.scene = g_fi.colors[g_fi.cur];
