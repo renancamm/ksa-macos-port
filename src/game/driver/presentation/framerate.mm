@@ -24,14 +24,17 @@
 
 // The target's model: a share of a frame's GPU time that doesn't follow the pixel count
 static constexpr double kFixedShare = 0.5;
-// A step down: when the median of the last frames at a level runs over the target, to the highest level expected under
-// this share of it
-static constexpr uint32_t kDownFrames = 3;
+// A step down: when the median of the last frames at a level runs over the target (most of them: three of five), to
+// the highest level expected under this share of it. Two frames over it in a row, alone, are not load a level takes
+// away: with Terrain Cache the terrain's heights are computed again, once for each of the game's frame slots, when its
+// mesh snaps to the camera (every few frames in a flight near the ground), and a camera cut's first frames run long;
+// both cost the same at every level
+static constexpr uint32_t kDownFrames = 5;
 static constexpr double kDownShare = 0.95;
 // A step up: after this many frames at a level (doubled after one that had to come back down, to kMostWaits times),
 // when the median of at least kUpSamples frames is under kUpWhenUnder of the target, to the highest level expected
-// under kUpShare of it (a change costs ~1 ms of the CPU and no frame: down at once, up only when it has stayed well
-// under). It counts as held after kUpHeldFrames
+// under kUpShare of it (a change costs ~1 ms of the CPU and no frame: down without a wait, up only when it has stayed
+// well under). It counts as held after kUpHeldFrames
 static constexpr uint32_t kUpFrames = 30, kUpSamples = 8, kMostWaits = 8, kUpHeldFrames = 2 * kUpFrames;
 static constexpr double kUpWhenUnder = 0.85, kUpShare = 0.9;
 // The target's grid of levels, in parts
@@ -205,10 +208,10 @@ static void stepRate(double t) {
 }
 
 // The level for the next frame (in parts), by the target t (under g_fr.m): down as soon as the last kDownFrames frames
-// drawn at this level ran over it (their median: one hitch alone doesn't), to the highest level expected under it; up,
-// to the highest expected well under it, when the frames at this level have stayed well under it for kUpFrames frames,
-// longer after a step up that had to come back down, whose level is then a ceiling for a while (the model's fixed share
-// is a guess)
+// drawn at this level ran over it (their median: a hitch or two alone don't), to the highest level expected under it;
+// up, to the highest expected well under it, when the frames at this level have stayed well under it for kUpFrames
+// frames, longer after a step up that had to come back down, whose level is then a ceiling for a while (the model's
+// fixed share is a guess)
 static uint32_t chooseLevel(double t) {
     uint32_t now = parts(kmtlDynamicLevelNow());
     double ms[kSamples];
@@ -368,10 +371,12 @@ KMTL_EXPORT void ksaMtlFrameRateBeginFrame(uint32_t* width, uint32_t* height, ui
         if (g_logLevel >= 1) {
             double ms[kSamples], measured[kSamples];
             uint32_t n = samplesAt(before, ms, measured);
-            KLOG(1, "dynamic resolution: frame %llu, %u -> %u after %llu frames (target %.1f ms, wait %u): newest %.1f, %.1f, %.1f ms (%.1f, %.1f, %.1f measured)",
+            // The frames a step down is decided by, the newest first
+            auto at = [n](const double* v, uint32_t i) { return i < n ? v[i] : 0.0; };
+            KLOG(1, "dynamic resolution: frame %llu, %u -> %u after %llu frames (target %.1f ms, wait %u): newest %.1f, %.1f, %.1f, %.1f, %.1f ms (%.1f, %.1f, %.1f, %.1f, %.1f measured)",
                  (unsigned long long)g_fr.frames, before, want, (unsigned long long)(g_fr.frames - g_fr.changedAt), t,
-                 g_fr.upWait, n > 0 ? ms[0] : 0.0, n > 1 ? ms[1] : 0.0, n > 2 ? ms[2] : 0.0, n > 0 ? measured[0] : 0.0,
-                 n > 1 ? measured[1] : 0.0, n > 2 ? measured[2] : 0.0);
+                 g_fr.upWait, at(ms, 0), at(ms, 1), at(ms, 2), at(ms, 3), at(ms, 4), at(measured, 0), at(measured, 1),
+                 at(measured, 2), at(measured, 3), at(measured, 4));
         }
         g_fr.steppedUp = want > before;
         kmtlDynamicSetLevel(levelOf(want));
