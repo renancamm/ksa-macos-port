@@ -203,25 +203,17 @@ bool kmtlDynamicView(VkImageView view) {
     return v && v->dynamic && v->image;
 }
 
-// A bound set's copy: each texture of a dynamic image or view, written at whatever level, at the frame's
-void kmtlDynamicTranslate(const KSetLayout* l, uint64_t* slots) {
+// A bound set's copy: each of its slots that holds a dynamic image's or view's texture, written at whatever level, takes
+// the frame's (the slots copied first: the set may be written meanwhile; a buffer of the thread's own)
+void kmtlDynamicTranslate(const KDescriptorSet* s, uint64_t* slots) {
+    thread_local std::vector<uint32_t> at;
     std::lock_guard<std::mutex> lock(g_dyn.m);
-    for (const auto& b : l->bindings) {
-        switch (b.type) {
-        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-        case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-            break;
-        default:
-            continue;
-        }
-        for (uint32_t i = 0; i < b.count; i++) {
-            auto it = g_dyn.owners.find(slots[b.id + i]);
-            if (it == g_dyn.owners.end()) continue;
-            id<MTLTexture> now = it->second.view ? it->second.view->mtl : it->second.image->mtl;
-            if (now) slots[b.id + i] = now.gpuResourceID._impl;
-        }
+    kmtlLevelSlots(s, &at);
+    for (uint32_t slot : at) {
+        auto it = g_dyn.owners.find(slots[slot]);
+        if (it == g_dyn.owners.end()) continue;
+        id<MTLTexture> now = it->second.view ? it->second.view->mtl : it->second.image->mtl;
+        if (now) slots[slot] = now.gpuResourceID._impl;
     }
 }
 
