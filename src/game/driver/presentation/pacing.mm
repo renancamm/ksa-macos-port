@@ -359,9 +359,12 @@ void kmtlPaceAtPresent(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawab
 
 // The swapchain's cadence (steady_frame_rate, frame_cadence): each drawable is shown at least that long after the one
 // before (with frame interpolation two are shown per game frame, so half as long), so the frame rate holds one step of
-// the display's refresh instead of moving between them
+// the display's refresh instead of moving between them. A drawable's share of one refresh is what Vsync does by
+// itself, and asked for as a minimum the slightest early timing puts it a refresh later: frame interpolation at 60 on a
+// 120 Hz display (or at 30 on 60 Hz) would show its images two refreshes apart, the game at 20-24 fps with the GPU idle
 void kmtlPresentPaced(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawable> d, bool interpolated) {
-    double ms = sc->cadenceMs;
-    if (ms > 0) [cb presentDrawable:d afterMinimumDuration:(interpolated ? ms / 2 : ms) / 1000.0];
+    double ms = interpolated ? sc->cadenceMs / 2 : sc->cadenceMs.load();
+    double refresh = sc->refreshHz > 0 ? 1000.0 / sc->refreshHz : 0;
+    if (ms > 0 && !(refresh > 0 && ms < 1.5 * refresh)) [cb presentDrawable:d afterMinimumDuration:ms / 1000.0];
     else [cb presentDrawable:d];
 }
