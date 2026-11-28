@@ -66,10 +66,15 @@ void kmtlPaceAtPresent(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawab
 void kmtlPresentPaced(KSwapchain* sc, id<MTLCommandBuffer> cb, id<CAMetalDrawable> d, bool interpolated);
 void kmtlLatencyAtPresent(id<CAMetalDrawable> drawable, id<MTLCommandBuffer> cb);
 
-// The Frame Rate section (framerate.mm): the least share of the main view's size a level may have (1: no levels), for
-// MetalFX's scalers; a frame's GPU time and its swapchain as its present completes, for the level's and the rate's
-// choice
-float kmtlFrameRateMinContent();
+// The Frame Rate section (framerate.mm): the levels a frame may take, for MetalFX's scalers (in parts of the main
+// view's size, the full size first and the lowest last; none: no levels); a frame's GPU time and its swapchain as its
+// present completes, for the level's and the rate's choice
+struct KFrameRateLevels {
+    uint32_t count = 0;
+    uint32_t parts[16];
+    float leastShare() const { return count ? (float)parts[count - 1] / kDynamicParts : 1.f; }
+};
+KFrameRateLevels kmtlFrameRateLevels();
 void kmtlFrameRateNoteFrame(uint32_t level, double gpuMs, VkSwapchainKHR swapchain);
 // pacing.mm: Steady Frame Rate's rate (0: off); the frame time a swapchain's cadence holds (0: none, or not a live
 // swapchain); its next step (dir 1: slower, -1: faster) and that step's frame time (0: none), with take taken

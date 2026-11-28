@@ -276,10 +276,21 @@ static uint32_t takeSamples(KFrameRateController::Sample* out) {
     return count;
 }
 
-// The least share of the main view's size a level may have (1: no levels), for MetalFX's scalers
-float kmtlFrameRateMinContent() {
+// The levels a frame may take (none without levels), for MetalFX's scalers: the target's grid, or without a target
+// the full size and the lowest
+KFrameRateLevels kmtlFrameRateLevels() {
     std::lock_guard<std::mutex> lock(g_fr.m);
-    return g_fr.width ? (float)g_fr.controller.lowest / kDynamicParts : 1.f;
+    const KFrameRateController& c = g_fr.controller;
+    KFrameRateLevels l;
+    if (!g_fr.width) return l;
+    if (c.levels) {
+        for (uint32_t parts : c.grid)
+            if (l.count < std::size(l.parts)) l.parts[l.count++] = parts;
+    } else {
+        l.parts[l.count++] = kDynamicParts;
+        l.parts[l.count++] = c.lowest;
+    }
+    return l;
 }
 
 // The lowest level for a main view of this size shown at this one (kDynamicParts: none, no room below the render size).
