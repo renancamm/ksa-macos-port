@@ -4,7 +4,8 @@
 // reads, slot by slot, each slot resolved to its buffer range, texture or sampler; the contents of every buffer range
 // and texture copied raw (a texture's every level and slice) just before the dispatch, between full barriers, and the
 // storage images and buffers again just after it (the game's result). Files: d<n>.json for each dispatch, c<hash>.metal
-// for each pipeline, r<k>.bin for each resource, r<k>_after_d<n>.bin for each result, d<n>_set<s>.bin and d<n>_push.bin
+// for each source (a module's further specializations c<hash>_2.metal and on, numbered in the frame's dispatch
+// order), r<k>.bin for each resource, r<k>_after_d<n>.bin for each result, d<n>_set<s>.bin and d<n>_push.bin
 // for the sets' and push constants' bytes, and at the end capture.json: the resources and the dispatches. The format:
 // the README's Diagnostics.
 //
@@ -64,7 +65,8 @@ struct CaptureState {
     // A sampled texture's or a sampler's gpuResourceID -> ref
     std::unordered_map<uint64_t, std::string> sharedTextures, sharedSamplers;
     std::map<std::tuple<uint64_t, uint64_t, uint64_t>, std::string> sharedBuffers;  // (memory, offset, size) -> ref
-    std::set<uint64_t> sources;  // pipelines whose .metal is written
+    std::map<std::string, std::string> sources;  // a source written -> its name (c<hash>, c<hash>_2, ...)
+    std::map<uint64_t, int> specializations;      // a module's hash -> its sources written
     KSwapchain* swapchain = nullptr;  // whose presents bound the frame
     int otherPresents = 0;
     std::vector<std::string> notes;
@@ -331,7 +333,9 @@ void finishIfDone() {
         j += std::string(i ? ", " : "") + quote("d" + std::to_string(i) + ".json");
     j += "],\n  \"pipelines\": [";
     bool first = true;
-    for (uint64_t h : g_cap.sources) { j += std::string(first ? "" : ", ") + quote("c" + hex(h)); first = false; }
+    std::set<std::string> names;
+    for (auto& [msl, name] : g_cap.sources) names.insert(name);
+    for (auto& name : names) { j += std::string(first ? "" : ", ") + quote(name); first = false; }
     j += "],\n  \"bytes\": " + std::to_string(g_cap.used.load()) + ",\n  \"notes\": [";
     for (size_t i = 0; i < g_cap.notes.size(); i++) j += std::string(i ? ", " : "") + quote(g_cap.notes[i]);
     j += "],\n  \"resources\": {";
@@ -410,8 +414,15 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
     g_cap.writes++;  // now, so that the frame's end waits for this dispatch's files
     std::string dn = "d" + std::to_string(d->n);
     KDevice* dev = cb->device;
-    if (g_cap.sources.insert(hash).second)
-        writeFile(g_cap.dir + "/c" + hex(hash) + ".metal", msl.data(), msl.size());
+    // One module, several pipelines: each specialization is its own source (the driver bakes the values in)
+    auto src = g_cap.sources.find(msl);
+    if (src == g_cap.sources.end()) {
+        int k = ++g_cap.specializations[hash];
+        std::string name = "c" + hex(hash) + (k > 1 ? "_" + std::to_string(k) : "");
+        src = g_cap.sources.emplace(msl, name).first;
+        writeFile(g_cap.dir + "/" + name + ".metal", msl.data(), msl.size());
+    }
+    const std::string pipelineName = src->second;
 
     // Everything before this dispatch done, then the copies, then everything after: the copies see what it reads
     cb->endEncoder();
@@ -419,8 +430,8 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"dispatch capture";
 
-    field(d->json, "pipeline", quote("c" + hex(hash)));
-    field(d->json, "source", quote("c" + hex(hash) + ".metal"));
+    field(d->json, "pipeline", quote(pipelineName));
+    field(d->json, "source", quote(pipelineName + ".metal"));
     field(d->json, "entry", quote(entry));
     field(d->json, "languageVersion", quote("3.2"));
     field(d->json, "fastMath", kmtlConfig().preciseMath ? "false" : "true");
@@ -647,6 +658,7 @@ KMTL_EXPORT bool ksaMtlDispatchCapture(const char* dir) {
     g_cap.sharedSamplers.clear();
     g_cap.sharedBuffers.clear();
     g_cap.sources.clear();
+    g_cap.specializations.clear();
     g_cap.notes.clear();
     g_cap.started = std::chrono::steady_clock::now();
     [[NSFileManager defaultManager] createDirectoryAtPath:@(dir) withIntermediateDirectories:YES attributes:nil
