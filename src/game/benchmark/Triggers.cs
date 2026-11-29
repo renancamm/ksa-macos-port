@@ -156,6 +156,7 @@ internal sealed class TriggerRunner : Probe
         // own comes after them. The size counts once the driver has written all of the file
         _holding = true;
         var work = Probes.Then(Probes.Until(() => _queue.Count == 0 && _working == null && !DriverStats.PassDumpRunning() && !DriverStats.CaptureRunning() &&
+                                                  !DriverStats.DispatchCaptureRunning() &&
                                                   Images.Written(view.Path), WorkSeconds), () =>
         {
             // A stop that came meanwhile (a GPU error): nothing more
@@ -179,7 +180,8 @@ internal sealed class TriggerRunner : Probe
             var name = Path.GetFileNameWithoutExtension(view.Path) + (_session > 1 ? $"-{_session}" : "");
             // The dump first, of the frame after the screenshot; whether the fault lasted, in an image after the rest
             Wait? chain = null;
-            foreach (var action in new[] { TriggerAction.Passes, TriggerAction.Capture, TriggerAction.Screenshot }.Where(actions.Contains))
+            var order = new[] { TriggerAction.Passes, TriggerAction.Dispatches, TriggerAction.Capture, TriggerAction.Screenshot };
+            foreach (var action in order.Where(actions.Contains))
                 chain = chain == null ? Start(action, name, view.Shot) : Probes.Then(chain, () => Start(action, name, view.Shot));
             // A stop once the checkpoint's work is done
             return stop == null ? chain : Probes.Then(chain ?? (() => true), () =>
@@ -209,7 +211,8 @@ internal sealed class TriggerRunner : Probe
                 if (!DriverStats.Screenshot(image))
                     return null;
                 return Probes.Until(() => Images.Written(image), 10);
-            case TriggerAction.Passes or TriggerAction.Capture when DriverStats.GpuErrors() > 0:
+            case TriggerAction.Passes or TriggerAction.Capture or TriggerAction.Dispatches
+                when DriverStats.GpuErrors() > 0:
                 _context.Log($"{label}: no {Triggers.Name(action)}: the GPU has failed and refuses this game's work");
                 return null;
             case TriggerAction.Passes:
@@ -223,6 +226,19 @@ internal sealed class TriggerRunner : Probe
                 {
                     if (DriverStats.PassDumpRunning())
                         _context.Log($"{label}: the pass dump did not finish");
+                    return null;
+                });
+            case TriggerAction.Dispatches:
+                var dispatches = path + ".dispatches";
+                if (!DriverStats.DispatchCapture(dispatches))
+                {
+                    _context.Log($"{label}: no dispatches recorded: the driver could not start one (dispatch_capture set?)");
+                    return null;
+                }
+                return Probes.Then(Probes.Until(() => !DriverStats.DispatchCaptureRunning(), 240), () =>
+                {
+                    _context.Log($"{label}: dispatches in caught/{Path.GetFileName(dispatches)}/" +
+                                 (File.Exists(Path.Combine(dispatches, "capture.json")) ? "" : " (not finished)"));
                     return null;
                 });
             case TriggerAction.Capture:

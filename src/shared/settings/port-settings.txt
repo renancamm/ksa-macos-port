@@ -145,6 +145,7 @@ watch_white | number:0:100 | 30 | watch | restart | driver | | | | | The share o
 dump_msl | text | | | restart | driver | | | | | A folder: write every translated shader, and the errors of those that fail to compile.
 dump_spv | text | | | restart | driver | | | | | A folder: write every shader module the game creates as <hash>.spv.
 shader_corpus | text | | | restart | driver | | | | | A folder: record every shader translation's inputs and result there, for the driver's shader corpus test.
+dispatch_capture | text | | | restart | driver | | | | | <hash>,...: the compute shader modules whose dispatches the benchmark's dispatches action records, in the frame after it: their Metal source, bindings, and the raw contents of what they read and write, to run them again outside the game.
 shots | text | | | restart | driver | | | | | <n>,...: save the presented image as shot_<n>.png at these points.
 shot_unit | choice:presents=presents/frames=frames/seconds=seconds | presents | shots | restart | driver | | | | | What shots counts: presents, or frames or seconds from the first in-game frame.
 shot_dir | text | | shots | restart | driver | | | | | Where shots go (default: the current folder).

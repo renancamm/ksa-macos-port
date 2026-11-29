@@ -23,6 +23,18 @@ bool kmtlPassDumpRecording();
 void kmtlPassDumpEncoder(KCommandBuffer* cb, const std::string& name, MTLRenderPassDescriptor* pass);
 void kmtlPassDumpAfterDraw(KCommandBuffer* cb, KPipeline* pipeline);
 void kmtlPassDumpAtPresent(KQueue* queue, KSwapchain* swapchain, id<MTLCommandBuffer> cb);
+// dispatchcapture.mm (ksaMtlDispatchCapture, the setting dispatch_capture): whether a pipeline's dispatches may be
+// captured (its source is kept on it then); what descriptor writes and samplers hand the GPU; a dispatch's copies
+// before it (a handle, nullptr when it isn't captured; the encoder ended), after it (its threadgroups, 0 x 0 x 0 when
+// indirect), or none when it didn't run; a present
+bool kmtlDispatchCaptureWants(uint64_t moduleHash);
+void kmtlDispatchCaptureNoteTexture(id<MTLTexture> t);
+void kmtlDispatchCaptureNoteSampler(id<MTLSamplerState> s, MTLSamplerDescriptor* d);
+bool kmtlDispatchCaptureRecording();
+void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceSize indirectOffset);
+void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* capture, MTLSize threadgroups);
+void kmtlDispatchCaptureCancel(void* capture);
+void kmtlDispatchCaptureAtPresent(KSwapchain* swapchain);
 // The pass dump's writer queue, which the watch writes on too
 dispatch_queue_t kmtlPassDumpWriter();
 // The watch (watch.mm): its look at the presented image; a line of its watch.txt

@@ -90,12 +90,16 @@ static id<MTLLibrary> compileMSL(KDevice* dev, const std::string& msl, std::stri
 }
 
 // A stage's MSL with its uniform structs read in place, or as translated when that doesn't compile
-id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err) {
+id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err, std::string* compiled) {
+    if (compiled) *compiled = msl;
     if (kmtlConfig().inPlaceShaderParameters) {
         std::string refs = kmtlMslUniformRefs(msl);
         if (refs != msl) {
             std::string refErr;
-            if (id<MTLLibrary> lib = compileMSL(dev, refs, &refErr)) return lib;
+            if (id<MTLLibrary> lib = compileMSL(dev, refs, &refErr)) {
+                if (compiled) *compiled = refs;
+                return lib;
+            }
             KLOG(1, "uniform struct references don't compile, the translation as it was instead: %s", refErr.c_str());
         }
     }
@@ -190,7 +194,7 @@ bool kmtlEarlyFragmentTests() { return g_compile.earlyFragmentTests.load(std::me
 // ray tracing kernel traces with intersectors (KSA_MTL_IVA_RAY_SEARCH), or as translated when that doesn't compile;
 // earlyTests: a fragment function with early fragment tests (kmtlMslStoresOnlySelection)
 id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::string& nameStr, bool rtLaunch,
-                                 bool earlyTests) {
+                                 bool earlyTests, std::string* compiled) {
     const KTranslated* tr = &t;
     const std::string dumpName = earlyTests ? nameStr + "_early" : nameStr;
     const char* name = dumpName.c_str();
@@ -200,11 +204,11 @@ id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::
     if (rtLaunch && kmtlConfig().ivaRaySearch) {
         std::string rt = kmtlMslRtIntersectors(msl), rtErr;
         if (rt != msl) {
-            if ((lib = kmtlCompileStageMSL(dev, rt, &rtErr))) msl = rt;
+            if ((lib = kmtlCompileStageMSL(dev, rt, &rtErr, compiled))) msl = rt;
             else KLOG(1, "ray tracing kernel with intersectors doesn't compile, the translation as it was instead: %s", rtErr.c_str());
         }
     }
-    if (!lib) lib = kmtlCompileStageMSL(dev, msl, &err);
+    if (!lib) lib = kmtlCompileStageMSL(dev, msl, &err, compiled);
     dumpMSL(name, kmtlConfig().inPlaceShaderParameters ? kmtlMslUniformRefs(msl) : msl, err);
     if (!lib) {
         KERR("shader %s: MSL compile failed: %s", name, err.c_str());

@@ -77,12 +77,15 @@ struct KPipeline {
     uint64_t profId = 0;
     std::string profName;
     int throttle = -1;  // KSA_MTL_THROTTLE: run every N-th present (0 never, -1 always)
+    // dispatch_capture: a listed compute pipeline's source as compiled and its entry (set with compute)
+    std::string captureSource, captureEntry;
 };
 
 // compile.mm: whether draws bind the early-test states of pipelines that have one (ksaMtlEarlyFragmentTests)
 bool kmtlEarlyFragmentTests();
 // compile.mm
-id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err);
+id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err,
+                                   std::string* compiled = nullptr);
 // compile.mm: threads per shader-compile pool (the pipeline workers, and the prewarm's own): all cores but two; the
 // two pools can overlap while the game loads
 unsigned kmtlWorkerCount();

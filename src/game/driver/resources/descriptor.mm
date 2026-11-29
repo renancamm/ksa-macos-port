@@ -255,7 +255,9 @@ VKFN(VkResult) vkFreeDescriptorSets(VkDevice, VkDescriptorPool pool, uint32_t n,
 
 static uint64_t textureId(VkImageView v) {
     auto* view = (KImageView*)v;
-    return view && view->mtl ? view->mtl.gpuResourceID._impl : 0;
+    if (!view || !view->mtl) return 0;
+    kmtlDispatchCaptureNoteTexture(view->mtl);
+    return view->mtl.gpuResourceID._impl;
 }
 
 // Whether a slot holds a dynamic image's texture now (under g_desc.m)

@@ -697,6 +697,20 @@ public static partial class Program
                     Die("this app's driver can't dump passes: update it with ./port.sh.");
                 if (rule.Has(TriggerAction.Passes) && FreeGb() < 1)
                     Die($"a trigger that dumps passes needs 1 GB free on this disk ({FreeGb()} GB free).");
+                if (rule.When is Condition.Checkpoint && rule.Has(TriggerAction.Dispatches) && Named == 0 &&
+                    _test is "mixed" or "tour" or "warp" && rule.Max == Triggers.DefaultMax(rule.When))
+                    Die("dispatches take up to a few GB at every screenshot: choose places, or add max N to the rule.");
+                if (rule.Has(TriggerAction.Dispatches))
+                {
+                    if (!DriverHas("ksaMtlDispatchCapture"))
+                        Die("this app's driver can't record dispatches: update it with ./port.sh.");
+                    if (!_ports.Any(p => p.StartsWith("dispatch_capture=", StringComparison.Ordinal)) &&
+                        !_env.Any(e => e.StartsWith("KSA_MTL_DISPATCH_CAPTURE=", StringComparison.Ordinal)))
+                        Die("dispatches records the compute pipelines the setting dispatch_capture lists: " +
+                            "--port dispatch_capture=<hash>,...");
+                    if (FreeGb() < 10)
+                        Die($"a trigger that records dispatches needs 10 GB free on this disk ({FreeGb()} GB free).");
+                }
                 if (rule.Has(TriggerAction.Capture) && _capture)
                     Die("investigate capture captures at every place already: a trigger's capture can't go with it.");
                 if (rule.Has(TriggerAction.Capture))

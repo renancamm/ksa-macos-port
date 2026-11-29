@@ -86,6 +86,14 @@ public static unsafe class DriverStats
     [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool PassDumpRunningNative();
 
+    [DllImport(Driver, EntryPoint = "ksaMtlDispatchCapture")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool DispatchCaptureNative([MarshalAs(UnmanagedType.LPUTF8Str)] string dir);
+
+    [DllImport(Driver, EntryPoint = "ksaMtlDispatchCaptureRunning")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool DispatchCaptureRunningNative();
+
     [DllImport(Driver, EntryPoint = "ksaMtlGpuErrors")]
     private static extern uint GpuErrorsNative();
 
@@ -132,6 +140,13 @@ public static unsafe class DriverStats
 
     // Until they are written
     public static bool PassDumpRunning() => Available && PassDumpRunningNative();
+
+    // The next frame's dispatches of the pipelines the setting dispatch_capture lists into dir, raw, to run them again
+    // outside the game; false when that setting is empty
+    public static bool DispatchCapture(string dir) => Available && DispatchCaptureNative(dir);
+
+    // Until their files are written
+    public static bool DispatchCaptureRunning() => Available && DispatchCaptureRunningNative();
 
     // The bytes the driver holds now: device memory by type (private, shared write-combined, shared cached), then its own
     // (descriptor pools, upload rings); null with a driver of before it

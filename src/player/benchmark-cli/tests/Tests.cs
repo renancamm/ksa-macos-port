@@ -1272,6 +1272,9 @@ internal static class Tests
         Check(!Triggers.HoldCheckpoints(Triggers.For(["frame>50ms: passes"])), "a slow frame's pass dump holds no checkpoint");
         Check(Triggers.TakeMinutes(Triggers.For(["frame>50ms: passes"])), "a slow frame's pass dump takes minutes");
         Check(!Triggers.TakeMinutes(Triggers.For([])), "the defaults take no minutes");
+        var dispatches = Triggers.For(["checkpoint: dispatches"]);
+        Check(Triggers.HoldCheckpoints(dispatches) && Triggers.TakeMinutes(dispatches),
+              "recording dispatches at checkpoints holds them and takes minutes");
         // A run's plan: its rules as written, one that can't be read left out
         Equal("broken: screenshot; frame>100ms: moment; stuck: sample, stop",
             string.Join("; ", Triggers.For(new RunPlan { On = ["broken: screenshot", "nonsense"] })), "the rules of a run's plan");

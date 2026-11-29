@@ -91,6 +91,16 @@ const KFormatInfo* kmtlFormat(VkFormat f) {
     return it == map.end() ? nullptr : it->second;
 }
 
+const KFormatInfo* kmtlFormatOfPixelFormat(MTLPixelFormat f) {
+    static std::unordered_map<int, const KFormatInfo*> map = [] {
+        std::unordered_map<int, const KFormatInfo*> m;
+        for (auto& x : kFormats) m.emplace((int)x.mtl, &x);
+        return m;
+    }();
+    auto it = map.find((int)f);
+    return it == map.end() ? nullptr : it->second;
+}
+
 MTLPixelFormat kmtlPixelFormat(VkFormat f) {
     const KFormatInfo* i = kmtlFormat(f);
     if (!i) {

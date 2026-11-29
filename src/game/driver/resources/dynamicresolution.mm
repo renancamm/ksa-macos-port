@@ -213,7 +213,10 @@ void kmtlDynamicTranslate(const KDescriptorSet* s, uint64_t* slots) {
         auto it = g_dyn.owners.find(slots[slot]);
         if (it == g_dyn.owners.end()) continue;
         id<MTLTexture> now = it->second.view ? it->second.view->mtl : it->second.image->mtl;
-        if (now) slots[slot] = now.gpuResourceID._impl;
+        if (now) {
+            kmtlDispatchCaptureNoteTexture(now);
+            slots[slot] = now.gpuResourceID._impl;
+        }
     }
 }
 

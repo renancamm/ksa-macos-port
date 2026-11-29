@@ -388,6 +388,7 @@ VKFN(VkResult) vkCreateSampler(VkDevice device, const VkSamplerCreateInfo* ci, c
         delete s;
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     }
+    kmtlDispatchCaptureNoteSampler(s->mtl, d);
     *out = (VkSampler)s;
     return VK_SUCCESS;
 }

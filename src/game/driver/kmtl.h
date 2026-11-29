@@ -125,7 +125,7 @@ struct KStallTimer {
 //
 // Threads and locks. The game calls in from several threads; Metal's completion handlers, Core Animation's presented
 // handlers and the driver's own threads (the pipeline workers, the shader prewarm's, the GPU clock's sampler, the
-// screenshot and pass dump writers) run on threads of their own. A lock is taken only while every lock held is above it here (outermost
+// screenshot, pass dump and dispatch capture writers) run on threads of their own. A lock is taken only while every lock held is above it here (outermost
 // first); two locks on the same line are never held together:
 //   1. g_fr.m (presentation/framerate.mm)
 //   2. g_dyn.m (resources/dynamicresolution.mm)
@@ -136,8 +136,9 @@ struct KStallTimer {
 //   7. KPresentState::m (presentation/pacing.mm)
 //   8. g_desc.m (resources/descriptor.mm)
 //   9. KDevice::residency.mutex
-//  10. g_dump.m (diagnostics/passdump.mm)
-//  11. the rest, under which nothing but the log's is taken: g_pace.m, g_pace.latencyMutex
+//  10. g_dump.m (diagnostics/passdump.mm), g_cap.m (diagnostics/dispatchcapture.mm)
+//  11. the rest, under which nothing but the log's is taken: g_known.m (diagnostics/dispatchcapture.mm),
+//      g_pace.m, g_pace.latencyMutex
 //      (presentation/pacing.mm), g_hdr.m (presentation/hdr.mm), g_fr.samplesMutex (presentation/framerate.mm),
 //      g_ft.m (presentation/frametime.mm), g_drain.m (diagnostics/drain.mm), g_ts.m (commands/timestamps.mm),
 //      g_recent.m (shaders/shadercache.mm), g_accel.m (resources/accel.mm), KDevice::libraries.mutex and its
