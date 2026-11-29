@@ -83,7 +83,16 @@ const std::set<uint64_t>& wanted() {
             if (j == std::string::npos) j = t.size();
             std::string h = t.substr(i, j - i);
             h.erase(0, h.find_first_not_of(" \t"));
-            if (!h.empty() && h[0] == 'c') h.erase(0, 1);  // as pipelines are named (c<hash>)
+            h.erase(h.find_last_not_of(" \t") + 1);
+            // As pipelines and their files are named (c, 16 digits, maybe _2 or .metal after); a bare hash may start
+            // with the digit c itself
+            auto hex16 = [&](size_t from) {
+                if (h.size() < from + 16) return false;
+                for (size_t k = from; k < from + 16; k++)
+                    if (!isxdigit((unsigned char)h[k])) return false;
+                return h.size() == from + 16 || !isxdigit((unsigned char)h[from + 16]);
+            };
+            if ((h[0] == 'c' || h[0] == 'C') && hex16(1) && !hex16(0)) h.erase(0, 1);
             if (!h.empty()) s.insert(strtoull(h.c_str(), nullptr, 16));
             i = j + 1;
         }
