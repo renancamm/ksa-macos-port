@@ -84,6 +84,19 @@ internal sealed class Clock
         SetSpeed(0);
     }
 
+    // The game's clock jumped (@time): the game time the script expects moves by that many seconds, and the game is
+    // stopped at once (the jump leaves it at x1, and a frame at x1 would move the clouds' state on) until the script
+    // plays on and asks for its speed again
+    public void Jumped(double seconds)
+    {
+        GameStart += seconds;
+        GameTarget += seconds;
+        _limitStop = double.NaN;
+        Universe.SetSimulationSpeed(0, alert: false);
+        _speedSent = double.NaN;
+        SetSpeed(0);
+    }
+
     // A flight at real time from here, whatever the scenario before it left
     public void RealTime()
     {

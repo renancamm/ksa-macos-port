@@ -42,6 +42,8 @@ public static class Runs
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private static string _folder = "";
+    // The app's Benchmark folder: the lineup, its vehicles and saves
+    internal static string Folder => _folder;
     private static bool _installed;
     private static Mode _mode;
     private static bool _firstFrame = true, _startRequested, _hereRequested;

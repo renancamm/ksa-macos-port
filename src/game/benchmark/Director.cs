@@ -617,6 +617,7 @@ public partial class Director
             Log(FormattableString.Invariant($"done after {_wall.Elapsed.TotalSeconds:F1} s"));
             // The camera's field of view and the game's explosions as they were
             _camera.ReleaseCamera();
+            CloudHold.Release();
             Done = true;
             // Out of the game once the triggers' work is done (OnFrame)
             if (!_plan.Play.Stay)
@@ -783,6 +784,8 @@ public partial class Director
         {
             Log($"the camera: {e.Message}");
         }
+        // The clouds turning with the game time again (a @time held them)
+        CloudHold.Release();
     }
 
     // Ends the run before the script's end: the player stopped it, or it failed (the watch found it stuck); the results
@@ -801,6 +804,7 @@ public partial class Director
         Probes.Each(_probes, p => p.End());
         Log($"stopped: {why}");
         _camera.ReleaseCamera();
+        CloudHold.Release();
         Done = true;
     }
 
