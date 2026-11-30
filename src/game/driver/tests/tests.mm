@@ -117,6 +117,20 @@ fragment float4 main0(texture2d<float, access::write> selectedMap [[texture(0)]]
     ok &= expect(kmtlMslKeepSpecialization(replacement, translated) == translated + "// the replacement's own code\n",
                  "overrides: the translation's specialization value");
 
+    // Half-float image writes rounded to nearest: the named image's writes, nested calls kept whole, others left
+    const std::string writes = "    spvDescriptorSet2.hist.write(float4(mix(a, b, c), v[i]), uint2(p));\n"
+                               "    spvDescriptorSet2.history.write(v, uint2(p));\n"
+                               "    myhist.write(v, uint2(p));\n"
+                               "    hist[i].write(v, uint2(p));\n"
+                               "    hist.write(v)\n";
+    ok &= expect(kmtlMslRoundHalfWrites(writes, {"hist"}) ==
+                     "    spvDescriptorSet2.hist.write(float4(half4(clamp(float4(mix(a, b, c), v[i]), -65504.0, 65504.0))), uint2(p));\n"
+                     "    spvDescriptorSet2.history.write(v, uint2(p));\n"
+                     "    myhist.write(v, uint2(p));\n"
+                     "    hist[i].write(v, uint2(p));\n"
+                     "    hist.write(v)\n",
+                 "half writes: the named image's value rounded through half4; other images, arrays and malformed calls as they are");
+
     // Ray tracing: a trace as SPIRV-Cross writes it becomes an intersector call; a kernel without traces stays as it is
     const std::string trace = R"(#include <metal_stdlib>
 using namespace metal;

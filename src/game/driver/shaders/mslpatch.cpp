@@ -391,6 +391,42 @@ std::string kmtlMslViewLayer(std::string m) {
     return m;
 }
 
+// "<image>.write(<value>, ..." -> "<image>.write(float4(half4(clamp(<value>, -65504.0, 65504.0))), ...": Metal's float
+// to half conversion rounds to nearest, as Vulkan drivers on other GPUs store a 16-bit float; an Apple GPU's image
+// write rounds toward zero, so a value kept frame after frame in such an image (a temporal history: the clouds'
+// upscaler) loses about half a step a frame and darkens. The clamp keeps the write's own clamp at the largest half (the
+// conversion would give inf). An image in an array ("<image>[i].write(") is left as it is
+std::string kmtlMslRoundHalfWrites(std::string m, const std::vector<std::string>& images) {
+    for (const auto& name : images) {
+        if (name.empty()) continue;
+        const std::string key = name + ".write(";
+        for (size_t pos = 0; (pos = m.find(key, pos)) != std::string::npos;) {
+            size_t arg = pos + key.size();
+            if (pos > 0 && isIdent(m[pos - 1])) {
+                pos = arg;
+                continue;
+            }
+            // The value: up to the comma at its own depth
+            int depth = 0;
+            size_t end = arg;
+            for (; end < m.size(); end++) {
+                char ch = m[end];
+                if (ch == '(' || ch == '[') depth++;
+                else if ((ch == ')' || ch == ']') && depth-- == 0) break;
+                else if (ch == ',' && depth == 0) break;
+            }
+            if (end >= m.size() || m[end] != ',') {
+                pos = arg;
+                continue;
+            }
+            std::string wrapped = "float4(half4(clamp(" + m.substr(arg, end - arg) + ", -65504.0, 65504.0)))";
+            m.replace(arg, end - arg, wrapped);
+            pos = arg + wrapped.size();
+        }
+    }
+    return m;
+}
+
 // SPIRV-Cross declares an array of acceleration structures in an argument buffer as a C array but passes it to helper
 // functions as spvUnsafeArray&: a device pointer instead (the array decays to one)
 std::string kmtlMslAccelArrays(const std::string& msl) {
