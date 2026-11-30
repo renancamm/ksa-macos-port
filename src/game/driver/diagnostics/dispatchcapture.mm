@@ -234,6 +234,7 @@ std::string copyTexture(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLTexture
     field(o, "arrayLength", num(t.arrayLength));
     field(o, "sampleCount", num(t.sampleCount));
     field(o, "usage", num(t.usage));
+    field(o, "gpuOptimized", t.allowGPUOptimizedContents ? "true" : "false");  // lossless compression: its reads' speed
     MTLTextureSwizzleChannels sw = t.swizzle;
     field(o, "swizzle", "[" + num(sw.red) + ", " + num(sw.green) + ", " + num(sw.blue) + ", " + num(sw.alpha) + "]");
     const KFormatInfo* f = kmtlFormatOfPixelFormat(t.pixelFormat);

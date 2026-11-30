@@ -424,6 +424,10 @@ public static partial class Program
             {
                 _test = _places[0];
                 _places.Clear();
+                // A test of the app's lineup that the options didn't know (LineupHasTest: the built-in ones): played as a
+                // test, not jumped to as places
+                if (_purpose is Purpose.Investigate or Purpose.Profile)
+                    _fast = false;
             }
             else if (_places.Count == 0 && _hold.Length == 0)
             {
