@@ -214,3 +214,58 @@ internal static class CloudHold
                 _setSpeed!(layersRenderData[i], speed);
     }
 }
+
+// Under @step the cloud upscaler's frame number is the step's frame count (the frames since the @step), not the game's:
+// the rays' placement in their blocks and their dither then fall on the same frames in every run, as the camera does;
+// its history starts at the @step's frame (what came before it differs from run to run)
+internal static class FrameHold
+{
+    private static bool _patched;
+    private static FieldInfo? _firstFrameRendered;
+
+    public static void Begin()
+    {
+        if (_patched)
+            return;
+        _patched = true;
+        if (Probes.Patcher == null || Probes.Find == null)
+        {
+            Director.Log("@step: the clouds' ray placement goes by the game's frames (no patches here)");
+            return;
+        }
+        try
+        {
+            Patch("UpdateUpscalingData", nameof(Prefix));
+            var history = typeof(CloudRenderer).GetMethod("GetPreviousFrameViewProjection", BindingFlags.NonPublic | BindingFlags.Static);
+            _firstFrameRendered = history?.GetParameters()[0].ParameterType.GetField("FirstFrameRendered");
+            if (_firstFrameRendered != null)
+                Patch("GetPreviousFrameViewProjection", nameof(HistoryPrefix));
+        }
+        catch (Exception e)
+        {
+            Director.Log($"@step: the clouds' ray placement goes by the game's frames (not held: {e.Message})");
+        }
+    }
+
+    private static void Patch(string name, string prefix)
+    {
+        var method = typeof(CloudRenderer).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+            ?? throw new MissingMethodException(nameof(CloudRenderer), name);
+        Probes.Patcher!(Probes.Find!(typeof(CloudRenderer), name, method.GetParameters().Select(p => p.ParameterType).ToArray()),
+            typeof(FrameHold).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static), null, null);
+    }
+
+    // The @step's own frame: no history before it (as the game's first frame in a viewport)
+    private static void HistoryPrefix(object inResources)
+    {
+        if (Director.FixedStep > 0 && Director.FixedFrame == 0)
+            _firstFrameRendered?.SetValue(inResources, false);
+    }
+
+    private static void Prefix(ref int frameNumber)
+    {
+        if (Director.FixedStep <= 0)
+            return;
+        frameNumber = (int)Director.FixedFrame;
+    }
+}

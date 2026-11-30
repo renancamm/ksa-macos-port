@@ -35,6 +35,7 @@ public partial class Director
                 Reset();
                 return true;
             },
+            ["@step"] = Step,
             ["@load"] = Load,
             ["@time"] = Time,
             // The camera's flight (Path.cs) is laid out before the run; the step only marks the key's time
@@ -110,6 +111,39 @@ public partial class Director
             return false;
         _clock.Warp(speed, seconds, _stepAt);
         return true;
+    }
+
+    // @step <seconds>
+    private bool Step(string[] a)
+    {
+        if (!Live || !double.TryParse(a[1], NumberStyles.Float, Inv, out var seconds) || !double.IsFinite(seconds) ||
+            seconds != 0 && seconds < 1e-3)
+            return false;
+        if (seconds == 0)
+        {
+            EndFixedStep();
+            return true;
+        }
+        FixedStep = seconds;
+        // The game's clock where the script expects it, or the first step makes up the difference at once
+        double gap = _clock.GameTarget - Universe.GetElapsedSeconds();
+        if (Math.Abs(gap) > 1e-3)
+            Log(FormattableString.Invariant($"@step: the game's clock {gap:F3} s behind the script's, made up in the first step"));
+        // From the step's own time (this frame went a little past it): the frames after it fall on the same moments in
+        // every run
+        BackToStep();
+        FixedStepStart = _clock.Script;
+        FixedFrame = 0;
+        FrameHold.Begin();
+        return true;
+    }
+
+    // Back to the frames' own time: the game asked for the script's speed again at once
+    private void EndFixedStep()
+    {
+        if (FixedStep > 0)
+            _clock.EndFixed();
+        FixedStep = 0;
     }
 
     // @place <celestial> <lat> <lon> <alt> <heading> <pitch>

@@ -23,6 +23,11 @@ public static class Directives
         new("@shot", [1], "<name>", "a checkpoint: the game's clock in step with the script's, paused, the screenshot <name>.png " +
             "taken once the view is still (a views scenario also measures it standing, as the part <name>)"),
         new("@warp", [1, 2], "<speed> [seconds]", "the simulation at that speed (1 is real time, 0 pauses it), moving to it over the seconds"),
+        new("@step", [1], "<seconds>", "a timed scenario's clocks, the script's and the game's, go on by that much a frame " +
+            "from here, whatever the frame took (1 ms at least; 0: by the frame's own time again): the camera, the clouds " +
+            "(their upscaler's rays too) and the sky fall on the same frames on every Mac and at every setting (the cloud shadows' blending, animations " +
+            "and the game's own warp stops aside), and a part measured lasts that many frames. First among the steps at " +
+            "its time, after @reset, @load or @time"),
         new("@sync", [0], "", "a checkpoint without a screenshot: the steps after it act at the same game time on every Mac"),
         new("@reset", [0], "", "the world becomes a new game's (its clock at the start, no vehicles), the game stopped"),
         new("@load", [1], "<save>", "the world becomes a saved game's (its clock, vehicles, kittens and camera), the game stopped: " +

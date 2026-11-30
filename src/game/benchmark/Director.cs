@@ -27,7 +27,8 @@
 // flight, and the script's clock jumps from one chosen checkpoint to the next. A timed scenario plays by the Mac's clock
 // alone: its parts take the time they are given whatever the game gets through in it, the game gets the speed the
 // script asks for, as from a player, and nothing waits for it (no catching up; a checkpoint stops where the game has
-// got to), so a slow Mac or a stuck simulation can't hold it up. @measure measures how far the game's clock got.
+// got to), so a slow Mac or a stuck simulation can't hold it up. @measure measures how far the game's clock got. Under
+// @step a timed scenario goes by frames instead: each frame moves the script's clock and the game's by a fixed time.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -134,6 +135,12 @@ public partial class Director
     // The script's clock and the game's (Clock.cs), and the time of the step running on the script's clock
     private readonly Clock _clock = new();
     private double _stepAt;
+    // What the script's clock goes on by a frame while @step holds (0: the frame's own time), and the script's time it
+    // began at; the probes read them (a film's frames on the step's grid)
+    internal static double FixedStep { get; private set; }
+    internal static double FixedStepStart { get; private set; }
+    // The frames since the @step (the cloud upscaler's frame number while it holds: FrameHold)
+    internal static long FixedFrame { get; private set; }
     private Phase _phase = Phase.Play;
     private After _after;
     private string _shotName = "";
@@ -181,6 +188,7 @@ public partial class Director
     private Director(RunPlan plan)
     {
         _plan = plan;
+        FixedStep = FixedStepStart = FixedFrame = 0;
         _camera = new CameraOperator(_clock);
         _vehicles = new Vehicles(_camera);
         _camera.Watch(_vehicles);
@@ -416,7 +424,14 @@ public partial class Director
         }
         else
         {
-            _clock.Play(dt, Live);
+            if (FixedStep > 0)
+            {
+                dt = FixedStep;
+                _clock.PlayFixed(dt);
+                FixedFrame++;
+            }
+            else
+                _clock.Play(dt, Live);
             if (!Fast)
                 _measured = _window?.Name;
         }
@@ -455,15 +470,22 @@ public partial class Director
     }
 
     // Before the game works out its next step of the simulation (the hooks call it from Universe.GetJobSimStep): the
-    // game time that step may not pass (Clock.cs). A timed scenario's game runs free.
-    public void BeforeStep()
+    // game time that step may not pass (Clock.cs), or under @step the step itself. A timed scenario's game runs free,
+    // except under @step.
+    public SimStep? BeforeStep()
     {
-        if (!_active || !_wall.IsRunning || Live || _phase == Phase.Hold || _section < 0)
-            return;
+        if (!_active || !_wall.IsRunning || _phase == Phase.Hold || _section < 0)
+            return null;
+        // Under @step the game goes on only as the script's frames do: still in a checkpoint's frames
+        if (Live && FixedStep > 0)
+            return _phase == Phase.Play ? _clock.FixedSimStep() : _clock.NoSimStep();
+        if (Live)
+            return null;
         var stepping = _phase == Phase.CatchUp ? Stepping.CatchUp : InSetup ? Stepping.Setup : _phase == Phase.Play && !Paused ? Stepping.Flight : Stepping.Free;
         // A setup goes on up to the next step's time at most, which the frame then plays
         var section = _sections[_section];
         _clock.BeforeStep(stepping, _sectionStart + (_next < section.Steps.Count ? section.Steps[_next].At : section.Length));
+        return null;
     }
 
     // After the game's events of a frame (the hooks call it from InputEvents.ApplyInputEvents), before it is drawn
@@ -602,6 +624,7 @@ public partial class Director
             _sectionStart += _sections[_section].Length;
         _section++;
         _camera.Section = _section;
+        EndFixedStep();
         _next = 0;
         if (_section >= _sections.Count && NextPass())
             return;
@@ -750,6 +773,7 @@ public partial class Director
     // The run failed with an exception: what it switched on in the game and its driver, off again, whatever else fails
     public void Abandon()
     {
+        FixedStep = FixedStepStart = FixedFrame = 0;
         try
         {
             CloseDrain();
@@ -792,6 +816,7 @@ public partial class Director
     // say why, and that it did not complete
     public void Stop(string why, bool failed = false)
     {
+        FixedStep = FixedStepStart = FixedFrame = 0;
         if (Done)
             return;
         _events.Add(failed ? "error" : "stopped", ScenarioName ?? (_plan.Play.Here > 0 ? HereName : null), text: why);

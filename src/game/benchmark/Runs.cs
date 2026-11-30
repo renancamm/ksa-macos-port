@@ -273,17 +273,23 @@ public static class Runs
         }
     }
 
-    // Before each step of the simulation: the director's limit on it
-    public static void BeforeStep()
+    // Before each step of the simulation: the director's limit on it, or under @step the step itself (the game's own
+    // left out)
+    public static bool BeforeStep(ref SimStep __result)
     {
         try
         {
-            _run?.BeforeStep();
+            if (_run?.BeforeStep() is { } step)
+            {
+                __result = step;
+                return false;
+            }
         }
         catch (Exception e)
         {
             Log($"BenchmarkRun: {e}");
         }
+        return true;
     }
 
     // After the game's events of a frame, before it is drawn: the director's camera back in its place

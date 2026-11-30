@@ -276,16 +276,33 @@ public static partial class Program
             // scenario runs its setup in small steps, a few times slower than its length, and each of its views waits
             // up to 20 s to settle before it is measured and shot, then holds for the window's picture
             double held = _window ? WindowSettle() : 0;
+            // A film recording dispatches holds frames for seconds
+            bool dispatchFilm = _knobs.Any(k => k.StartsWith("film.dispatches=", StringComparison.Ordinal));
             double Pass(Scenario s) => s.Kind == Kind.Views
                 ? s.Length * 10 + (30 + held) * s.Steps.Count(st => st.Words[0] is "@shot" or "@measure")
-                : s.Length * 2;
+                : s.Length * 2 + FixedFrames(s) * (dispatchFilm ? 2 : 0.25);
+            // A timed scenario under @step plays frames, not seconds: up to a quarter second each with a film's picture,
+            // up to 2 s with dispatches recorded every other frame
+            static double FixedFrames(Scenario s)
+            {
+                double frames = 0, step = 0, from = 0;
+                foreach (var st in s.Steps.Where(st => st.Words is ["@step", _]).Append(null))
+                {
+                    double at = st?.At ?? s.Length;
+                    if (step > 0)
+                        frames += (at - from) / step;
+                    if (st != null && double.TryParse(st.Words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+                        (step, from) = (v, at);
+                }
+                return frames;
+            }
             int pass = (int)lengths.Sum(l => _lineup.Scenario(l.Section) is { } s ? Pass(s) : l.Seconds * 2);
             // Each session plays its plan's passes
             int timeout = pass * plan.Passes.Count + 300;
             // KSA_BENCH_HANG_LIMIT: other seconds (not a number: no hang check)
             var limit = Environment.GetEnvironmentVariable("KSA_BENCH_HANG_LIMIT");
             int HangLimit(int otherwise) => limit is not { Length: > 0 } ? otherwise : int.TryParse(limit, out var s) ? s : int.MaxValue;
-            int hang = HangLimit(Watchdog.Limit(_capture || Triggers.TakeMinutes(_rules) ||
+            int hang = HangLimit(Watchdog.Limit(_capture || dispatchFilm || Triggers.TakeMinutes(_rules) ||
                                                 _only.Any(p => _lineup.Scenario(p.Split('_')[0])?.Kind == Kind.Timed)));
             int pressure = 1;
             var swapBefore = Swap();
