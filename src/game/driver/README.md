@@ -260,7 +260,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 | `resources/accel.mm` | acceleration structures for ray queries |
 | `resources/dynamicresolution.mm` | dynamic resolution (`dynamic_resolution`; `dynamic_level`, an experiment): the images of the main view's size and its fractions, a texture per level in the same memory, the level's changes |
 | `shaders/modules.mm` | shader modules |
-| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: uniform structs read in place, early fragment tests, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures) |
+| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: uniform structs read in place, early fragment tests, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures, writes to 16-bit float images rounded to nearest: Apple GPUs round them toward zero, which darkens a history kept frame after frame) |
 | `shaders/translate.mm`, `translate.h` | a shader stage's translation from SPIR-V to MSL |
 | `shaders/shadercache.mm` | the translation cache on disk and the background compile |
 | `shaders/corpus.mm` | the shader corpus (`shader_corpus`): translations recorded for the tests |
@@ -412,7 +412,7 @@ The debugging settings, used the same way:
 | `dump_msl` | a folder: write every translated shader there, and the errors of those that fail to compile |
 | `dump_spv` | a folder: write every shader module the game creates there as `<hash>.spv`, and the modules the driver rewrites for tessellation and ray tracing |
 | `shader_corpus` | a folder: record every shader translation's inputs and result there, once each, for the shader corpus test ([`tests/`](tests/)) |
-| `shader_overrides` | a folder: use hand-written Metal source in place of a translated shader, `<folder>/<name>.metal`, named as `dump_msl` names them; each use keeps its own specialization values |
+| `shader_overrides` | a folder: use hand-written Metal source in place of a translated shader, `<folder>/<name>.metal`, named as `dump_msl` names them; each use keeps its own specialization values. An override is used as written: the translation's edits (16-bit float writes rounded) are not applied to it |
 | `spec` | `<hash>:<id>=<value>,...`: replace a specialization constant of a shader module, whatever the game passes (e.g. fewer iterations of an expensive loop) |
 | `cache_dir` | a folder: where the shader cache goes, and the KTX shim's textures (default: `~/Library/Caches/Kitten Space Agency`) |
 | `shots` | `<n>,...`: save the presented image as `shot_<n>.png` at these points |

@@ -302,6 +302,20 @@ static MTLSize workgroupSize(CompilerMSL& c) {
     return MTLSizeMake(std::max(1u, wx), std::max(1u, wy), std::max(1u, wz));
 }
 
+// The stage's storage images with a 16-bit float format, by their names in the MSL (kmtlMslRoundHalfWrites)
+static std::vector<std::string> halfImages(CompilerMSL& c) {
+    std::vector<std::string> names;
+    for (const auto& r : c.get_shader_resources().storage_images) {
+        const auto& image = c.get_type(r.type_id).image;
+        auto f = image.format;
+        // a float texture's write takes a float4 (a half texture's would not take the float4 the rewrite gives)
+        if ((f == spv::ImageFormatRgba16f || f == spv::ImageFormatRg16f || f == spv::ImageFormatR16f) &&
+            c.get_type(image.type).basetype == SPIRType::Float)
+            names.push_back(c.get_name(r.id));
+    }
+    return names;
+}
+
 bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionModel model, KPipelineLayout* layout,
                    const VkSpecializationInfo* spec, const KStageOptions& so, KTranslated* out, std::string* err) {
     auto t0 = std::chrono::steady_clock::now();
@@ -329,6 +343,7 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
         out->msl = c.compile();
         if (so.viewMask) out->msl = kmtlMslViewLayer(out->msl);
         out->msl = kmtlMslAccelArrays(out->msl);
+        out->msl = kmtlMslRoundHalfWrites(out->msl, halfImages(c));
         out->entry = c.get_cleansed_entry_point_name(entryName, model);
         if (so.tess == KTessRole::ControlKernel || so.tess == KTessRole::Evaluation) readTessModes(c, out);
         out->usesDrawId = out->msl.find("spvDrawIndex") != std::string::npos;
@@ -345,7 +360,7 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
 // specialization data, and the translator version. Bump kTranslatorVersion when kmtlTranslate() or its MSL patches change
 uint64_t kmtlTranslationKey(KShaderModule* mod, const char* entry, spv::ExecutionModel model, KPipelineLayout* layout,
                             const VkSpecializationInfo* spec, const KStageOptions& so) {
-    static const uint32_t kTranslatorVersion = 5;
+    static const uint32_t kTranslatorVersion = 6;
     std::vector<uint32_t> k = {kTranslatorVersion, 0x300681bbu /* SPIRV-Cross pin */, (uint32_t)model, so.fragMask,
         so.sampleRate, so.viewMask, (uint32_t)so.tess, (uint32_t)so.indexType, so.tessControlPoints, so.tessQuads,
         (uint32_t)mod->hash, (uint32_t)(mod->hash >> 32), so.rtLaunch, (uint32_t)kmtlConfig().shaderConstantMemory};

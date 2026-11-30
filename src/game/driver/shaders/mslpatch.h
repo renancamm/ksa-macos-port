@@ -23,3 +23,6 @@ std::vector<std::string> kmtlMslStructFields(const std::string& msl, const std::
 // passed as device pointers
 std::string kmtlMslViewLayer(std::string msl);
 std::string kmtlMslAccelArrays(const std::string& msl);
+// Writes to the named images (16-bit float formats) rounded to the nearest half first: Apple GPUs round a float written
+// to a 16-bit float image toward zero
+std::string kmtlMslRoundHalfWrites(std::string msl, const std::vector<std::string>& images);
