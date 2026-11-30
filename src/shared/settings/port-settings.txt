@@ -85,6 +85,7 @@ skip_unused_overlays | bool | true | | restart | hooks:OverlaySkip | | | | Skip 
 skip_unused_ocean_blending | bool | true | | restart | hooks:OceanBlendingSkip | | | | Skip Unused Ocean Blending | Below 9 km, skips a step of drawing the ocean that only views from higher up need.
 skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | Skip Hidden Crew Portraits | Draws the crew panel's portraits only while the panel is open.
 shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
+shared_cloud_density | bool | true | | restart | hooks:SharedCloudDensity | | | | Shared Cloud Density | The sky light on clouds reuses the cloud shapes their sunlight already worked out, instead of working them out again. Faster with clouds.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.
 vsync_pacing | bool | true | game:vsync | restart | driver | | | | Vsync Pacing | With Vsync, starts each frame as soon as the GPU is ready for it. A higher frame rate in a window.
 smoother_srb_flames | bool | true | | restart | hooks:SrbFlames | | | | Smoother SRB Flames | Draws SRB flames with less grain while the rocket moves, mostly near the nozzles.

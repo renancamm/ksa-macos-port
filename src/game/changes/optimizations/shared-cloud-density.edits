@@ -1,0 +1,50 @@
+# For Shared Cloud Density (the hooks' SharedCloudDensity.cs): where the hooks set a cloud layer's per-frame padding0
+# to 1 (0 without them: the game's samples), the ambient pass of the cloud volumes reads each of its samples from the
+# density volume the direct pass writes (every layer's density, per km, at each texel it updates), the texel nearest the
+# sample, instead of working out the layer's density there again. The direct pass keeps the game's density.
+
+@@ check shared-cloud-density-volume Clouds/ShadowVolume/ShadowVolume.comp
+@@ what the cloud ambient read from the density volume
+@@ contains
+layout (constant_id = 10) const int ambientSpecialization = 0;
+@@ contains
+layout (set = 2, binding = 1, R16f) uniform image3D densityVolume;
+@@ contains
+        currentDensity += GetLayerDensity(worldPosition, planetPosition) * stepSize;
+@@ contains Clouds/ShadowVolume/ShadowVolume.glsl
+#define DENSITY_VOLUME_STORAGE_SCALE 0.001
+@@ contains Clouds/ShadowVolume/ShadowVolume.glsl
+vec3 GetShadowVolumeUV(vec3 position, vec3 planetPosition,
+@@ contains Clouds/CloudData.glsl
+    float twoDimensionalFlowMapPhase;
+    float padding0;
+
+@@ edit shared-cloud-density-function Clouds/ShadowVolume/ShadowVolume.comp
+@@ what added the cloud ambient's read of the density volume
+@@ needs shared-cloud-density-volume
+@@ find
+float RaymarchDirection(vec3 worldPosition, vec3 viewDirection, vec3 planetPosition, int stepCount, float maxDistance)
+@@ replace
+// macOS port: Shared Cloud Density. The ambient pass reads its samples from the density volume, the texel nearest each
+// one, where the hooks set the layer's per-frame padding0; the direct pass and the game's own ambient work out the
+// layer's density
+float PortSampleDensity(vec3 worldPosition, vec3 planetPosition)
+{
+    if (ambientSpecialization == 0 || uboCloudLayerDynamicData.padding0 == 0.0)
+        return GetLayerDensity(worldPosition, planetPosition);
+    vec3 uv = GetShadowVolumeUV(worldPosition, planetPosition, volumePushConsts.bottomShadowVolumeRadius,
+        volumePushConsts.topShadowVolumeRadius, volumePushConsts.volumeOrigin.xyz, transpose(mat3(volumePushConsts.volumeToWorld)));
+    ivec3 size = imageSize(densityVolume);
+    ivec3 texel = clamp(ivec3(floor(uv * vec3(size))), ivec3(0), size - 1);
+    return imageLoad(densityVolume, texel).r * DENSITY_VOLUME_STORAGE_SCALE;
+}
+
+float RaymarchDirection(vec3 worldPosition, vec3 viewDirection, vec3 planetPosition, int stepCount, float maxDistance)
+
+@@ edit shared-cloud-density-step Clouds/ShadowVolume/ShadowVolume.comp
+@@ what read the cloud ambient's samples from the density volume where the hooks ask
+@@ needs shared-cloud-density-function
+@@ find
+        currentDensity += GetLayerDensity(worldPosition, planetPosition) * stepSize;
+@@ replace
+        currentDensity += PortSampleDensity(worldPosition, planetPosition) * stepSize;  // macOS port: Shared Cloud Density
