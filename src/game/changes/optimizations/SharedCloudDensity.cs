@@ -11,7 +11,9 @@ namespace KsaMetal.Hooks.Optimizations;
 // reading. With the hook, the port's shader edit (shared-cloud-density.edits) reads the ambient's samples from that
 // volume, the texel nearest each sample, where a layer's per-frame data has its spare padding0 at 1. The game zeroes
 // that data when it makes a layer's buffer and never writes padding0: a postfix on GetOrCreateViewportData sets it in
-// every frame's copy.
+// every frame's copy. The game puts no barrier between a layer's direct and ambient passes: where the ambient reads a
+// texel the direct pass rewrites in the same frame it gets either that frame's density or the one before, both the
+// layer's density there a moment apart.
 [Hook(Phase.Default, Switch = nameof(Settings.SharedCloudDensity))]
 internal static class SharedCloudDensity
 {
