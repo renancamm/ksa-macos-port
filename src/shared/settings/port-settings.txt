@@ -78,6 +78,7 @@ crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,fa
 [optimizations] Optimizations | Faster, with no visible change.
 terrain_cache | bool | true | | restart | hooks:TerrainCache | | | | Terrain Cache | Recalculates the terrain only when it changes, not every frame.
 skip_shadows_on_unlit_sides | bool | true | | restart | driver | | | | Skip Shadows on Unlit Sides | Skips shadow work where no light reaches. Much faster in the cockpit.
+skip_upper_air_shadows | bool | true | | restart | hooks:UpperAirShadowsSkip | | | | Skip Upper Air Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. Faster wherever the sky is in view.
 skip_gpu_texture_compression | bool | true | | restart | driver | | | | Skip GPU Texture Compression | Skips the GPU's compression for textures such as terrain, clouds and sea, which slows drawing. Faster, with the same memory.
 skip_hidden_vessel_parts | bool | true | | restart | hooks:HiddenPartsSkip | | | | Skip Hidden Vessel Parts | Skips shading the parts of a vessel hidden behind something else. Faster, most in the cockpit.
 skip_unused_outlines | bool | true | | restart | hooks:OutlineSkip | | | | Skip Unused Outlines | Draws the outline around parts only while a part is selected.

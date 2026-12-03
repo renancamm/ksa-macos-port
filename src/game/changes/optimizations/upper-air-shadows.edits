@@ -1,0 +1,96 @@
+# For Skip Upper Air Shadows (the hooks' UpperAirShadowsSkip.cs). The godrays' march looks up the
+# terrain's sun shadow at each of its steps; a step whose ray to the sun stays above the highest terrain is lit
+# without one. The godrays' uniform data gets a second member after the game's matrix, the terrain's top as a radius
+# from the planet's centre, which the hook writes (0 without it: every lookup made, as in the game); the block moves
+# above the include of Godrays.glsl, which reads it through PORT_TERRAIN_TOP_RADIUS. The clouds' march includes
+# Godrays.glsl without defining it: 0, its lookups as in the game. The edits need the shadow edits of the same lines
+# (unlit-shadows.edits), whose text they find: this file's name sorts after it (a group's files are read in name order).
+
+@@ edit upper-air-shadows-test Atmosphere/Godrays.glsl
+@@ what declared the test for the terrain's top, above which the godrays' steps are lit
+@@ done-if PortTerrainShadow(
+@@ find
+#include "../Clouds/ShadowVolume/ShadowVolume.glsl"
+@@ replace
+#include "../Clouds/ShadowVolume/ShadowVolume.glsl"
+
+// macOS port: Skip Upper Air Shadows. The terrain's sun shadow is 1 (lit) at a point whose ray to the sun stays
+// above the terrain's top (a radius from the planet's centre, 0 for none): from above it with the sun over the
+// point's horizon the ray only climbs; with the sun below it the ray's lowest point is at radius x
+// sqrt(1 - sunCosine^2). Only within the shadow map's depth range: beyond its far plane the game's comparison fails (shadow), and stays.
+#ifndef PORT_TERRAIN_TOP_RADIUS
+#define PORT_TERRAIN_TOP_RADIUS 0.0
+#endif
+float PortTerrainShadow(ShadowUBO shadowUbo, vec3 position, vec3 zenith, float radius, float sunCosine)
+{
+    float top = PORT_TERRAIN_TOP_RADIUS;
+    if (top > 0.0 && radius > top && (sunCosine >= 0.0 || radius * radius * (1.0 - sunCosine * sunCosine) > top * top)
+        && GetShadowCoord(shadowUbo.viewProj, position).z <= 1.0)
+        return 1.0;
+    return getSunShadow(shadowUbo, position, zenith);
+}
+
+@@ edit upper-air-shadows-no-clouds Atmosphere/Godrays.glsl
+@@ what the godrays' terrain shadow looked up only below the terrain's top, with clouds off
+@@ needs upper-air-shadows-test godrays-no-clouds
+@@ find
+            sunShadowFactor = getSunShadow(shadowUbo, rayPosition, zenithDirection) *
+                GetTrailShadowTransmittance(rayPosition);
+        }
+
+        vec3 lightShadowed = (1.0 - sunShadowFactor) * lightReceived;
+@@ replace
+            sunShadowFactor = PortTerrainShadow(shadowUbo, rayPosition, zenithDirection, distanceFromPlanetCenter,
+                dot(zenithDirection, directionToSun)) * GetTrailShadowTransmittance(rayPosition);
+        }
+
+        vec3 lightShadowed = (1.0 - sunShadowFactor) * lightReceived;
+
+@@ edit upper-air-shadows-clouds Atmosphere/Godrays.glsl
+@@ what the godrays' terrain shadow looked up only below the terrain's top
+@@ needs upper-air-shadows-test godrays
+@@ find
+            sunShadowFactor = getSunShadow(shadowUbo, rayPosition, zenithDirection) *
+                GetTrailShadowTransmittance(rayPosition);
+        }
+
+        float cloudShadowFactor = 1.0;
+@@ replace
+            sunShadowFactor = PortTerrainShadow(shadowUbo, rayPosition, zenithDirection, distanceFromPlanetCenter,
+                dot(zenithDirection, directionToSun)) * GetTrailShadowTransmittance(rayPosition);
+        }
+
+        float cloudShadowFactor = 1.0;
+
+@@ check upper-air-shadows-comp Atmosphere/Godrays.comp
+@@ what the march's include, where the next edit puts the uniform data the edit after it takes away
+@@ contains
+#include "Godrays.glsl"
+@@ counts Godrays.glsl=1
+
+@@ edit upper-air-shadows-data Atmosphere/Godrays.comp
+@@ what moved the godrays' uniform data above the march, with the terrain's top
+@@ needs upper-air-shadows-test upper-air-shadows-comp
+@@ done-if PORT_TERRAIN_TOP_RADIUS
+@@ find
+layout(set = 4, binding = 0) uniform GodrayReprojectionData
+{
+    mat4 temporalReprojectionMatrix;
+} uboGodrayReprojectionData;
+@@ replace
+// macOS port: GodrayReprojectionData is declared above the march's include (Skip Upper Air Shadows)
+
+@@ edit upper-air-shadows-include Atmosphere/Godrays.comp
+@@ what gave the godrays' march the terrain's top
+@@ needs upper-air-shadows-data
+@@ find
+#include "Godrays.glsl"
+@@ replace
+// macOS port: Skip Upper Air Shadows. The hook writes the terrain's top after the game's matrix (0 without it)
+layout(set = 4, binding = 0) uniform GodrayReprojectionData
+{
+    mat4 temporalReprojectionMatrix;
+    vec4 portTerrainTop;
+} uboGodrayReprojectionData;
+#define PORT_TERRAIN_TOP_RADIUS uboGodrayReprojectionData.portTerrainTop.x
+#include "Godrays.glsl"

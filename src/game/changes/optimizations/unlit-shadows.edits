@@ -405,6 +405,7 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ edit godrays Atmosphere/Godrays.glsl
 @@ what looked the godrays' shadows up only where sunlight reaches the march's steps
 @@ needs godrays-uses
+@@ done-if no cloud shadow where those make it zero
 @@ find
         // Apply trail shadows alongside terrain shadows
         float sunShadowFactor = getSunShadow(shadowUbo, rayPosition, zenithDirection) *
@@ -451,6 +452,7 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ edit godrays-no-clouds Atmosphere/Godrays.glsl
 @@ what looked the godrays' shadows up only where sunlight reaches the march's steps, with clouds off
 @@ needs godrays-uses
+@@ done-if only multiply the light received: none where it is zero
 @@ find
         // Apply trail shadows alongside terrain shadows
         float sunShadowFactor = getSunShadow(shadowUbo, rayPosition, zenithDirection) *
