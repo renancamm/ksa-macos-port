@@ -32,7 +32,7 @@ internal sealed partial class CameraOperator(Clock clock)
     // Another pass of the scenarios: the camera off its flights, holds and vehicles, to take them again from the start
     internal void Restart()
     {
-        _flight = _released = null;
+        _flight = _released = _rest = null;
         _followed = null;
         Unhold();
         EndRig();
@@ -61,7 +61,8 @@ internal sealed partial class CameraOperator(Clock clock)
 
     internal void UpdateCamera(double dt)
     {
-        // A later flight takes the camera from @place too (@place releases the flight it was on)
+        // A flight takes the camera from @place, @front and the vehicle cameras too: a later flight, or the keys after
+        // the command of the flight it released
         if (UpdatePath())
         {
             EndRig();

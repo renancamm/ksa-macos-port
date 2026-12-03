@@ -1,7 +1,9 @@
 // The free camera's flight: "@key <celestial> <lat> <lon> <alt> <heading> <pitch>" steps are the places it passes
 // through, at their times, and it flies through them in one smooth move, turning and climbing as it goes. The keys of
-// sections played one after the other make one flight; a section without keys ends it. After its last key the camera
-// stays there until another camera command takes it. Explore mode's benchkey command (Explore.cs) writes keys.
+// sections played one after the other make one flight; a section without keys ends it, and so does a new world
+// (@reset, @load). After its last key the camera stays there until another camera command takes it. A camera command
+// during a flight takes the camera off it; the flight's keys after it take it back, a flight of their own. Explore
+// mode's benchkey command (Explore.cs) writes keys.
 //
 // A key's place over its celestial: latitude and longitude, altitude in metres ("km" for kilometres) above the
 // celestial's sea level (its mean radius), or "+<alt>" for that high above the ground at the key, heading in degrees
@@ -66,6 +68,9 @@ internal sealed partial class CameraOperator
     internal int Section { private get; set; } = -1;
     // The flight the camera is on (or stays at the end of), and the last one a camera command released it from
     private List<Key>? _flight, _released;
+    // When the camera was released (the script's clock), and the released flight's keys from then on, once they took it
+    private double _releasedAt;
+    private List<Key>? _rest;
     // @place's place, where the camera stays until a camera command moves it, and the game's limit on how small an
     // explosion may look from the camera before it is left out, which @place lifts meanwhile
     private Key? _placed;
@@ -84,11 +89,17 @@ internal sealed partial class CameraOperator
         {
             var section = sections[index];
             var shots = section.Steps.Where(s => s.Words[0] == "@shot").Select(s => s.At).ToHashSet();
-            var keys = section.Steps.Where(s => s.Words[0] == "@key").ToList();
-            if (keys.Count == 0)
+            if (!section.Steps.Any(s => s.Words[0] == "@key"))
                 path = null;
-            foreach (var step in keys)
+            foreach (var step in section.Steps)
             {
+                if (step.Words[0] is "@reset" or "@load")
+                {
+                    path = null;
+                    continue;
+                }
+                if (step.Words[0] != "@key")
+                    continue;
                 var key = ParseKey(start + step.At, step.Words, shots.Contains(step.At));
                 if (key == null)
                 {
@@ -181,19 +192,37 @@ internal sealed partial class CameraOperator
     private bool UpdatePath()
     {
         var path = _paths.LastOrDefault(p => p[0].T <= Now && _pathSection[p] <= Section);
-        if (path == null || path == _released)
+        if (path == null)
             return false;
+        var keys = path;
+        if (path == _released)
+        {
+            // Taken off this flight: its first key after that moment takes the camera back (one at the same time is the
+            // command's to override), the keys from there a flight of their own, from rest (copies: the whole flight
+            // plays again in the next pass)
+            if (_rest == null)
+            {
+                int from = path.FindIndex(k => k.T > _releasedAt);
+                if (from < 0 || path[from].T > Now)
+                    return false;
+                _rest = path.Skip(from)
+                    .Select(k => k with { C = (double[])k.C.Clone(), Slope = new double[5], Next = Move.Curve }).ToList();
+                Prepare(_rest);
+                _lastUp = null;
+            }
+            keys = _rest;
+        }
         if (path != _flight)
             _lastUp = null;
         _flight = path;
-        int i = path.FindLastIndex(k => k.T <= Now);
-        if (i == path.Count - 1)
+        int i = keys.FindLastIndex(k => k.T <= Now);
+        if (i == keys.Count - 1)
         {
-            var last = path[^1];
+            var last = keys[^1];
             Apply(last.Body, Resolve(last.Body, last.C, last.Floor));
             return true;
         }
-        Key a = path[i], b = path[i + 1];
+        Key a = keys[i], b = keys[i + 1];
         double s = Math.Clamp((Now - a.T) / (b.T - a.T), 0, 1);
         if (a.Body != b.Body)
         {
@@ -218,11 +247,21 @@ internal sealed partial class CameraOperator
         return true;
     }
 
-    // The directives' hold on the free camera ends when something else moves it
-    internal void ReleaseCamera()
+    // The step running on the script's clock (Director.cs), when a camera command takes the camera: the release's time
+    internal double? StepAt { private get; set; }
+
+    // The directives' hold on the free camera ends when something else moves it. A new world ends flights before it
+    // only: one that starts at its time or later is the new world's own (BuildPaths), the camera not yet on it.
+    internal void ReleaseCamera(bool newWorld = false)
     {
         _followed = null;
-        _released = _flight;
+        double at = StepAt ?? Now;
+        if (!(newWorld && _flight != null && _flight[0].T >= at))
+        {
+            _released = _flight;
+            _releasedAt = at;
+            _rest = null;
+        }
         Unhold();
         EndRig();
     }

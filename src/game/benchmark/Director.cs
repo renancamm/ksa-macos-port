@@ -439,7 +439,9 @@ public partial class Director
                 break;
             _next++;
             _stepAt = _sectionStart + step.At;
+            _camera.StepAt = _stepAt;
             Run(step);
+            _camera.StepAt = null;
         }
     }
 

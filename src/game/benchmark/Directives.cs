@@ -136,7 +136,7 @@ public partial class Director
     private void Reset()
     {
         CloseWindow();
-        _camera.ReleaseCamera();
+        _camera.ReleaseCamera(newWorld: true);
         _camera.EndRig();
         _vehicles.Reset();
         World.NewWorld();
