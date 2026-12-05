@@ -409,6 +409,7 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`WarpCloudShadows`](#warpcloudshadows) | Lighter Warp Cloud Shadows | skips the full cloud shadow rebuilds of high warp |
 | [`CrewPortraits`](#crewportraits) | Skip Hidden Crew Portraits, Crew Portraits at 15 FPS | draws the crew's faces only while shown, or at 15 FPS |
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
+| [`SteadyTrailLod`](#steadytraillod) | none (the experiment `steady_trail_lod`) | pairs smoke trails' segments by time: no pops |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
@@ -648,6 +649,21 @@ them as it does without the hook. The settings change while the game runs.
 With `trail_caches` set, a setting of the file's Experiments, the hook sets the atlas budgets of the smoke's 16, 8 and 4
 texel volume caches (the game's 8 MiB each) and the fewest segments a cell needs to get one (33). Which cells are baked
 changes, so the smoke's pixels change.
+
+### `SteadyTrailLod`
+
+**Row:** none (the experiment `steady_trail_lod`) · **File:** [`SteadyTrailLod.cs`](features/SteadyTrailLod.cs)
+
+Each frame the game draws a smoke trail with fewer, longer segments where the camera is far: it builds a tree over each
+trail's chain of segments, pairing them in order from the chain's start, and draws a pair as one segment once that
+strays from them by less than 4 pixels. When the game merges or drops an old segment, every pair after it shifts by
+one, and hundreds of the drawn segments change in that frame (over half of them in a launch's ground cloud), the camera
+still or not: the smoke jumps.
+
+With `steady_trail_lod` on, a setting of the file's Experiments, the hook builds the tree in the game's place, pairing
+segments by when they were made (spans of time that double from pass to pass) with the game's own rules and errors: a
+longer segment stands for the same ones from frame to frame, and a segment merged or dropped changes only the ones over
+it. About as many segments are drawn; the build takes about 0.13 ms more of the main thread (the game's 0.06).
 
 ### `PlumeShadows`
 
