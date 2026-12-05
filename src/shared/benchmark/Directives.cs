@@ -29,11 +29,11 @@ public static class Directives
             "and the game's own warp stops aside), and a part measured lasts that many frames. First among the steps at " +
             "its time, after @reset, @load or @time"),
         new("@sync", [0], "", "a checkpoint without a screenshot: the steps after it act at the same game time on every Mac"),
-        new("@reset", [0], "", "the world becomes a new game's (its clock at the start, no vehicles), the game stopped"),
+        new("@reset", [0], "", "the world becomes a new game's (its clock at the start, no vehicles, the camera far over the home body, the clouds as a game starts with), the game stopped"),
         new("@load", [1], "<save>", "the world becomes a saved game's (its clock, vehicles, kittens and camera), the game stopped: " +
             "a save of the lineup's saves folder (saves/<save>/universe.xml), else one of the game's own uncompressed saves of " +
             "that name, made in the system the game is in. A save keeps no cloud state: the clouds' layers turn to the save's " +
-            "time, their shapes go on from the world before"),
+            "time, their shapes are those a game starts with"),
         new("@time", [1], "<hours>|~<hours>", "the game's clock set that many hours after the start of a new game (~: moved by " +
             "them), the sun and the planets with it, the clouds kept over the ground as they were (their layers' turn and the " +
             "shadows' held back by the jump, until @reset, @load or the run's end); a measured part ends there, the game " +

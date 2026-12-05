@@ -1,11 +1,13 @@
 // The world as the benchmark needs it: a new game's or a saved game's, its clock moved for another sun, and for views
-// standing still the sea's waves settled at once. The clouds and the sea also change with where the camera has been (the
-// game keeps their frames from its start): a test started in a game of its own, going from view to view in the same
-// order, looks the same every run; a run in a game already playing, or of other places, doesn't have to.
+// standing still the sea's waves settled at once. The clouds start again with each new world (ResetClouds), and a new
+// game's world starts with the camera far over the home body: the clouds of a scenario that starts with @reset are
+// those of its own steps, whatever was played before it. A scenario without one goes on from the clouds it finds, and
+// the sea always changes with where the camera has been (the game keeps its frame from its start).
 using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using KSA;
 using KSA.Atmosphere.Rendering;
@@ -14,7 +16,10 @@ namespace KsaMetal.Benchmark;
 
 public static class World
 {
-    // The world of a new game: its clock at the start, no vehicles, no kittens on missions
+    // The world of a new game: its clock at the start, no vehicles, no kittens on missions, the camera far over the
+    // home body (the game's own place for a camera whose vehicle is gone: 2.5 radii out). The world's data would keep
+    // the camera where the last scenario left it, and the frames drawn there before the scenario's first camera step
+    // would start the clouds' detail frame at that place
     public static void NewWorld()
     {
         JobSystems.WaitAll();
@@ -27,6 +32,9 @@ public static class World
         }
         fresh.KittenRoster = KittenRosterData.Create();
         Apply(fresh);
+        if (Universe.CurrentSystem?.HomeBody is { } home && Program.MainViewport?.BaseCamera is { } camera)
+            camera.SetFollow(home, tidalLocking: false, changeControl: true, alert: false);
+        ResetClouds();
     }
 
     // A saved game, read: the lineup's saves folder (saves/<name>/universe.xml next to it), else the game's own
@@ -60,11 +68,76 @@ public static class World
         return (data, null);
     }
 
-    // The world of a saved game, as the game applies a load in the same system
+    // The world of a saved game, as the game applies a load in the same system, then the clouds put back (a save keeps
+    // none of their state; its camera is the save's)
     public static void ApplySave(UniverseData data)
     {
         JobSystems.WaitAll();
         Apply(data);
+        ResetClouds();
+    }
+
+    // The clouds as at the game's start. Their layers turn over the ground with the game time, which a new world sets;
+    // the rest of their state adds up frame by frame and a new world leaves it: the noise's scroll (with the
+    // simulation's time, along the camera's direction from the planet), the flow maps' phases (with the simulation's
+    // time: a minute played before a view gives it other clouds) and the detail textures' frame (with the camera's way
+    // over the ground, from the first frame drawn under the clouds). Put back to what a layer starts with, and the
+    // shadow and light volumes made again whole at their next update (they hold the old shapes; the slice each takes
+    // up next goes on from where it was), a view after a new world shows the same clouds in every pass of a run and
+    // in every test that plays its scenario. With the clouds off there is nothing to put back; a game whose clouds
+    // have other names says so once and goes on as before.
+    private static bool _cloudsSaid;
+
+    public static void ResetClouds()
+    {
+        try
+        {
+            PutCloudsBack();
+        }
+        catch (Exception e)
+        {
+            if (!_cloudsSaid)
+                Director.Log($"a new world: the clouds go on from what was played before (not put back: {e.Message})");
+            _cloudsSaid = true;
+        }
+    }
+
+    // On its own, not inlined, and the game's types named in here alone: one of them or a member that is gone fails
+    // where this is compiled, inside the try above
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PutCloudsBack()
+    {
+        var transparencies = typeof(Program).GetField("_planetTransparenciesRenderer", BindingFlags.NonPublic | BindingFlags.Instance);
+        if (Program.Instance == null || transparencies == null)
+            throw new MissingMemberException("no way to the cloud renderer");
+        if ((transparencies.GetValue(Program.Instance) as PlanetTransparenciesRenderer)?.GetCloudRenderer() is not { } clouds)
+            return;
+        var layerViews = typeof(CloudLayerRenderData).GetField("_viewportData", BindingFlags.NonPublic | BindingFlags.Instance);
+        var layerSums = new[] { "_noiseScroll", "_noiseScrollAtFrameStart", "_noiseFrameMovementInCloudSpace", "_volumetricsFlowMapPhase", "_twoDimensionalFlowMapPhase" }
+            .Select(name => typeof(CloudLayerRenderData).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)).ToArray();
+        var shadowVolume = typeof(CloudRenderer).GetField("_cloudShadowVolume", BindingFlags.NonPublic | BindingFlags.Instance);
+        var shadowVolumePlaced = typeof(CloudShadowVolume).GetField("_shadowVolumeTransformInitialized", BindingFlags.NonPublic | BindingFlags.Instance);
+        if (layerViews == null || layerSums.Any(f => f == null) || shadowVolume == null || shadowVolumePlaced == null)
+            throw new MissingFieldException("the clouds' state has other names");
+        foreach (var layers in clouds._planetToCloudRenderData.Values)
+            foreach (var layer in layers)
+            {
+                if (layer == null)
+                    continue;
+                foreach (var sum in layerSums)
+                    sum!.SetValue(layer, Activator.CreateInstance(sum.FieldType));
+                foreach (var view in (CloudLayerRenderData.ViewportData?[])layerViews.GetValue(layer)!)
+                {
+                    if (view == null)
+                        continue;
+                    view.DetailTextureFrameInitialized = false;
+                    view.DetailTextureFrameTangent = view.DetailTextureFrameTangentBitangent = view.DetailTextureFrameOrigin = default;
+                    view.DetailTextureFrameUVOffset = default;
+                    view.DetailMapFrame = default;
+                }
+            }
+        if (shadowVolume.GetValue(clouds) is { } volume)
+            shadowVolumePlaced.SetValue(volume, false);
     }
 
     // The game's clock set to that game time, the world as it is (the planets and the sun where the time puts them); the
