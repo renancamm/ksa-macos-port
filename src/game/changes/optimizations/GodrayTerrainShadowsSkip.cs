@@ -10,25 +10,26 @@ using KSA.Atmosphere.Rendering.ShaderStructs;
 
 namespace KsaMetal.Hooks.Optimizations;
 
-// Skip Upper Air Shadows, skip_upper_air_shadows (port-settings.toml). The godrays (Godrays.comp) march 50 steps
-// through the air along each ray and look up the terrain's sun shadow map at every step: a depth map (up to 8192 x
-// 8192) over about 1300 km, read at scattered places, most of the pass's time (1.4 of its 2.5 ms at the full display on
-// an M5). Most of those steps are high in the air, where no terrain can shade them: the sun's ray from a point above
+// Skip Godray Terrain Shadows, skip_godray_terrain_shadows (port-settings.toml). The godrays (Godrays.comp) march 50
+// steps through the air along each ray and look up the terrain's sun shadow map at every step: a depth map (up to 8192
+// x 8192) over about 1300 km, read at scattered places, most of the pass's time (1.4 of its 2.5 ms at the full display
+// on an M5). Most of those steps are high in the air, where no terrain can shade them: the sun's ray from a point above
 // every mountain, with the sun over the point's horizon, only climbs; with the sun below it, the ray's lowest point is
 // at r sqrt(1 - mu^2) from the planet's centre (r the point's distance, mu the sun's cosine to the point's zenith).
-// Where that stays above the highest terrain the shadow is 1, lit, and the edits (upper-air-shadows.edits) skip the
-// lookup, within the shadow map's depth range (beyond it the game's comparison fails): the same image. The terrain's
-// top is the body's mean radius plus 1.5 times the higher of the game's own estimate (Celestial.MaxTerrainHeightApprox,
-// 16384 samples, which can miss a narrow peak; the game pads it 1.25 times for the ground clutter) and the height map's
-// maximum, plus 5 km for what the terrain's modifiers add (KSA 5949's bodies with an atmosphere: Earth's height map 8.6
-// km and 6.8 km if all of its modifiers stacked, against a top 17.9 km above the mean radius; Mars 26 km against 37;
-// bodies without a height map have no modifiers, a sphere): a generous top costs little, most skipped steps are far
-// higher. It is read from the body with the atmosphere, whose centre the march is relative to. The hook writes it into
-// the godrays' uniform data (GodrayReprojectionData: 128 bytes, the game's reprojection matrix in the first 64) at byte
-// 64 of the frame's slot, before the game records the pass; with the setting off it stays 0 and the edits skip nothing.
-// The clouds' march (RaymarchCloud.comp) shares the godrays' march but not their data: it looks up as before.
-[Hook(Phase.Default, Switch = nameof(Settings.SkipUpperAirShadows))]
-internal static class UpperAirShadowsSkip
+// Where that stays above the highest terrain the shadow is 1, lit, and the edits (godray-terrain-shadows.edits) skip
+// the lookup, within the shadow map's depth range (beyond it the game's comparison fails): the same image. The
+// terrain's top is the body's mean radius plus 1.5 times the higher of the game's own estimate
+// (Celestial.MaxTerrainHeightApprox, 16384 samples, which can miss a narrow peak; the game pads it 1.25 times for the
+// ground clutter) and the height map's maximum, plus 5 km for what the terrain's modifiers add (KSA 5949's bodies with
+// an atmosphere: Earth's height map 8.6 km and 6.8 km if all of its modifiers stacked, against a top 17.9 km above the
+// mean radius; Mars 26 km against 37; bodies without a height map have no modifiers, a sphere): a generous top costs
+// little, most skipped steps are far higher. It is read from the body with the atmosphere, whose centre the march is
+// relative to. The hook writes it into the godrays' uniform data (GodrayReprojectionData: 128 bytes, the game's
+// reprojection matrix in the first 64) at byte 64 of the frame's slot, before the game records the pass; with the
+// setting off it stays 0 and the edits skip nothing. The clouds' march (RaymarchCloud.comp) shares the godrays' march
+// but not their data: it looks up as before.
+[Hook(Phase.Default, Switch = nameof(Settings.SkipGodrayTerrainShadows))]
+internal static class GodrayTerrainShadowsSkip
 {
     private const double Pad = 1.5, ModifierMargin = 5000.0;
     private const int TopOffset = 64;  // bytes into GodrayReprojectionData
@@ -49,7 +50,7 @@ internal static class UpperAirShadowsSkip
             || !parameters.Any(p => p.Name == "planetInstance"
                 && p.ParameterType == typeof(PlanetTransparenciesRenderer.PlanetWithTransparencyInstance)))
             throw new Skip("AtmosphereRenderer.RenderGodrays changed");
-        harmony.Patch(render, prefix: new HarmonyMethod(typeof(UpperAirShadowsSkip), nameof(Prefix)));
+        harmony.Patch(render, prefix: new HarmonyMethod(typeof(GodrayTerrainShadowsSkip), nameof(Prefix)));
         return "on";
     }
 

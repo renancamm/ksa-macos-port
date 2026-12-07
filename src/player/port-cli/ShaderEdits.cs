@@ -40,7 +40,8 @@ public static class ShaderEdits
     // A file holds the port's shadow edits once it holds this: the checks' counts then allow the later numbers
     private const string ShadowEditMarker = "!PORT_SKIP_UNLIT_SHADOWS";
 
-    // The steps of every .edits file in <folder>, group by group, each group's files by name
+    // The steps of every .edits file in <folder>, group by group; in a group each file comes after the files whose
+    // steps it needs, else by name
     public static List<Step> Read(string folder)
     {
         var steps = new List<Step>();
@@ -49,8 +50,19 @@ public static class ShaderEdits
             var dir = System.IO.Path.Combine(folder, group);
             if (!Directory.Exists(dir))
                 throw new IOException($"{dir} is missing. Download the port again.");
-            foreach (var file in Directory.GetFiles(dir, "*.edits").OrderBy(f => f, StringComparer.Ordinal))
-                steps.AddRange(Parse(File.ReadAllText(file), System.IO.Path.GetRelativePath(folder, file)));
+            var files = Directory.GetFiles(dir, "*.edits").OrderBy(f => f, StringComparer.Ordinal)
+                .Select(f => Parse(File.ReadAllText(f), System.IO.Path.GetRelativePath(folder, f))).ToList();
+            var made = steps.Select(s => s.Id).ToHashSet();
+            while (files.Count > 0)
+            {
+                // The first file by name whose needs are all met, by earlier steps or its own (none: the first file,
+                // and the check below names what is missing)
+                int next = Math.Max(0, files.FindIndex(file => file.All(s => s.Needs.All(n => made.Contains(n)
+                    || file.Any(o => o.Id == n)))));
+                steps.AddRange(files[next]);
+                made.UnionWith(files[next].Select(s => s.Id));
+                files.RemoveAt(next);
+            }
         }
         var ids = new HashSet<string>();
         foreach (var s in steps)

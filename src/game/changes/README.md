@@ -163,7 +163,7 @@ gives both the same bytes with a zero after them.
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
-| [`UpperAirShadowsSkip`](#upperairshadowsskip) | Skip Upper Air Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
+| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -175,10 +175,10 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-shadows.edits`](#unlit-shadowsedits) | Skip Shadows on Unlit Sides and Shared Shadow Samples, which the driver turns off with `skip_shadows_on_unlit_sides` and `shared_shadow_samples` |
-| [`upper-air-shadows.edits`](optimizations/upper-air-shadows.edits) | Skip Upper Air Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `UpperAirShadowsSkip` gives it |
 
 ### `TerrainCache`
 
@@ -238,16 +238,16 @@ With the camera less than 9 km above the ocean, the hook draws the solid ocean w
 don't blend. Same image; at sea level with MSAA about 10 % less GPU time on an M5. It checks the shader lines it rests
 on and skips when they changed.
 
-### `UpperAirShadowsSkip`
+### `GodrayTerrainShadowsSkip`
 
-**Row:** Skip Upper Air Shadows (`skip_upper_air_shadows`) · **File:**
-[`UpperAirShadowsSkip.cs`](optimizations/UpperAirShadowsSkip.cs)
+**Row:** Skip Godray Terrain Shadows (`skip_godray_terrain_shadows`) · **File:**
+[`GodrayTerrainShadowsSkip.cs`](optimizations/GodrayTerrainShadowsSkip.cs)
 
-The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terrain's sun shadow map at every step,
-which is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air,
-where no mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
-[`upper-air-shadows.edits`](optimizations/upper-air-shadows.edits) skips the lookup at a step whose ray to the sun
-stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' own godray march
+The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terrain's sun shadow map at every step, which
+is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air, where no
+mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
+[`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to the
+sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' own godray march
 (`RaymarchCloud.comp`) shares the code but looks up as before.
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
@@ -773,7 +773,7 @@ break, and one that starts with an empty line starts with one. A comment between
 | Part | Of | Means |
 |---|---|---|
 | `@@ what <text>` | every step | what the edit did, as its `[FIXED]` line says; for a check, what is left out when it fails |
-| `@@ needs <id>...` | every step | made only when those steps held (`[FIXED]` or `[OK]`); otherwise skipped (`[SKIP]`, which a check doesn't print) |
+| `@@ needs <id>...` | every step | made only when those steps held (`[FIXED]` or `[OK]`); otherwise skipped (`[SKIP]`, which a check doesn't print). A group's files are read by name, each after the files whose steps it needs |
 | `@@ find` | edit | the text to replace: exactly once in the shader |
 | `@@ replace` | edit | its replacement; a `// macOS port:` comment says why, unless the change speaks for itself |
 | `@@ earlier` | edit | what an earlier version of the port made of `find`: replaced too, in an app ported with it; one per earlier version (the longest found is replaced) |
