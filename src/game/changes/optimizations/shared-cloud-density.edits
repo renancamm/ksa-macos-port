@@ -9,8 +9,6 @@
 layout (constant_id = 10) const int ambientSpecialization = 0;
 @@ contains
 layout (set = 2, binding = 1, R16f) uniform image3D densityVolume;
-@@ contains
-        currentDensity += GetLayerDensity(worldPosition, planetPosition) * stepSize;
 @@ contains Clouds/ShadowVolume/ShadowVolume.glsl
 #define DENSITY_VOLUME_STORAGE_SCALE 0.001
 @@ contains Clouds/ShadowVolume/ShadowVolume.glsl
