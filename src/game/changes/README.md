@@ -164,7 +164,6 @@ gives both the same bytes with a zero after them.
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`UpperAirShadowsSkip`](#upperairshadowsskip) | Skip Upper Air Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
-| [`SharedCloudDensity`](#sharedclouddensity) | Shared Cloud Density | lets the clouds' ambient volume read the density the direct pass stored |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -176,7 +175,6 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
-| [`shared-cloud-density.edits`](optimizations/shared-cloud-density.edits) | Shared Cloud Density: the ambient pass's samples from the density volume, where `SharedCloudDensity` asks |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-shadows.edits`](#unlit-shadowsedits) | Skip Shadows on Unlit Sides and Shared Shadow Samples, which the driver turns off with `skip_shadows_on_unlit_sides` and `shared_shadow_samples` |
@@ -257,22 +255,6 @@ captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun b
 bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four,
 the sixth even (an earlier build, with a lower top); the Mixed Test the same image and no change shown, the godrays
 there a small part of the frame. Same image. The hook skips when the godrays' data or `RenderGodrays` changed.
-
-### `SharedCloudDensity`
-
-**Row:** Shared Cloud Density (`shared_cloud_density`) · **File:**
-[`SharedCloudDensity.cs`](optimizations/SharedCloudDensity.cs)
-
-Each frame the cloud volumes update a few slices around the camera, for every cloud layer: the direct pass marches each
-texel's way to the sun, the ambient pass 12 directions of 7 samples, and every sample works out the layer's whole
-density (its coverage maps, shape and noise). The direct pass also stores the density of every layer at each texel it
-updates, in a volume the ambient pass binds but doesn't read; the game's cloud lighting volume already reads it.
-
-With the hook, the port's shader edit ([`shared-cloud-density.edits`](optimizations/shared-cloud-density.edits)) reads
-the ambient's samples from that volume, the texel nearest each sample. The hook marks the layers' per-frame data (its
-spare `padding0`, which the game zeroes and never writes). On an M5 the ambient passes go from 0.8-1.1 ms to 0.25-0.4
-ms a frame. The ambient is soft by design, but the nearest texel is not the sample's own place: the clouds come out
-within about one grey level of the game's (most of a still view the same, some views a level lighter or darker).
 
 ### `SrbFlames`
 
