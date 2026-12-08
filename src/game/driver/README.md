@@ -53,7 +53,9 @@ cockpit's GPU time from 23.9 ms to 21.2.
 those that share the terrain's shadow samples between the pixels of a 2x2 quad, test a specialization constant they
 declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SHADOW_TAPS` (id 901). The driver sets
 one to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
-without porting the game again.
+without porting the game again. The edit that reads the clouds' light on surfaces with one trilinear lookup
+([`../changes/`](../changes/README.md#cloud-light-on-surfacesedits)) tests `PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` (id
+902) likewise, false unless `simpler_cloud_light_on_surfaces` is on.
 
 ### Descriptors
 
@@ -315,7 +317,7 @@ KSA doesn't use these, so the driver doesn't implement them:
 The driver takes its settings from environment variables, which the hooks' loader sets from the port settings ([The Mac
 Port tab](../../../README.md#the-mac-port-tab)): each setting below is a line of `port-settings.toml`
 ([`../../shared/settings/port-settings.txt`](../../shared/settings/port-settings.txt)). Some of the switches are rows of
-the tab's Frame Rate, Optimizations and GPU Features sections; the other switches and the debugging settings
+the tab's Frame Rate, Extra Performance, Optimizations and GPU Features sections; the other switches and the debugging settings
 ([Test](#test)) are in the file's own sections, Troubleshooting, Diagnostics and Experiments. A setting's variable is
 `KSA_MTL_` and its key in capitals, with 0 for off and 1 for on. A variable can also be set where the app's executable
 starts, from Terminal, where its output stays visible; it then wins over the file:
@@ -344,6 +346,7 @@ These switches turn a feature off or change a default, to work around a problem 
 | `shared_shadow_samples` | off: every pixel filters the terrain's sun shadow with all its samples, as the game does, instead of sharing them with its 2x2 quad ([Shaders](#shaders)); slower, try it when a shadow on the ground looks wrong |
 | `early_fragment_tests` | off: no second state that tests depth first for pipelines whose fragment shader stores to an image ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
+| `simpler_cloud_light_on_surfaces` | on: Simpler Cloud Light on Surfaces, the clouds' light on the ground, the sea and vessels read with one trilinear lookup a volume instead of the game's tricubic filter ([Shaders](#shaders)) |
 | `frame_interpolation` | on, with `steady_frame_rate` at 60 and MetalFX Temporal: Interpolate Above the Limit, a frame in between while the frames leave room for it ([Presentation](#presentation), [MetalFX](#metalfx)) |
 | `frame_interpolation_scale` | `0.5` (the default) to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |

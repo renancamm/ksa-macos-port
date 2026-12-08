@@ -309,7 +309,8 @@ static int corpus(const std::string& dir, const std::string& outDir, bool update
                 // Recorded with other settings: its translation here would differ
                 if (e->constantArgumentBuffers != kmtlConfig().shaderConstantMemory ||
                     e->unlitShadowSkip != kmtlConfig().skipShadowsOnUnlitSides ||
-                    e->sharedShadowSamples != kmtlConfig().sharedShadowSamples || e->specPresets != presets) {
+                    e->sharedShadowSamples != kmtlConfig().sharedShadowSamples ||
+                    e->simplerCloudLight != kmtlConfig().simplerCloudLightOnSurfaces || e->specPresets != presets) {
                     skipped++;
                     continue;
                 }
