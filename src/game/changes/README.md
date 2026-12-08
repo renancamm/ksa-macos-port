@@ -403,6 +403,7 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`CloudSteps`](#cloudsteps) | Fewer Cloud Steps | takes 1.5 times larger steps through nearby clouds |
 | [`CloudLightSamples`](#cloudlightsamples) | Fewer Cloud Light Samples | takes one light sample at each cloud step |
 | [`SmokeSteps`](#smokesteps) | Fewer Smoke Steps | takes larger steps through smoke and explosion gas |
+| [`SmokeShading`](#smokeshading) | Simpler Smoke Shading | works out the smoke's self-shadow once a cell of a coarse grid |
 | [`CloudShadows`](#cloudshadows) | Fewer Cloud Shadow Updates | refreshes a quarter of the cloud shadow slices a frame |
 | [`DebrisSettle`](#debrissettle) | Debris Settles in Warp | settles pieces nobody flies, which hold warp back |
 | [`SkyLighting`](#skylighting) | Fewer Sky Lighting Updates | filters the sky's light every fourth frame |
@@ -421,6 +422,7 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`cloud-light-on-surfaces.edits`](#cloud-light-on-surfacesedits) | Simpler Cloud Light on Surfaces: the clouds' light on surfaces in one trilinear lookup a volume, where the driver asks |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
+| [`smoke-shading.edits`](features/smoke-shading.edits) | Simpler Smoke Shading: the grid's passes and the march that reads it, which `SmokeShading` builds and dispatches |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
 | [`upscale.edits`](features/upscale.edits) | MetalFX Temporal: the cockpit's ray tracing seeded by the jitter's frame, which `Upscale` passes, so its light on the walls doesn't flicker |
 | [`window-size.edits`](features/window-size.edits) | the render scale: the sizes that mean pixels on the window use the window's size, which `RenderScale` sets |
@@ -539,6 +541,26 @@ On an M5, five games a side at the Balanced preset: the explosion 6 % faster and
 other views within noise. Still shots of the Mixed Test: the launch's plume moves 1.3-1.7 % of 16 px blocks against its
 1 % limit (the billows' detail), the others the same; filmed in motion at 1:1, the explosion and the rocket from above
 keep their look (the game's own upscaler blocks in the trail either way).
+
+### `SmokeShading`
+
+**Row:** Simpler Smoke Shading (`simpler_smoke_shading`) · **File:** [`SmokeShading.cs`](features/SmokeShading.cs)
+
+At every step with gas, `RaymarchVolumetricTrail.comp` marches toward the sun for the shadow the smoke casts on itself
+(`DensityToLight`), about half the march's cost. The port's shader edit
+([`smoke-shading.edits`](features/smoke-shading.edits)) adds six passes that lay a grid over the smoke each frame (2048
+columns over the screen rectangle the smoke covers, 64 slices over its distances) and work out that shadow once a cell,
+with the game's own `DensityToLight`, only where there is gas in front of where the view turns opaque; the march reads
+it there instead. A cell takes one light ray, and four where the first crosses thick gas: there one ray makes broad
+patches of light jump from frame to frame. The hook builds the passes from the march's shader and dispatches them before
+the march; the rest of the march (the gas, its steps, the flames' glow) is the game's. If the passes or the march fail
+to build or record, the game's own march takes over.
+
+On an M5 at a fresh install's settings, five games a side: the ground cloud of a launch about 4.5 ms (7 %) faster, the
+explosion at 15 and 40 s 1.3 and 1.9 ms (3-4 %), the plume at 30 s 0.3 ms; the young plume at 15 s 0.9 ms (3 %)
+slower, the extra light rays' cost. The smoke's shape and glow are the game's; its shading is a little smoother (the
+billows' fine self-shadow). Filmed at 1:1, the explosion and the plume change from frame to frame as much as the game's
+own films do, the ground cloud's light 0-11 % more over its stretches.
 
 ### `CloudShadows`
 

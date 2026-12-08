@@ -1,0 +1,545 @@
+# For Simpler Smoke Shading (the hooks' SmokeShading.cs): the smoke's raymarch works out each gas sample's shadow from
+# the smoke itself (DensityToLight: up to selfShadowStepCount steps towards the sun, each a density sample), about half
+# its cost. Where the hooks ask, six passes before the march work it out once at the centres of a grid laid over the
+# smoke each frame (2048 columns over the screen rectangle the records cover, 64 slices log-spaced over their
+# distances), with the game's own DensityToLight, only where the game's cells hold gas and in front of where the view
+# turns opaque, and the march reads it there trilinearly. A cell takes one light ray, and four of dithers spread over a
+# step where the first crosses thick gas: there one fixed ray jumps as the gas moves through its few steps. A sample
+# with no grid value around it takes the terms of the game's DensityToLight before its light steps alone: the trail
+# shadow cascades and the clouds' shadow volume. The rest of the march is the game's.
+#
+# The grid lives in one buffer the hooks make, read through its address (GL_EXT_buffer_reference), so the game's
+# descriptor sets stay as they are: the hooks write it into the trail data's spare padding1 and padding2
+# (fireLightPadding1 and 2 in the shader) each frame, as Fewer Smoke Steps writes padding0. Its 32-bit words: [1-2] the
+# records' nearest and farthest distance, [3-6] their screen rectangle's lower and upper corner (0..1), each gathered
+# with atomics (non-negative floats order as their bits do); [0] the frame x 8 + the last pass after the layout that ran
+# (the march reads the grid only once pass 7 marks it in this frame); [7] 0x534D4B47 ("SMKG") once the layout is
+# written, [15] the frame it was written at (the camera's frame number); [8-9] the slices' distance span, [10-13] the
+# rectangle's corner and size, [14] its cells across (the 32 cells of 8 x 8 columns laid out nearest square on the
+# screen); then a word a column, the slice where it turns opaque; then three planes of a float a cell (column + 2048 x
+# slice): the optical depth towards the sun (-1: none), the gas's density, its records' radius (0: no light there).
+#
+# The edits read PORT_SMOKE_SHADING (specialization constant 903): 0 the game's march, which the game's own pipelines
+# get; 1 the march reading the grid; 2-7 the passes (clear, the records' range, the layout, the gas, where each column
+# turns opaque, the light).
+
+@@ check smoke-shading-calls VolumetricTrail/RaymarchVolumetricTrail.comp
+@@ what Simpler Smoke Shading (the game's functions, buffers or camera fields it uses changed)
+@@ contains
+float SampleDensity(vec3 position, float stepLength, vec3 planetPosition, int segmentBaseIndex, int voxelIndex,
+    ivec2 voxelInfo, float segmentSelectionOffset, bool canSampleVolumeCache,
+    out float dimensionalProfile, out float noiseProfile, out float weightedSegmentRadius,
+    out float closestSurfaceRadius, out float surfaceDistance, out vec3 previousPosition, out vec3 color,
+    out float vertexDensityMultiplier, out float stepSizeScale, out vec3 emission,
+    inout float noiseSampleCount, inout float segmentSampleCount, inout vec3 volumeCacheSampleCount,
+    bool fullMotion, bool noiseDetail, float fireLightWeight)
+@@ contains
+float DensityToLight(vec3 position, float originDensity, vec3 planetPosition, vec3 lightDirection,
+    int segmentBaseIndex, float lightSampleDistance, int lightStepCount, float lightRayDitheringNoise,
+    float lightSegmentSelectionNoise, inout float noiseSampleCount, inout float segmentSampleCount,
+    inout vec3 volumeCacheSampleCount)
+@@ contains
+        ivec3 voxelCoordinates = GetVoxelCoordinates(segmentParams, samplePosition, isOnScreen);
+        if (voxelCoordinates.x < 0)
+            continue;
+
+        int voxelIndex = GetVoxelIndex(voxelCoordinates, segmentParams.voxelGridDimensions.xyz);
+        ivec2 voxelInfo = voxelData[voxelIndex];
+@@ contains
+    vec3 planetPosition = atmosphereDataUbo.planetPositionAndPackedScreenStartCoords.xyz;
+    vec3 lightDirection = normalize(global.lighting.sunPosition.xyz - planetPosition);
+@@ contains VolumetricTrail/SegmentData.glsl
+    int fireLightPadding1;
+    int fireLightPadding2;
+@@ contains VolumetricTrail/SegmentData.glsl
+struct Segment
+{
+    vec4 start;
+    vec4 end;
+@@ contains VolumetricTrail/SegmentData.glsl
+    int segmentCount;
+@@ contains VolumetricTrail/SegmentData.glsl
+    float maxDistance;
+@@ contains VolumetricTrail/SegmentData.glsl
+    int selfShadowStepCount;
+@@ contains
+layout(local_size_x = 8, local_size_y = 8) in;
+@@ contains VolumetricTrail/SegmentData.glsl
+int GetSegmentBufferBaseIndex()
+@@ contains
+readonly buffer SegmentBuffer { Segment segments[]; };
+@@ contains Common/Global.glsl
+    mat4 viewProjection;
+    mat4 view;
+    mat4 projection;
+    mat4 inverseView;
+    mat4 inverseProjection;
+@@ contains Common/Global.glsl
+    int frame;
+@@ contains Common/Shared.glsl
+vec3 getWorldDirection(vec2 uv, mat4 inverseProjection, mat4 inverseView)
+@@ contains
+    // Sample plume shadow cascades
+    density += SampleShadowCascadeOpticalDepth(shadowCascadeSamplePosition);
+    
+    // Sample clouds shadow volume
+    vec3 shadowVolumeSamplePosition;
+    if (GetShadowVolumeSamplePosition(position, planetPosition, lightDirection,
+        uboShadowVolume.bottomVolumeRadius, uboShadowVolume.topVolumeRadius, shadowVolumeSamplePosition))
+    {
+        density += SampleShadowVolumeDensity(shadowVolumeSamplePosition, planetPosition, shadowVolume,
+            uboShadowVolume.bottomVolumeRadius, uboShadowVolume.topVolumeRadius, uboShadowVolume.volumeOrigin.xyz,
+            mat3(uboShadowVolume.worldToVolume));
+    }
+
+@@ edit smoke-shading-extensions VolumetricTrail/RaymarchVolumetricTrail.comp
+@@ what declared the extensions Simpler Smoke Shading's grid needs
+@@ needs smoke-shading-calls
+@@ done-if GL_EXT_buffer_reference_uvec2
+@@ find
+#extension GL_EXT_control_flow_attributes : require
+@@ replace
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_buffer_reference : require  // macOS port: Simpler Smoke Shading
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+@@ edit smoke-shading-grid VolumetricTrail/RaymarchVolumetricTrail.comp
+@@ what built Simpler Smoke Shading's grid where the hooks ask
+@@ needs smoke-shading-extensions
+@@ find
+// Raymarches the segments volume and returns inscattering in rgb and transmittance in alpha.
+@@ replace
+// macOS port: Simpler Smoke Shading (smoke-shading.edits in the port's sources): the self-shadow worked out once at the
+// centres of a grid over the smoke, which the march reads; the grid's address in the trail data's spare padding
+layout(constant_id = 903) const int PORT_SMOKE_SHADING = 0;
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer PortSmokeGrid { int words[]; };
+
+#define PORT_SMOKE_COLUMNS 2048
+#define PORT_SMOKE_SLICES 64
+#define PORT_SMOKE_CELLS 32
+#define PORT_SMOKE_TILE 8
+#define PORT_SMOKE_CELLS_AT 2064
+#define PORT_SMOKE_OPAQUE 0.001
+#define PORT_SMOKE_LAID_OUT 0x534D4B47
+#define PORT_SMOKE_LIGHT_RAYS 4
+#define PORT_SMOKE_MORE_RAYS_AT 0.5
+
+struct PortSmokeFrame { vec2 span; vec2 lo; vec2 size; int fx; int fy; };
+
+// Whether the hooks gave the grid's address (0 before they made it)
+bool PortSmokeGridGiven()
+{
+    return segmentParams.fireLightPadding1 != 0 || segmentParams.fireLightPadding2 != 0;
+}
+
+PortSmokeGrid PortSmokeGridBuffer()
+{
+    return PortSmokeGrid(uvec2(uint(segmentParams.fireLightPadding1), uint(segmentParams.fireLightPadding2)));
+}
+
+// Whether this frame's layout pass wrote the grid's header
+bool PortSmokeGridCurrent(PortSmokeGrid grid)
+{
+    return grid.words[7] == PORT_SMOKE_LAID_OUT && grid.words[15] == global.camera.frame;
+}
+
+// The passes after the layout each mark word 0 once the one before marked it this frame: the frame x 8 + the pass
+int PortSmokePassMark(int pass)
+{
+    return global.camera.frame * 8 + pass;
+}
+
+// A pass's first thread marks it run, after the pass before it
+void PortSmokeMarkPass(PortSmokeGrid grid, int i, int pass)
+{
+    if (i == 0 && (pass == 5 || grid.words[0] == PortSmokePassMark(pass - 1)))
+        grid.words[0] = PortSmokePassMark(pass);
+}
+
+float PortSmokeWord(PortSmokeGrid grid, int index)
+{
+    return intBitsToFloat(grid.words[index]);
+}
+
+// A cell's index in a plane: its column (x + columns across x y) + 2048 x its slice
+float PortSmokeCell(PortSmokeGrid grid, int plane, int cell)
+{
+    return intBitsToFloat(grid.words[PORT_SMOKE_CELLS_AT + plane * PORT_SMOKE_COLUMNS * PORT_SMOKE_SLICES + cell]);
+}
+
+void PortSmokeSetCell(PortSmokeGrid grid, int plane, int cell, float value)
+{
+    grid.words[PORT_SMOKE_CELLS_AT + plane * PORT_SMOKE_COLUMNS * PORT_SMOKE_SLICES + cell] = floatBitsToInt(value);
+}
+
+// The frame the layout pass stored
+PortSmokeFrame PortSmokeFrameOf(PortSmokeGrid grid)
+{
+    PortSmokeFrame f;
+    f.span = vec2(PortSmokeWord(grid, 8), PortSmokeWord(grid, 9));
+    f.lo = vec2(PortSmokeWord(grid, 10), PortSmokeWord(grid, 11));
+    f.size = vec2(PortSmokeWord(grid, 12), PortSmokeWord(grid, 13));
+    int cx = max(grid.words[14], 1);
+    f.fx = cx * PORT_SMOKE_TILE;
+    f.fy = PORT_SMOKE_CELLS / cx * PORT_SMOKE_TILE;
+    return f;
+}
+
+// A slice's distance (log-spaced over the span) and a distance's slice
+float PortSmokeDistance(float slice, vec2 span)
+{
+    return span.x * exp2(slice / float(PORT_SMOKE_SLICES) * log2(span.y / span.x));
+}
+
+float PortSmokeSlice(float distance, vec2 span)
+{
+    return log2(max(distance, 1e-3) / span.x) / log2(span.y / span.x) * float(PORT_SMOKE_SLICES);
+}
+
+// The direction through a column's centre
+vec3 PortSmokeDirection(PortSmokeFrame f, ivec2 column)
+{
+    vec2 uv = f.lo + (vec2(column) + 0.5) / vec2(f.fx, f.fy) * f.size;
+    return getWorldDirection(uv, global.camera.inverseProjection, global.camera.inverseView);
+}
+
+// The optical depth towards the sun at a point given by its clip position and distance in the grid's frame, trilinear
+// over the cell centres around it that hold one; -1 where none does
+float PortSmokeLookup(PortSmokeGrid grid, vec4 clip, float distance)
+{
+    PortSmokeFrame f = PortSmokeFrameOf(grid);
+    if (clip.w <= 1e-4)
+        return -1.0;
+    vec2 g = (clip.xy / clip.w * 0.5 + 0.5 - f.lo) / f.size;
+    if (!(all(greaterThanEqual(g, vec2(0.0))) && all(lessThanEqual(g, vec2(1.0)))))
+        return -1.0;
+    float s = PortSmokeSlice(distance, f.span) - 0.5;
+    if (!(s >= -0.5 && s <= float(PORT_SMOKE_SLICES) - 0.5))
+        return -1.0;
+    ivec2 n = ivec2(f.fx, f.fy);
+    vec2 xy = clamp(g * vec2(n) - 0.5, vec2(0.0), vec2(n - 1));
+    ivec2 x0 = ivec2(xy);
+    ivec2 x1 = min(x0 + 1, n - 1);
+    vec2 t = xy - vec2(x0);
+    s = clamp(s, 0.0, float(PORT_SMOKE_SLICES - 1));
+    int z0 = int(s);
+    int z1 = min(z0 + 1, PORT_SMOKE_SLICES - 1);
+    float tz = s - float(z0);
+    float value = 0.0, weight = 0.0;
+    for (int k = 0; k < 8; k++)
+    {
+        int x = (k & 1) != 0 ? x1.x : x0.x;
+        int y = (k & 2) != 0 ? x1.y : x0.y;
+        int z = (k & 4) != 0 ? z1 : z0;
+        float w = ((k & 1) != 0 ? t.x : 1.0 - t.x) * ((k & 2) != 0 ? t.y : 1.0 - t.y) * ((k & 4) != 0 ? tz : 1.0 - tz);
+        float d = PortSmokeCell(grid, 0, x + n.x * y + PORT_SMOKE_COLUMNS * z);
+        if (d >= 0.0)
+        {
+            value += w * d;
+            weight += w;
+        }
+    }
+    return weight > 1e-3 ? value / weight : -1.0;
+}
+
+// The optical depth towards the sun at a camera-relative point from this frame's grid, once all its passes ran
+float PortSmokeLightAt(vec3 position)
+{
+    if (!PortSmokeGridGiven())
+        return -1.0;
+    PortSmokeGrid grid = PortSmokeGridBuffer();
+    if (!PortSmokeGridCurrent(grid) || grid.words[0] != PortSmokePassMark(7))
+        return -1.0;
+    return PortSmokeLookup(grid, global.camera.viewProjection * vec4(position, 1.0), length(position));
+}
+
+// The game's DensityToLight without its light steps: the trail shadow cascades and the clouds' shadow volume alone
+// (DensityToLight itself, given no steps, divides by their count)
+float PortSmokeShadowsOnly(vec3 position, vec3 planetPosition, vec3 lightDirection)
+{
+    float density = SampleShadowCascadeOpticalDepth(position);
+    vec3 shadowVolumeSamplePosition;
+    if (GetShadowVolumeSamplePosition(position, planetPosition, lightDirection,
+        uboShadowVolume.bottomVolumeRadius, uboShadowVolume.topVolumeRadius, shadowVolumeSamplePosition))
+    {
+        density += SampleShadowVolumeDensity(shadowVolumeSamplePosition, planetPosition, shadowVolume,
+            uboShadowVolume.bottomVolumeRadius, uboShadowVolume.topVolumeRadius, uboShadowVolume.volumeOrigin.xyz,
+            mat3(uboShadowVolume.worldToVolume));
+    }
+    return density;
+}
+
+// A sphere's (camera-relative centre, radius) exact screen extent along one axis (Mara and McGuire 2013): the
+// tangent points, in the plane of that axis and the view direction, projected; the whole screen when the camera is
+// inside the circle or a tangent point is behind it
+vec2 PortSmokeSphereSpan(vec3 viewCentre, float radius, int axis)
+{
+    vec2 v = vec2(axis == 0 ? viewCentre.x : viewCentre.y, viewCentre.z);
+    float d2 = dot(v, v), t2 = d2 - radius * radius;
+    if (t2 <= 0.0)
+        return vec2(0.0, 1.0);
+    float t = sqrt(t2);
+    vec2 across = vec2(-v.y, v.x);
+    vec2 extent = vec2(1e30, -1e30);
+    for (int k = 0; k < 2; k++)
+    {
+        vec2 tangent = (t / d2) * (t * v + (k == 0 ? radius : -radius) * across);
+        vec4 c = global.camera.projection * vec4(axis == 0 ? tangent.x : 0.0, axis == 0 ? 0.0 : tangent.x, tangent.y, 1.0);
+        if (c.w <= 1e-4)
+            return vec2(0.0, 1.0);
+        float u = (axis == 0 ? c.x : c.y) / c.w * 0.5 + 0.5;
+        extent = vec2(min(extent.x, u), max(extent.y, u));
+    }
+    return extent;
+}
+
+// A record's capsule: its distance range (to at most maxDistance) and its screen rectangle, the union of its end
+// spheres'; false off the screen, behind the camera or out of range
+bool PortSmokeCapsule(Segment segment, float maxDistance, out vec2 range, out vec2 lo, out vec2 hi)
+{
+    vec4 a = segment.start, b = segment.end;
+    vec3 ab = b.xyz - a.xyz;
+    float l2 = dot(ab, ab);
+    float t = l2 > 1e-8 ? clamp(-dot(a.xyz, ab) / l2, 0.0, 1.0) : 0.0;
+    range = vec2(max(length(a.xyz + t * ab) - max(a.w, b.w), 1.0),
+        min(max(length(a.xyz) + a.w, length(b.xyz) + b.w), maxDistance));
+    lo = vec2(1e30);
+    hi = vec2(-1e30);
+    if (range.y <= range.x)
+        return false;
+    mat4 p = global.camera.projection;
+    vec3 wRow = vec3(p[0][3], p[1][3], p[2][3]);
+    bool behind = true;
+    for (int k = 0; k < 2; k++)
+    {
+        vec4 e = k == 0 ? a : b;
+        vec3 viewCentre = (global.camera.view * vec4(e.xyz, 1.0)).xyz;
+        behind = behind && dot(wRow, viewCentre) + p[3][3] + e.w * length(wRow) <= 0.0;
+        vec2 x = PortSmokeSphereSpan(viewCentre, e.w, 0), y = PortSmokeSphereSpan(viewCentre, e.w, 1);
+        lo = min(lo, vec2(x.x, y.x));
+        hi = max(hi, vec2(x.y, y.y));
+    }
+    if (behind || any(lessThan(hi, vec2(0.0))) || any(greaterThan(lo, vec2(1.0))))
+        return false;
+    lo = clamp(lo, 0.0, 1.0);
+    hi = clamp(hi, 0.0, 1.0);
+    return true;
+}
+
+// The passes, a thread each of 64 a workgroup: PORT_SMOKE_SHADING 2 clears the gathered words; 3 gathers the records'
+// range; 4 lays the grid out; 5 samples the gas at each cell's centre (as DensityToLight samples its own origin, without
+// the full motion and the finer noise); 6 finds where each column turns opaque; 7 works out the light at the cells with
+// gas in front of where their column and its eight neighbours turn opaque (and one slice on, for the lookup's corners)
+void PortSmokeShadingPass()
+{
+    if (!PortSmokeGridGiven())
+        return;
+    PortSmokeGrid grid = PortSmokeGridBuffer();
+    int i = int(gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex);
+    vec3 planetPosition = atmosphereDataUbo.planetPositionAndPackedScreenStartCoords.xyz;
+    if (PORT_SMOKE_SHADING == 2)
+    {
+        if (i == 0)
+        {
+            grid.words[7] = 0;
+            grid.words[0] = 0;
+            grid.words[1] = floatBitsToInt(1e30);
+            grid.words[2] = 0;
+            grid.words[3] = floatBitsToInt(1.0);
+            grid.words[4] = floatBitsToInt(1.0);
+            grid.words[5] = 0;
+            grid.words[6] = 0;
+        }
+    }
+    else if (PORT_SMOKE_SHADING == 3)
+    {
+        int segmentBaseIndex = GetSegmentBufferBaseIndex();
+        for (int s = i; s < segmentParams.segmentCount; s += int(gl_NumWorkGroups.x) * 64)
+        {
+            vec2 range, lo, hi;
+            if (!PortSmokeCapsule(segments[segmentBaseIndex + s], segmentParams.maxDistance, range, lo, hi))
+                continue;
+            atomicMin(grid.words[1], floatBitsToInt(range.x));
+            atomicMax(grid.words[2], floatBitsToInt(range.y));
+            atomicMin(grid.words[3], floatBitsToInt(lo.x));
+            atomicMin(grid.words[4], floatBitsToInt(lo.y));
+            atomicMax(grid.words[5], floatBitsToInt(hi.x));
+            atomicMax(grid.words[6], floatBitsToInt(hi.y));
+        }
+    }
+    else if (PORT_SMOKE_SHADING == 4)
+    {
+        if (i != 0)
+            return;
+        float nearest = max(PortSmokeWord(grid, 1), 1.0);
+        float farthest = max(PortSmokeWord(grid, 2), nearest * 1.01);
+        vec2 lo = vec2(PortSmokeWord(grid, 3), PortSmokeWord(grid, 4));
+        vec2 hi = vec2(PortSmokeWord(grid, 5), PortSmokeWord(grid, 6));
+        if (any(lessThanEqual(hi, lo)))
+        {
+            lo = vec2(0.0);
+            hi = vec2(1.0);
+        }
+        vec2 size = max(hi - lo, vec2(1e-3));
+        // The layout of the 32 cells whose columns are nearest square on the screen
+        float aspect = abs(global.camera.inverseProjection[0][0] / global.camera.inverseProjection[1][1]);
+        float best = 1e30;
+        int across = PORT_SMOKE_CELLS;
+        for (int cx = 1; cx <= PORT_SMOKE_CELLS; cx *= 2)
+        {
+            int cy = PORT_SMOKE_CELLS / cx;
+            float e = abs(log2((size.x * aspect / float(cx)) / (size.y / float(cy))));
+            if (e < best)
+            {
+                best = e;
+                across = cx;
+            }
+        }
+        grid.words[8] = floatBitsToInt(nearest);
+        grid.words[9] = floatBitsToInt(farthest);
+        grid.words[10] = floatBitsToInt(lo.x);
+        grid.words[11] = floatBitsToInt(lo.y);
+        grid.words[12] = floatBitsToInt(size.x);
+        grid.words[13] = floatBitsToInt(size.y);
+        grid.words[14] = across;
+        grid.words[15] = global.camera.frame;
+        grid.words[7] = PORT_SMOKE_LAID_OUT;
+    }
+    else if (PORT_SMOKE_SHADING == 5)
+    {
+        if (i >= PORT_SMOKE_COLUMNS * PORT_SMOKE_SLICES || !PortSmokeGridCurrent(grid))
+            return;
+        PortSmokeMarkPass(grid, i, 5);
+        PortSmokeFrame f = PortSmokeFrameOf(grid);
+        int column = i % PORT_SMOKE_COLUMNS, slice = i / PORT_SMOKE_COLUMNS;
+        vec3 position = PortSmokeDistance(float(slice) + 0.5, f.span) *
+            PortSmokeDirection(f, ivec2(column % f.fx, column / f.fx));
+        float density = 0.0, radius = 0.0;
+        bool isOnScreen;
+        ivec3 voxelCoordinates = GetVoxelCoordinates(segmentParams, position, isOnScreen);
+        if (voxelCoordinates.x >= 0)
+        {
+            int voxelIndex = GetVoxelIndex(voxelCoordinates, segmentParams.voxelGridDimensions.xyz);
+            ivec2 voxelInfo = voxelData[voxelIndex];
+            if (voxelInfo.x >= 0)
+            {
+                float stepLength = PortSmokeDistance(float(slice + 1), f.span) - PortSmokeDistance(float(slice), f.span);
+                float dimensionalProfile; float noiseProfile; float weightedSegmentRadius; float closestSurfaceRadius;
+                float surfaceDistance; vec3 previousPosition; vec3 color; float vertexDensityMultiplier;
+                float stepSizeScale; vec3 emission;
+                float noiseSampleCount = 0.0, segmentSampleCount = 0.0; vec3 volumeCacheSampleCount = vec3(0.0);
+                density = SampleDensity(position, stepLength, planetPosition, GetSegmentBufferBaseIndex(), voxelIndex,
+                    voxelInfo, 0.5, true, dimensionalProfile, noiseProfile, weightedSegmentRadius, closestSurfaceRadius,
+                    surfaceDistance, previousPosition, color, vertexDensityMultiplier, stepSizeScale, emission,
+                    noiseSampleCount, segmentSampleCount, volumeCacheSampleCount, false, false, 0.0);
+                if (!(density > 0.0))
+                    density = 0.0;
+                // A centre outside the records' profile has no radius to march its light over: no light there
+                radius = dimensionalProfile > 0.0 && weightedSegmentRadius > 0.0 ? weightedSegmentRadius : 0.0;
+            }
+        }
+        PortSmokeSetCell(grid, 0, i, -1.0);
+        PortSmokeSetCell(grid, 1, i, density);
+        PortSmokeSetCell(grid, 2, i, radius);
+    }
+    else if (PORT_SMOKE_SHADING == 6)
+    {
+        if (i >= PORT_SMOKE_COLUMNS || !PortSmokeGridCurrent(grid))
+            return;
+        PortSmokeMarkPass(grid, i, 6);
+        PortSmokeFrame f = PortSmokeFrameOf(grid);
+        float transmittance = 1.0;
+        int opaque = PORT_SMOKE_SLICES - 1;
+        for (int z = 0; z < PORT_SMOKE_SLICES; z++)
+        {
+            int cell = i + PORT_SMOKE_COLUMNS * z;
+            // The gas over at most its records' width: a far slice is longer than a plume is thick
+            float radius = PortSmokeCell(grid, 2, cell);
+            if (radius > 0.0)
+                transmittance *= exp(-PortSmokeCell(grid, 1, cell) * min(2.0 * radius,
+                    PortSmokeDistance(float(z + 1), f.span) - PortSmokeDistance(float(z), f.span)));
+            if (transmittance < PORT_SMOKE_OPAQUE)
+            {
+                opaque = z;
+                break;
+            }
+        }
+        grid.words[16 + i] = opaque;
+    }
+    else if (PORT_SMOKE_SHADING == 7)
+    {
+        if (i >= PORT_SMOKE_COLUMNS * PORT_SMOKE_SLICES || !PortSmokeGridCurrent(grid))
+            return;
+        PortSmokeMarkPass(grid, i, 7);
+        float radius = PortSmokeCell(grid, 2, i);
+        if (!(radius > 0.0))
+            return;
+        PortSmokeFrame f = PortSmokeFrameOf(grid);
+        int column = i % PORT_SMOKE_COLUMNS, slice = i / PORT_SMOKE_COLUMNS;
+        ivec2 c = ivec2(column % f.fx, column / f.fx);
+        int opaque = 0;
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+            {
+                ivec2 q = clamp(c + ivec2(x, y), ivec2(0), ivec2(f.fx - 1, f.fy - 1));
+                opaque = max(opaque, grid.words[16 + q.x + f.fx * q.y]);
+            }
+        if (slice > opaque + 1)
+            return;
+        vec3 position = PortSmokeDistance(float(slice) + 0.5, f.span) * PortSmokeDirection(f, c);
+        vec3 lightDirection = normalize(global.lighting.sunPosition.xyz - planetPosition);
+        float noiseSampleCount = 0.0, segmentSampleCount = 0.0; vec3 volumeCacheSampleCount = vec3(0.0);
+        // One light ray, and where it crosses thick gas (its optical depth past PORT_SMOKE_MORE_RAYS_AT) more, of
+        // dithers spread over a step: there one fixed ray jumps as the gas moves through its few steps (broad patches of
+        // light from frame to frame in a dense cloud); in thin smoke one ray changes as the game's march does
+        float light = 0.0;
+        int rays = 1;
+        for (int r = 0; r < rays; r++)
+        {
+            light += DensityToLight(position, PortSmokeCell(grid, 1, i), planetPosition, lightDirection,
+                GetSegmentBufferBaseIndex(), radius, segmentParams.selfShadowStepCount,
+                (float(r) + 0.5) / float(PORT_SMOKE_LIGHT_RAYS), fract(0.5 + float(r) * 0.618034), noiseSampleCount,
+                segmentSampleCount, volumeCacheSampleCount);
+            if (r == 0 && light > PORT_SMOKE_MORE_RAYS_AT)
+                rays = PORT_SMOKE_LIGHT_RAYS;
+        }
+        PortSmokeSetCell(grid, 0, i, light / float(rays));
+    }
+}
+
+// Raymarches the segments volume and returns inscattering in rgb and transmittance in alpha.
+
+@@ edit smoke-shading-lookup VolumetricTrail/RaymarchVolumetricTrail.comp
+@@ what read the smoke's self-shadow from Simpler Smoke Shading's grid where the hooks ask
+@@ needs smoke-shading-grid
+@@ find
+                densityToLight = DensityToLight(currentPosition, density, planetPosition, lightDirection,
+                    segmentBaseIndex, weightedSegmentRadius, lightStepCount, lightRayDitheringNoise,
+                    lightSegmentSelectionNoise, noiseSampleCount, segmentSampleCount, volumeCacheSampleCount);
+@@ replace
+                // macOS port: Simpler Smoke Shading, the self-shadow from the grid; with no grid value around the
+                // sample, the trail cascades and the clouds' shadow alone
+                densityToLight = PORT_SMOKE_SHADING == 1 ? PortSmokeLightAt(currentPosition) : -1.0;
+                if (densityToLight < 0.0)
+                    densityToLight = PORT_SMOKE_SHADING == 1 ?
+                        PortSmokeShadowsOnly(currentPosition, planetPosition, lightDirection) :
+                        DensityToLight(currentPosition, density, planetPosition, lightDirection,
+                        segmentBaseIndex, weightedSegmentRadius, lightStepCount, lightRayDitheringNoise,
+                        lightSegmentSelectionNoise, noiseSampleCount, segmentSampleCount, volumeCacheSampleCount);
+
+@@ edit smoke-shading-passes VolumetricTrail/RaymarchVolumetricTrail.comp
+@@ what ran Simpler Smoke Shading's passes in the march's pipelines the hooks make for them
+@@ needs smoke-shading-grid
+@@ find
+void main()
+{
+    ivec2 dim = GetLowResolutionDimensions();
+@@ replace
+void main()
+{
+    if (PORT_SMOKE_SHADING >= 2)  // macOS port: Simpler Smoke Shading's passes
+    {
+        PortSmokeShadingPass();
+        return;
+    }
+    ivec2 dim = GetLowResolutionDimensions();
