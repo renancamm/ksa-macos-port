@@ -20,18 +20,19 @@ namespace KsaMetal.Hooks.Optimizations;
 // the lookup, within the shadow map's depth range (beyond it the game's comparison fails): the same image. The
 // terrain's top is the body's mean radius plus 1.5 times the higher of the game's own estimate
 // (Celestial.MaxTerrainHeightApprox, 16384 samples, which can miss a narrow peak; the game pads it 1.25 times for the
-// ground clutter) and the height map's maximum, plus 5 km for what the terrain's modifiers add (KSA 5949's bodies with
-// an atmosphere: Earth's height map 8.6 km and 6.8 km if all of its modifiers stacked, against a top 17.9 km above the
-// mean radius; Mars 26 km against 37; bodies without a height map have no modifiers, a sphere): a generous top costs
-// little, most skipped steps are far higher. It is read from the body with the atmosphere, whose centre the march is
-// relative to. The hook writes it into the godrays' uniform data (GodrayReprojectionData: 128 bytes, the game's
-// reprojection matrix in the first 64) at byte 64 of the frame's slot, before the game records the pass; with the
-// setting off it stays 0 and the edits skip nothing. The clouds' march (RaymarchCloud.comp) shares the godrays' march
-// but not their data: it looks up as before.
+// ground clutter) and the height map's maximum, plus 5 km. The bound is that total, which must cover the height map's
+// maximum and every modifier stacked on it, as it does for KSA 5949's bodies with an atmosphere: Earth's 8.6 + 6.8 km
+// against a top 17.9 km above the mean radius, Mars' 26 km against 37; bodies without a height map have no modifiers, a
+// sphere. The modifiers have no maximum the game keeps (they come from its biome maps), so a new body is checked by
+// hand. A generous top costs little: most skipped steps are far higher. It is read from the body with the atmosphere,
+// whose centre the march is relative to. The hook writes it into the godrays' uniform data (GodrayReprojectionData: 128
+// bytes, the game's reprojection matrix in the first 64) at byte 64 of the frame's slot, before the game records the
+// pass; with the setting off it stays 0 and the edits skip nothing. The clouds' march (RaymarchCloud.comp) shares the
+// godrays' march but not their data: it looks up as before.
 [Hook(Phase.Default, Switch = nameof(Settings.SkipGodrayTerrainShadows))]
 internal static class GodrayTerrainShadowsSkip
 {
-    private const double Pad = 1.5, ModifierMargin = 5000.0;
+    private const double Pad = 1.5, Margin = 5000.0;  // metres: the bound is checked for KSA 5949's bodies (above)
     private const int TopOffset = 64;  // bytes into GodrayReprojectionData
     private static AccessTools.FieldRef<AtmosphereRenderer, MappedMemory>? _memory;
 
@@ -62,7 +63,7 @@ internal static class GodrayTerrainShadowsSkip
         Celestial body = planetInstance.AtmosphericBody ?? planetInstance.Celestial;
         double heightMap = body.BodyTemplate.HeightReference?.Value?.Maximum.InMeters() ?? 0.0;
         double top = body.MeanRadius + Pad * Math.Max(Math.Max(body.MaxTerrainHeightApprox, heightMap), 0.0)
-            + ModifierMargin;
+            + Margin;
         ref GodrayReprojectionData data = ref _memory!(__instance)
             .Offset(frameIndex * AtmosphereRenderer.GodrayReprojectionDataStride).As<GodrayReprojectionData>();
         Unsafe.Add(ref Unsafe.As<GodrayReprojectionData, float>(ref data), TopOffset / sizeof(float)) = (float)top;

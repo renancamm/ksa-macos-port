@@ -1,4 +1,4 @@
-# For Skip Empty Cloud Space (the hooks' EmptyCloudSpaceSkip.cs). The clouds' march takes 100 to 180 steps a ray through
+# For Skip Empty Cloud Space (the hooks' EmptyCloudSpaceSkip.cs). The clouds' march takes 50 to 180 steps a ray through
 # a cloud layer, and most of them, nearly all before the first cloud the ray can meet, land where the layer's coverage
 # maps and shape alone rule cloud out: the empty air above the cloud tops. Each still works out the coverage there.
 #
@@ -28,6 +28,14 @@
         distanceFromCamera += currentStepSize;
 @@ contains
         if (cloudDensity > 0.0)
+@@ contains Clouds/CloudFunctions.glsl
+    float altitude = length(position - planetPosition);
+    return (altitude - innerCloudRadius) / (outerCloudRadius - innerCloudRadius);
+@@ contains Clouds/CloudFunctions.glsl
+        samplers[uboCloudLayer.linearClampSamplerId]), vec2(cloudType, heightFraction), 0.0f).rg;
+@@ contains Clouds/CloudFunctions.glsl
+    vec2 verticalProfile = GetVerticalProfile(heightFraction, cloudType);
+    float shapeGradient = verticalProfile.r;
 @@ contains Clouds/CloudFunctions.glsl
     dimensionalProfile = coverage + shapeGradient - 1.0;
 @@ contains Clouds/CloudFunctions.glsl

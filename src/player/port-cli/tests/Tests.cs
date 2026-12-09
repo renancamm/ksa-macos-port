@@ -30,6 +30,7 @@ internal static class Tests
             ("done-if", EditDoneIf),
             ("needs", EditNeeds),
             ("a group's files in the order of their needs", FileOrder),
+            ("a shader of the port's own", FileStep),
             ("checks", Checks),
             ("line endings and bytes", Bytes),
             ("a malformed file", Malformed),
@@ -197,6 +198,36 @@ internal static class Tests
         catch (FormatException e)
         {
             Check(e.Message.Contains("first needs nowhere"), e.Message);
+        }
+    }
+
+    private static void FileStep()
+    {
+        const string file = """
+            @@ file own Port/Own.glsl
+            @@ what wrote the port's own shader
+            @@ text
+            // macOS port
+            float Own() { return 1.0; }
+
+            """;
+        const string written = "// macOS port\nfloat Own() { return 1.0; }\n";
+        Equal(ShaderEdits.Status.Fixed, Apply(file)["own"], "missing");
+        Equal("    [FIXED] Own.glsl: wrote the port's own shader", Printed.Single(), "first line");
+        Equal(written, File.ReadAllText(Shader("Port/Own.glsl")), "written in a new folder");
+        Equal(ShaderEdits.Status.Ok, Apply(file)["own"], "there");
+        Equal("    [OK] Own.glsl: already wrote the port's own shader", Printed.Single(), "second line");
+        File.WriteAllText(Shader("Port/Own.glsl"), "// an older port's\n");
+        Equal(ShaderEdits.Status.Fixed, Apply(file)["own"], "differs");
+        Equal(written, File.ReadAllText(Shader("Port/Own.glsl")), "written again");
+        try
+        {
+            ShaderEdits.Parse("@@ file own Port/Own.glsl\n@@ what wrote it\n", "test.edits");
+            Failures.Add($"{_test}: a file step without text was read");
+        }
+        catch (FormatException e)
+        {
+            Check(e.Message.Contains("own needs text"), e.Message);
         }
     }
 

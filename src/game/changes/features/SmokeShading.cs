@@ -24,13 +24,14 @@ namespace KsaMetal.Hooks.Features;
 // builds its march, this builds the six passes from the march's shader in the march's pipeline layout (the game's
 // specialization values and 903 = 2..7), and the march (each of its two variants) with 903 = 1; before the march's
 // dispatch it dispatches the passes with the march's descriptor sets and push constants, each after a barrier. The grid
-// is one buffer, made once and kept (a copy of 1.6 MB for each frame in flight and one more), which the shader reads
-// through its address: a postfix on VolumetricTrailShadowCascades.Fit writes the frame's copy's into the frame's trail
-// data (its spare padding1 and padding2) as the game writes the data to the GPU. Nothing is built when the game's
-// self-shadow is off (SelfShadowStepCount 0, the specialization constant 6). A small change in the image: the
-// self-shadow is the grid's, smooth where the game's march takes its first light step through the local noise. If a
-// pass fails to build, the march stays the game's; if the march or the passes' recording fails (Hooks.Fail), the
-// game's frame resources are built again before the next frame (PrepareTrailSegments), which gives back its march.
+// is one buffer, made once the passes first build and kept (a copy of 1.6 MB for each frame in flight and one more),
+// which the shader reads through its address: a postfix on VolumetricTrailShadowCascades.Fit writes the frame's
+// copy's into the frame's trail data (its spare padding1 and padding2) as the game writes the data to the GPU. Nothing
+// is built when the game's self-shadow is off (SelfShadowStepCount 0, the specialization constant 6). A small change
+// in the image: the self-shadow is the grid's, smooth where the game's march takes its first light step through the
+// local noise. If a pass fails to build, the march stays the game's; if the march or the passes' recording fails
+// (Hooks.Fail), the game's frame resources are built again before the next frame (PrepareTrailSegments), which gives
+// back its march.
 // The layout pass stamps the grid with the frame it was laid out in and each pass after it marks it in turn, and the
 // march reads only a grid all its passes ran on in its own frame: where they did not run (the driver left a pass it
 // could not translate out) it takes the shadows without the self-shadow. The copies rotate with each call of Fit,
@@ -38,8 +39,12 @@ namespace KsaMetal.Hooks.Features;
 [Hook(Phase.Default, Switch = nameof(Settings.SimplerSmokeShading))]
 internal static class SmokeShading
 {
-    private const int Constant = 903, Passes = 6, Columns = 2048, Slices = 64, CellsAt = 2064, RangeGroups = 1536;
+    // As the shader's PORT_SMOKE_* defines: the grid's header of 16 words, a word a column, then the cells' planes
+    private const int Constant = 903, Passes = 6, Columns = 2048, Slices = 64, CellsAt = 16 + Columns;
     private const int GridWords = CellsAt + 3 * Columns * Slices;
+    // The records' range pass: a group of 64 records, at most the game's segment buffer's
+    private const int RangeGroups = VolumetricTrailRenderer.SEGMENT_FRAME_BLOCK_SIZE / 64;
+    // Each pass's groups; the records' range pass (the second) is sized by the frame's records when dispatched
     private static readonly int[] Groups = [1, 0, 1, Columns * Slices / 64, Columns / 64, Columns * Slices / 64];
 
     private sealed class State
@@ -186,20 +191,6 @@ internal static class SmokeShading
     private static void BuildPasses(State state, VkPipelineLayout layout, ShaderReference shader, Renderer renderer,
         VkSpecializationInfo given, CompileOptions? compileOptions)
     {
-        if (_grid == null)
-        {
-            var grid = renderer.Device.CreateBuffer(new BufferEx.CreateInfo
-            {
-                Name = "SmokeShadingGrid",
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
-                BufferSize = ByteSize.Of<int>((ElementCount)(GridWords * (renderer.MaxFramesInFlight + 1))),
-                AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
-                AllocFlags = VkMemoryAllocateFlags.DeviceAddressBit
-            });
-            _address = grid.GetDeviceAddress().Value;
-            _copies = renderer.MaxFramesInFlight + 1;
-            _grid = grid;
-        }
         _buildingPasses = true;
         try
         {
@@ -226,6 +217,21 @@ internal static class SmokeShading
         finally
         {
             _buildingPasses = false;
+        }
+        // The grid once the passes are there: none after a failed build
+        if (_grid == null)
+        {
+            var grid = renderer.Device.CreateBuffer(new BufferEx.CreateInfo
+            {
+                Name = "SmokeShadingGrid",
+                BufferUsage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+                BufferSize = ByteSize.Of<int>((ElementCount)(GridWords * (renderer.MaxFramesInFlight + 1))),
+                AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+                AllocFlags = VkMemoryAllocateFlags.DeviceAddressBit
+            });
+            _address = grid.GetDeviceAddress().Value;
+            _copies = renderer.MaxFramesInFlight + 1;
+            _grid = grid;
         }
         state.Layout = layout;
         state.Ready = true;
