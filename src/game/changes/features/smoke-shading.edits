@@ -3,10 +3,11 @@
 # its cost. Where the hooks ask, six passes before the march work it out once at the centres of a grid laid over the
 # smoke each frame (2048 columns over the screen rectangle the records cover, 64 slices log-spaced over their
 # distances), with the game's own DensityToLight, only where the game's cells hold gas and in front of where the view
-# turns opaque, and the march reads it there trilinearly. A cell takes one light ray, and four of dithers spread over a
-# step where the first crosses thick gas: there one fixed ray jumps as the gas moves through its few steps. A sample
-# with no grid value around it takes the terms of the game's DensityToLight before its light steps alone: the trail
-# shadow cascades and the clouds' shadow volume. The rest of the march is the game's.
+# turns opaque, and the march reads it there trilinearly. A cell takes one light ray at a step's middle, and where its
+# optical depth (the trail shadow cascades' and the clouds' included) is past a threshold two more, the three spread
+# evenly over a step: in thick gas one fixed ray jumps as the gas moves through its few steps. A sample with no grid
+# value around it takes the terms of the game's DensityToLight before its light steps alone: the trail shadow cascades
+# and the clouds' shadow volume. The rest of the march is the game's.
 #
 # The grid lives in one buffer the hooks make, read through its address (GL_EXT_buffer_reference), so the game's
 # descriptor sets stay as they are: the hooks write it into the trail data's spare padding1 and padding2
@@ -123,7 +124,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer PortSmokeGr
 #define PORT_SMOKE_CELLS_AT 2064
 #define PORT_SMOKE_OPAQUE 0.001
 #define PORT_SMOKE_LAID_OUT 0x534D4B47
-#define PORT_SMOKE_LIGHT_RAYS 4
+#define PORT_SMOKE_LIGHT_RAYS 3  // odd: the first ray at a step's middle
 #define PORT_SMOKE_MORE_RAYS_AT 0.5
 
 struct PortSmokeFrame { vec2 span; vec2 lo; vec2 size; int fx; int fy; };
@@ -491,17 +492,18 @@ void PortSmokeShadingPass()
         vec3 position = PortSmokeDistance(float(slice) + 0.5, f.span) * PortSmokeDirection(f, c);
         vec3 lightDirection = normalize(global.lighting.sunPosition.xyz - planetPosition);
         float noiseSampleCount = 0.0, segmentSampleCount = 0.0; vec3 volumeCacheSampleCount = vec3(0.0);
-        // One light ray, and where it crosses thick gas (its optical depth past PORT_SMOKE_MORE_RAYS_AT) more, of
-        // dithers spread over a step: there one fixed ray jumps as the gas moves through its few steps (broad patches of
-        // light from frame to frame in a dense cloud); in thin smoke one ray changes as the game's march does
+        // One light ray at the middle of a step (the mean of the game's dither), and where its optical depth is past
+        // PORT_SMOKE_MORE_RAYS_AT (the cascades' and the clouds' shadow included, so most cells) two more, the three
+        // spread evenly over a step: in thick gas one fixed ray jumps as the gas moves through its few steps (broad
+        // patches of light from frame to frame in a dense cloud); where the first ray finds little, it stays alone
         float light = 0.0;
         int rays = 1;
         for (int r = 0; r < rays; r++)
         {
             light += DensityToLight(position, PortSmokeCell(grid, 1, i), planetPosition, lightDirection,
                 GetSegmentBufferBaseIndex(), radius, segmentParams.selfShadowStepCount,
-                (float(r) + 0.5) / float(PORT_SMOKE_LIGHT_RAYS), fract(0.5 + float(r) * 0.618034), noiseSampleCount,
-                segmentSampleCount, volumeCacheSampleCount);
+                (float((r + PORT_SMOKE_LIGHT_RAYS / 2) % PORT_SMOKE_LIGHT_RAYS) + 0.5) / float(PORT_SMOKE_LIGHT_RAYS),
+                fract(0.5 + float(r) * 0.618034), noiseSampleCount, segmentSampleCount, volumeCacheSampleCount);
             if (r == 0 && light > PORT_SMOKE_MORE_RAYS_AT)
                 rays = PORT_SMOKE_LIGHT_RAYS;
         }

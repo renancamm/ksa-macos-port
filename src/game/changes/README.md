@@ -584,17 +584,19 @@ At every step with gas, `RaymarchVolumetricTrail.comp` marches toward the sun fo
 ([`smoke-shading.edits`](features/smoke-shading.edits)) adds six passes that lay a grid over the smoke each frame (2048
 columns over the screen rectangle the smoke covers, 64 slices over its distances) and work out that shadow once a cell,
 with the game's own `DensityToLight`, only where there is gas in front of where the view turns opaque; the march reads
-it there instead. A cell takes one light ray, and four where the first crosses thick gas: there one ray makes broad
-patches of light jump from frame to frame. The hook builds the passes from the march's shader and dispatches them before
-the march; the rest of the march (the gas, its steps, the flames' glow) is the game's. If the passes or the march fail
-to build or record, the game's own march takes over; if the driver leaves out a pass it can't translate, the march
-shades the smoke without its self-shadow.
+it there instead. A cell takes one light ray at a step's middle, and three in all, spread over the step, where the first
+finds deep shadow (the smoke's, the plume's or the clouds'): in thick gas one fixed ray makes broad patches of light
+jump from frame to frame. The hook builds the passes from the march's shader and dispatches them before the march; the
+rest of the march (the gas, its steps, the flames' glow) is the game's. If the passes or the march fail to build or
+record, the game's own march takes over; if the driver leaves out a pass it can't translate, the march shades the smoke
+without its self-shadow.
 
-On an M5 at a fresh install's settings, five games a side: the ground cloud of a launch about 4.5 ms (7 %) faster, the
-explosion at 15 and 40 s 1.3 and 1.9 ms (3-4 %), the plume at 30 s 0.3 ms; the young plume at 15 s 0.9 ms (3 %)
-slower, the extra light rays' cost. The smoke's shape and glow are the game's; its shading is a little smoother (the
-billows' fine self-shadow). Filmed at 1:1, the explosion and the plume change from frame to frame as much as the game's
-own films do, the ground cloud's light 0-11 % more over its stretches.
+On an M5 at a fresh install's settings, five games a side, with four light rays where three now run (as fast or faster):
+the ground cloud of a launch about 4.5 ms (7 %) faster, the explosion at 15 and 40 s 1.3 and 1.9 ms (3-4 %), the plume
+at 30 s 0.3 ms; the young plume at 15 s up to 0.9 ms (3 %) slower, the extra light rays' cost. The smoke's shape and
+glow are the game's; its shading is a little smoother (the billows' fine self-shadow). Filmed at 1:1, the explosion and
+the plume change from frame to frame as much as the game's own films do, the ground cloud's light 0-11 % more over its
+stretches.
 
 ### `CloudShadows`
 
