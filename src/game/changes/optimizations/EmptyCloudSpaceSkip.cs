@@ -30,15 +30,17 @@ namespace KsaMetal.Hooks.Optimizations;
 // data (padding1, which the game zeroes and never writes), where the port's shader edits (empty-cloud-space.edits) read
 // it: 0 until the first map is built. Not for a layer 3 km deep or less (Earth's high one), which the march crosses in
 // a few steps and doesn't ask. The map, its handle and its pipelines go with the layer's own (its Dispose and
-// DestroyPipelines, where the game frees its own). Each SIMD group of the march's rays asks the map once, for the
-// stretches of distance its rays cross, and takes the steps in a stretch the map rules cloud out of without their
-// density. The same samples, the same image.
+// DestroyPipelines, where the game frees its own), and sooner once no volume update has asked for the map in a while
+// (the camera has left for another world's clouds, or above them): about 25 MB a layer, held for the world in view
+// only. Each SIMD group of the march's rays asks the map once, for the stretches of distance its rays cross, and takes
+// the steps in a stretch the map rules cloud out of without their density. The same samples, the same image.
 [Hook(Phase.Default, Switch = nameof(Settings.SkipEmptyCloudSpace))]
 internal static class EmptyCloudSpaceSkip
 {
     private const int N = 1024;
     private const double RebuildDistance = 5_000.0;  // metres
     private const float ThinLayer = 3_000.0f;  // metres: as the march's edit
+    private const ulong IdleFrames = 600;  // a map no volume update asked for in this many frames is freed
 
     private sealed class LayerMap
     {
@@ -49,6 +51,7 @@ internal static class EmptyCloudSpaceSkip
         public int Handle = -1;
         public bool DetailBuilt, Built, Stale;
         public double3 BuiltAt;
+        public ulong Used;  // the frame a volume update last asked for it
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -58,6 +61,10 @@ internal static class EmptyCloudSpaceSkip
     }
 
     private static readonly ConditionalWeakTable<CloudLayerRenderData, LayerMap> _maps = new();
+    // Maps taken from their layers, freed once no frame in flight can read them: each with the frame it was taken
+    private static readonly List<(LayerMap Map, ulong At)> _idle = new();
+    private static ulong _swept;
+    private static int _framesInFlight = 3;
     private static RenderImage? _raw, _table;
     private static string _shader = "";
     private static VkShaderModule? _module;
@@ -101,6 +108,8 @@ internal static class EmptyCloudSpaceSkip
             // The main view's map: another view's detail frame is centred on its own camera
             WriteHandle(__instance, inShaderSlot, frameIndex, !_failed && inShaderSlot == ViewportRegistry.MainViewport.ShaderSlot &&
                 _maps.TryGetValue(__instance, out var map) && map.Built ? map.Handle + 1 : 0f);
+            // After the write: a failure freeing a map leaves no copy naming it (a map taken now is freed frames later)
+            Sweep();
         }
         catch (Exception e)
         {
@@ -132,6 +141,39 @@ internal static class EmptyCloudSpaceSkip
         if (!_maps.TryGetValue(__instance, out var map))
             return;
         _maps.Remove(__instance);
+        Free(map);
+    }
+
+    // Once a frame: the maps no volume update asked for in IdleFrames (the camera is in another world's clouds, or
+    // above them) are taken from their layers, whose march then gets no handle and marches every step; freed once the
+    // frames in flight that could still read them are done. A layer asked for again gets a new map
+    private static void Sweep()
+    {
+        ulong now = Program.FrameNumber;
+        if (_swept == now)
+            return;
+        _swept = now;
+        List<CloudLayerRenderData>? idle = null;
+        foreach (var (layer, map) in _maps)
+            if (now - map.Used > IdleFrames)
+                (idle ??= new()).Add(layer);
+        if (idle != null)
+            foreach (var layer in idle)
+                if (_maps.TryGetValue(layer, out var map))
+                {
+                    _maps.Remove(layer);
+                    _idle.Add((map, now));
+                }
+        for (int i = _idle.Count - 1; i >= 0; i--)
+            if (now - _idle[i].At > (ulong)_framesInFlight + 2)
+            {
+                Free(_idle[i].Map);
+                _idle.RemoveAt(i);
+            }
+    }
+
+    private static void Free(LayerMap map)
+    {
         FreePipelines(map);
         map.Map.Dispose();
         map.Detail.Dispose();
@@ -181,6 +223,7 @@ internal static class EmptyCloudSpaceSkip
                     continue;
                 var camera = double4.Transform(new double4(double3.Zero, 1.0), data.WorldToCloud).XYZ;
                 var map = _maps.GetValue(layer, l => Create(__instance, l));
+                map.Used = Program.FrameNumber;
                 if (map.Stale || map.Pipeline == null)
                 {
                     map.Pipeline = MakePipeline(__instance, layer, map);
@@ -213,6 +256,7 @@ internal static class EmptyCloudSpaceSkip
     private static LayerMap Create(CloudShadowVolume volume, CloudLayerRenderData layer)
     {
         var renderer = Program.GetRenderer();
+        _framesInFlight = (int)_frameCount.GetValue(volume)!;
         if (_reference == null)
         {
             _module = ShaderModuleUtils.FromFile(renderer.Device, _shader, out _,
