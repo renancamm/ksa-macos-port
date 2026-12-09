@@ -48,6 +48,7 @@ internal static class Tests
             ("the terminal's layout", Layout),
             ("the tests' script", Script),
             ("what a scenario's kind refuses", ScenarioKinds),
+            ("a timed scenario's frames under @step", FixedFrames),
             ("the run's store", Store),
             ("the driver's drain", Drain),
             ("the game's zones", ZoneSums),
@@ -738,6 +739,17 @@ internal static class Tests
                      ("scenario a flight\n0 @time 6\n1 @measure m 1\n", "a: a flight keeps the game's clock at real time"),
                  })
             Check(Lineup.Parse(text, "t.txt").Validate().Any(e => e.Contains(says, StringComparison.Ordinal)), $"refused: {says}");
+    }
+
+    // The frames under @step, which size a timed scenario's timeout: 2 s at 0.05 s a frame, none after @step 0, 2 s at
+    // 0.1 to the end
+    private static void FixedFrames()
+    {
+        const string Stepped = "scenario a timed\n1 @step 0.05\n3 @step 0\n5 @step 0.1\n7 @measure m 1\n";
+        var timed = Lineup.Parse(Stepped, "t.txt").Scenario("a");
+        Equal(60.0, Math.Round(timed?.FixedFrames ?? -1, 6), "frames under @step");
+        var unstepped = Lineup.Parse("scenario b timed\n0 @measure m 1\n2 @measure n 1\n", "t.txt").Scenario("b");
+        Equal(0.0, unstepped?.FixedFrames ?? -1, "no @step, no frames");
     }
 
     // Mann-Whitney U, Cliff's delta and the ratio's interval against values worked out by hand

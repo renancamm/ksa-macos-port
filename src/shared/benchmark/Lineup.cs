@@ -45,6 +45,26 @@ public sealed class Scenario
     // Its length on the script's clock: its last step's time
     public double Length => Steps.Count > 0 ? Steps.Max(s => s.At) : 0;
 
+    // The frames it plays under @step, which go on by the step whatever they take: from each @step to the next or to
+    // the end
+    public double FixedFrames
+    {
+        get
+        {
+            double frames = 0, step = 0, from = 0;
+            foreach (var st in Steps.Where(st => st.Words is ["@step", _]).Append(null))
+            {
+                double at = st?.At ?? Length;
+                if (step > 0)
+                    frames += (at - from) / step;
+                if (st != null &&
+                    double.TryParse(st.Words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+                    (step, from) = (v, at);
+            }
+            return frames;
+        }
+    }
+
     // Its screenshots' names, in the order they are taken
     public IEnumerable<string> Shots => Steps.Where(s => s.Words is ["@shot", _, ..]).Select(s => s.Words[1]);
 

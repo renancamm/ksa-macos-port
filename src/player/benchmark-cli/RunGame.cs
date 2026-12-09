@@ -280,22 +280,9 @@ public static partial class Program
             bool dispatchFilm = _knobs.Any(k => k.StartsWith("film.dispatches=", StringComparison.Ordinal));
             double Pass(Scenario s) => s.Kind == Kind.Views
                 ? s.Length * 10 + (30 + held) * s.Steps.Count(st => st.Words[0] is "@shot" or "@measure")
-                : s.Length * 2 + FixedFrames(s) * (dispatchFilm ? 2 : 0.25);
+                : s.Length * 2 + s.FixedFrames * (dispatchFilm ? 2 : 0.25);
             // A timed scenario under @step plays frames, not seconds: up to a quarter second each with a film's picture,
             // up to 2 s with dispatches recorded every other frame
-            static double FixedFrames(Scenario s)
-            {
-                double frames = 0, step = 0, from = 0;
-                foreach (var st in s.Steps.Where(st => st.Words is ["@step", _]).Append(null))
-                {
-                    double at = st?.At ?? s.Length;
-                    if (step > 0)
-                        frames += (at - from) / step;
-                    if (st != null && double.TryParse(st.Words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
-                        (step, from) = (v, at);
-                }
-                return frames;
-            }
             int pass = (int)lengths.Sum(l => _lineup.Scenario(l.Section) is { } s ? Pass(s) : l.Seconds * 2);
             // Each session plays its plan's passes
             int timeout = pass * plan.Passes.Count + 300;

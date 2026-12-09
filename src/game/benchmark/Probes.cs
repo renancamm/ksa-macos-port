@@ -610,7 +610,8 @@ internal sealed class FilmProbe(double every, ProbeContext context) : Probe
 
     public override void Frame(double wall, double script, string phase)
     {
-        if (_phase >= 0 && _pass <= 1 && phase == "Play" && Math.Abs(Director.FixedStep - _step) < 1e-9)
+        if (_phase >= 0 && _pass <= 1 && phase == "Play" && Math.Abs(Director.FixedStep - _step) < 1e-9 &&
+            Director.StepGoesOn)
             Record(script);
         // On a grid of the script's clock: the same frames in every run once @step holds
         if (script < _next - 1e-6)
