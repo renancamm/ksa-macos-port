@@ -29,6 +29,7 @@ internal static class Tests
             ("an earlier version's edit", EditEarlier),
             ("done-if", EditDoneIf),
             ("needs", EditNeeds),
+            ("a group's files in the order of their needs", FileOrder),
             ("checks", Checks),
             ("line endings and bytes", Bytes),
             ("a malformed file", Malformed),
@@ -173,6 +174,30 @@ internal static class Tests
         Equal(ShaderEdits.Status.Skipped, status["later"], "skipped");
         Check(Printed.Any(l => l.StartsWith("    [SKIP] b.frag")), string.Join('|', Printed));
         Equal("    y = 1;\n", File.ReadAllText(Shader("b.frag")), "untouched");
+    }
+
+    private static void FileOrder()
+    {
+        var folder = Path.Combine(_scratch, "changes");
+        foreach (var group in ShaderEdits.Groups)
+            Directory.CreateDirectory(Path.Combine(folder, group));
+        static string Edit(string id, string needs) =>
+            $"@@ edit {id} a.frag\n@@ what {id}\n{needs}@@ find\nx\n@@ replace\ny\n";
+        File.WriteAllText(Path.Combine(folder, "optimizations", "a.edits"), Edit("first", "@@ needs second\n"));
+        File.WriteAllText(Path.Combine(folder, "optimizations", "b.edits"), Edit("second", ""));
+        File.WriteAllText(Path.Combine(folder, "optimizations", "c.edits"), Edit("third", ""));
+        var order = string.Join(' ', ShaderEdits.Read(folder).Select(s => s.Id));
+        Equal("second first third", order, "after its needs, else by name");
+        File.WriteAllText(Path.Combine(folder, "optimizations", "a.edits"), Edit("first", "@@ needs nowhere\n"));
+        try
+        {
+            ShaderEdits.Read(folder);
+            Failures.Add($"{_test}: a need no step meets was read");
+        }
+        catch (FormatException e)
+        {
+            Check(e.Message.Contains("first needs nowhere"), e.Message);
+        }
     }
 
     private static void Checks()

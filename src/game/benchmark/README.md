@@ -51,7 +51,7 @@ They use your own settings. The game takes over the screen: leave the mouse and 
 is done, or press Ctrl-C in the terminal to stop the run and keep what it measured. On a Mac with 8 GB of memory, add
 `--system earth`: it plays Earth and the Moon only and needs a few GB less.
 
-A run in the game you have open starts with that game's clouds and sea, and after what the game played before, so its
+A run in the game you have open starts with that game's sea, and after what the game played before, so its
 numbers compare best with other runs played the same way, and `compare` doesn't check its screenshots.
 
 ### Reading a run
@@ -240,7 +240,7 @@ tool on. A place is a screenshot's name; a whole test works for the tools that d
 | `catch <clean run>` | for a picture that goes wrong now and then: the trigger `broken: passes, screenshot` with each screenshot held against that clean run's (30 % pure white, under half the size, or far more pure black), and the driver looking at the image a few times a second, which dumps on its own; `watch.txt` says when each fault began and ended (at most 3 of each; about 40 MB each; 1 GB free). `--catch-capture` adds `capture` to the rule (40 GB free) |
 | `passes` | the trigger `checkpoint: passes, screenshot`: a pass dump at every place, the clean run a caught dump is compared with |
 | `window` | a picture of the game's window at each place, after its screenshot, with what macOS draws over the game (Apple's HUD, with `--port metal_performance_hud=true`), in `window/`, taken 5 s after the screenshot (`--knob window.settle=<seconds>`): the HUD's frame rate is a long average that the screenshot's slow frame (over 100 ms) keeps low for over 20 s, and `window.settle=90` lets it show the view's own rate; the place holds while `benchmark.sh` takes it, and the run's check for a game whose clock stands still is off. Needs the Screen Recording permission for the terminal |
-| `film <seconds>` | a screenshot every that many seconds of the script's clock, in `film/`, to see the camera's moves |
+| `film <seconds>` | a screenshot every that many seconds of the script's clock, in `film/`, to see the camera's moves; under `@step` the same frames in every run. `--knob film.dispatches=0` (or `1`) with `--knob film.step=<the @step's seconds>` also records the dispatches the port setting `dispatch_capture` lists, of the even (or odd) frames since the `@step`, in `film-dispatches/` (two runs give every frame; `film.windows=<from>:<to>,...` limits them, `film.shots=0` takes no pictures); each recording holds the game until it is written |
 | `camera-log` | the camera's place every frame in `camera-log.csv`, to check its moves are smooth |
 | `hold` | jump to one place and stay there, paused, until you quit the game: for a close look with Apple's overlay or Xcode |
 
@@ -401,12 +401,17 @@ table when it starts. Around it:
 | `Triggers.cs` | the run's [triggers](#triggers): every frame and after every checkpoint's screenshot, their conditions looked at and their actions run |
 | `GameProfilers.cs` | the game's own profilers, on while a run plays and read every frame into the run's store |
 | `GpuZones.cs` | the game's GPU zones for `profile`'s profiled pass (the driver splitting render passes at them) and encoders named after them for `trace`, `capture` and `hud` |
-| `World.cs` | a new game's world, and the sea's waves settled at once for a view standing still |
+| `World.cs` | a new game's world, its clouds put back to what a game starts with, and the sea's waves settled at once for a view standing still |
 | `Explore.cs` | `explore`'s console command |
 | `Runs.cs` | the runs in the game: those `benchmark.sh` starts, those of the Mac Port tab, and its watchdog |
 
-A test starts in a game of its own and goes through its views and places in the same order, so the clouds and the sea,
-which change with where the camera has been, look the same every run without being put back.
+The clouds add up their drift frame by frame, with the game time played and the camera's way over the ground, and a new
+world alone leaves that as it is. `@reset` and `@load` put it back to what a game starts with, and `@reset` starts the
+camera far over the home body, so the frames before a scenario's first camera step keep nothing of the last place. A
+scenario that starts with `@reset` then shows the same clouds in every pass and in every test that plays it; one
+without it (the tour's flights) goes on from the clouds it finds. The sea also changes with where the camera has been
+and is not put back: a test starts in a game of its own and goes through its views and places in the same order, so
+it looks the same every run.
 
 One thing still moves between runs: how the giga rocket breaks up comes from the game's physics, and with it whether
 about 25 of its boosters' exhaust lights still burn in the explosion view. Their shadows add about 3,800 draws, up to

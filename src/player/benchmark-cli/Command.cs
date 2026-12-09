@@ -114,7 +114,7 @@ public static partial class Program
                              clock): off; +memory: the probe added
           --on '<rule>'      with run, check, measure, profile or investigate: a trigger, '<condition>: <action>, ...' (again for
                              more). Conditions: frame>N ms, broken, checkpoint, stuck, gpu-error; actions: moment,
-                             screenshot, passes, capture, sample, stop, max N ('frame>50ms: moment, max 5')
+                             screenshot, passes, capture, dispatches, sample, stop, max N ('frame>50ms: moment, max 5')
           ./benchmark.sh query [run] '<sql>'
                              SQL on a run's store (run.db, with host.db as host): frames, presents, shown, waits,
                              memory, zone_stats, moments, slices, events (default: the last run)

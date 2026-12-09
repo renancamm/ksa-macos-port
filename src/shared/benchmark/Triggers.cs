@@ -9,7 +9,7 @@
 //   broken          a checkpoint's screenshot looks broken: 30 % pure white, or        screenshot, passes, capture, stop
 //                   against a clean run's (RunPlan.Against) far smaller or far
 //                   more pure black
-//   checkpoint      a checkpoint's screenshot is there                                 screenshot, passes, capture
+//   checkpoint      a checkpoint's screenshot is there                                 screenshot, passes, capture, dispatches
 //   stuck           the game draws its frames but its clock stands still               sample, stop
 //                   (Watchdog.Stuck); the run stops whatever the rule says
 //   gpu-error       a command buffer failed (the driver counts them): the GPU refuses   moment, screenshot, stop
@@ -19,6 +19,8 @@
 //   screenshot   an image of a frame after it, in caught/
 //   passes       the driver's pass dump of the next frame, in caught/<name>/
 //   capture      an Xcode GPU frame capture of the next frame, caught/<name>.gputrace (the game needs MTL_CAPTURE_ENABLED=1)
+//   dispatches   the next frame's dispatches of the compute pipelines the setting dispatch_capture lists, raw, to run them
+//                again outside the game, in caught/<name>.dispatches/ (the driver's README, Diagnostics)
 //   sample       what the game's threads are doing, 5 s of /usr/bin/sample, in stuck.txt
 //   stop         the run ends there
 //
@@ -35,7 +37,7 @@ namespace KsaPort.Common.Benchmark;
 
 public enum Condition { Frame, Broken, Checkpoint, Stuck, GpuError }
 
-public enum TriggerAction { Moment, Screenshot, Passes, Capture, Sample, Stop }
+public enum TriggerAction { Moment, Screenshot, Passes, Capture, Dispatches, Sample, Stop }
 
 // A rule: its condition (Ms: frame's limit), its actions in the order they run, and how many times it runs at most
 public sealed record Rule(Condition When, double Ms, IReadOnlyList<TriggerAction> Actions, int Max)
@@ -63,7 +65,7 @@ public static class Triggers
     {
         [Condition.Frame] = [TriggerAction.Moment, TriggerAction.Screenshot, TriggerAction.Passes, TriggerAction.Capture, TriggerAction.Stop],
         [Condition.Broken] = [TriggerAction.Screenshot, TriggerAction.Passes, TriggerAction.Capture, TriggerAction.Stop],
-        [Condition.Checkpoint] = [TriggerAction.Screenshot, TriggerAction.Passes, TriggerAction.Capture],
+        [Condition.Checkpoint] = [TriggerAction.Screenshot, TriggerAction.Passes, TriggerAction.Capture, TriggerAction.Dispatches],
         [Condition.Stuck] = [TriggerAction.Sample, TriggerAction.Stop],
         [Condition.GpuError] = [TriggerAction.Moment, TriggerAction.Screenshot, TriggerAction.Stop],
     };
@@ -118,7 +120,7 @@ public static class Triggers
                 continue;
             }
             if (!Enum.TryParse<TriggerAction>(word, ignoreCase: true, out var action) || !Enum.IsDefined(action) || word.Any(char.IsDigit))
-                throw new FormatException($"'{text}': no action '{raw}' (moment, screenshot, passes, capture, sample, stop)");
+                throw new FormatException($"'{text}': no action '{raw}' (moment, screenshot, passes, capture, dispatches, sample, stop)");
             if (!Allowed[when].Contains(action))
                 throw new FormatException($"'{text}': {Name(when, ms)} can't {Name(action)} ({string.Join(", ", Allowed[when].Select(Name))})");
             if (!actions.Contains(action))
@@ -156,11 +158,15 @@ public static class Triggers
         return For(own);
     }
 
-    // Whether rules dump passes or capture frames, which take minutes: the watchdog allows more (Watchdog.Limit)
-    public static bool TakeMinutes(IEnumerable<Rule> rules) => rules.Any(r => r.Has(TriggerAction.Passes) || r.Has(TriggerAction.Capture));
+    // Whether rules dump passes, capture frames or record dispatches, which take minutes: the watchdog allows more
+    // (Watchdog.Limit)
+    public static bool TakeMinutes(IEnumerable<Rule> rules) => rules.Any(Long);
 
     // Whether rules hold checkpoints for that work: the script's clock then stands still with nothing done, and a stuck game
     // can't be told from them
     public static bool HoldCheckpoints(IEnumerable<Rule> rules) =>
-        rules.Any(r => r.When is Condition.Broken or Condition.Checkpoint && (r.Has(TriggerAction.Passes) || r.Has(TriggerAction.Capture)));
+        rules.Any(r => r.When is Condition.Broken or Condition.Checkpoint && Long(r));
+
+    private static bool Long(Rule r) =>
+        r.Has(TriggerAction.Passes) || r.Has(TriggerAction.Capture) || r.Has(TriggerAction.Dispatches);
 }

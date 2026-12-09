@@ -230,6 +230,7 @@ struct KFormatInfo {
     bool isInt, isUint;      // integer formats (clears, blits)
 };
 const KFormatInfo* kmtlFormat(VkFormat f);
+const KFormatInfo* kmtlFormatOfPixelFormat(MTLPixelFormat f);  // the first format with that Metal format
 MTLPixelFormat kmtlPixelFormat(VkFormat f);
 MTLVertexFormat kmtlVertexFormat(VkFormat f);
 
@@ -246,5 +247,7 @@ MTLAccelerationStructureDescriptor* kmtlAccelDescriptor(const VkAccelerationStru
                                                        const VkAccelerationStructureBuildRangeInfoKHR* ranges,
                                                        id<MTLDevice> dev, id<MTLBuffer>* outInstances);
 void kmtlRegisterMemory(KDeviceMemory* m);
+// The memory holding a GPU address, and the address's offset in it (nullptr: none)
+KDeviceMemory* kmtlMemoryAt(uint64_t addr, NSUInteger* offset);
 void kmtlUnregisterMemory(KDeviceMemory* m);
 uint64_t kmtlAccelId(VkAccelerationStructureKHR as);

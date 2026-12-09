@@ -1,0 +1,70 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Brutal.Numerics;
+using Brutal.VulkanApi.Abstractions;
+using HarmonyLib;
+using KSA;
+using KSA.Atmosphere.Rendering.ShaderStructs;
+
+namespace KsaMetal.Hooks.Optimizations;
+
+// Skip Godray Terrain Shadows, skip_godray_terrain_shadows (port-settings.toml). The godrays (Godrays.comp) march 50
+// steps through the air along each ray and look up the terrain's sun shadow map at every step: a depth map (up to 8192
+// x 8192) over about 1300 km, read at scattered places, most of the pass's time (1.4 of its 2.5 ms at the full display
+// on an M5). Most of those steps are high in the air, where no terrain can shade them: the sun's ray from a point above
+// every mountain, with the sun over the point's horizon, only climbs; with the sun below it, the ray's lowest point is
+// at r sqrt(1 - mu^2) from the planet's centre (r the point's distance, mu the sun's cosine to the point's zenith).
+// Where that stays above the highest terrain the shadow is 1, lit, and the edits (godray-terrain-shadows.edits) skip
+// the lookup, within the shadow map's depth range (beyond it the game's comparison fails): the same image. The
+// terrain's top is the body's mean radius plus 1.5 times the higher of the game's own estimate
+// (Celestial.MaxTerrainHeightApprox, 16384 samples, which can miss a narrow peak; the game pads it 1.25 times for the
+// ground clutter) and the height map's maximum, plus 5 km for what the terrain's modifiers add (KSA 5949's bodies with
+// an atmosphere: Earth's height map 8.6 km and 6.8 km if all of its modifiers stacked, against a top 17.9 km above the
+// mean radius; Mars 26 km against 37; bodies without a height map have no modifiers, a sphere): a generous top costs
+// little, most skipped steps are far higher. It is read from the body with the atmosphere, whose centre the march is
+// relative to. The hook writes it into the godrays' uniform data (GodrayReprojectionData: 128 bytes, the game's
+// reprojection matrix in the first 64) at byte 64 of the frame's slot, before the game records the pass; with the
+// setting off it stays 0 and the edits skip nothing. The clouds' march (RaymarchCloud.comp) shares the godrays' march
+// but not their data: it looks up as before.
+[Hook(Phase.Default, Switch = nameof(Settings.SkipGodrayTerrainShadows))]
+internal static class GodrayTerrainShadowsSkip
+{
+    private const double Pad = 1.5, ModifierMargin = 5000.0;
+    private const int TopOffset = 64;  // bytes into GodrayReprojectionData
+    private static AccessTools.FieldRef<AtmosphereRenderer, MappedMemory>? _memory;
+
+    public static string Apply(Harmony harmony)
+    {
+        var fields = typeof(GodrayReprojectionData).GetFields(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (fields.Length != 1 || fields[0].FieldType != typeof(float4x4)
+            || typeof(GodrayReprojectionData).StructLayoutAttribute?.Size != 128)
+            throw new Skip("GodrayReprojectionData changed");
+        _memory = AccessTools.FieldRefAccess<AtmosphereRenderer, MappedMemory>(
+            Find.Field(typeof(AtmosphereRenderer), "_dynamicGodrayDataMemory"));
+        var render = Find.Method(typeof(AtmosphereRenderer), "RenderGodrays");
+        var parameters = render.GetParameters();
+        if (!parameters.Any(p => p.Name == "frameIndex" && p.ParameterType == typeof(int))
+            || !parameters.Any(p => p.Name == "planetInstance"
+                && p.ParameterType == typeof(PlanetTransparenciesRenderer.PlanetWithTransparencyInstance)))
+            throw new Skip("AtmosphereRenderer.RenderGodrays changed");
+        harmony.Patch(render, prefix: new HarmonyMethod(typeof(GodrayTerrainShadowsSkip), nameof(Prefix)));
+        return "on";
+    }
+
+    // Before the game writes the frame slot's matrix and records the pass
+    private static void Prefix(AtmosphereRenderer __instance, int frameIndex,
+        PlanetTransparenciesRenderer.PlanetWithTransparencyInstance planetInstance)
+    {
+        // The body whose centre the shader's march is relative to
+        Celestial body = planetInstance.AtmosphericBody ?? planetInstance.Celestial;
+        double heightMap = body.BodyTemplate.HeightReference?.Value?.Maximum.InMeters() ?? 0.0;
+        double top = body.MeanRadius + Pad * Math.Max(Math.Max(body.MaxTerrainHeightApprox, heightMap), 0.0)
+            + ModifierMargin;
+        ref GodrayReprojectionData data = ref _memory!(__instance)
+            .Offset(frameIndex * AtmosphereRenderer.GodrayReprojectionDataStride).As<GodrayReprojectionData>();
+        Unsafe.Add(ref Unsafe.As<GodrayReprojectionData, float>(ref data), TopOffset / sizeof(float)) = (float)top;
+    }
+}

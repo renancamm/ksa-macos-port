@@ -57,6 +57,14 @@ KMTL_EXPORT bool ksaMtlPassDump(const char* dir);
 KMTL_EXPORT bool ksaMtlPassDumpRunning();
 
 // ---------------------------------------------------------------------------------------------------------------
+// The dispatch capture (diagnostics/dispatchcapture.mm). C#: src/shared/DriverStats.cs
+
+// The next frame's dispatches of the compute pipelines dispatch_capture lists, into dir: false when that setting is
+// empty, one is being written or the GPU failed; then true until its files are written
+KMTL_EXPORT bool ksaMtlDispatchCapture(const char* dir);
+KMTL_EXPORT bool ksaMtlDispatchCaptureRunning();
+
+// ---------------------------------------------------------------------------------------------------------------
 // The game's GPU profiler (diagnostics/zones.mm). C#: src/shared/DriverStats.cs; ksaMtlZoneMode also
 // src/player/benchmark-cli/Run.cs
 

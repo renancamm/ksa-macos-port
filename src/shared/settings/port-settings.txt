@@ -73,11 +73,15 @@ lighter_warp_cloud_shadows | bool | false | | restart | hooks:WarpCloudShadows |
 lighter_tumbling_physics | bool | false | | restart | hooks:TumblingPhysics | true,true,false | | warp | Lighter Tumbling Physics | Tumbling pieces, such as falling boosters, take longer physics steps. Time warp slows down less while they fall.
 debris_settles_in_warp | bool | false | | restart | hooks:DebrisSettle | true,true,false | | warp | Debris Settles in Warp | At time warp x8 and above, pieces nobody flies settle where they lie and pass through each other. Any inside the planet are removed.
 fewer_cloud_light_samples | bool | false | | restart | hooks:CloudLightSamples | true,false,false | | | Fewer Cloud Light Samples | Works out the sunlight inside clouds from fewer points. Faster with clouds in view; their shading is a little softer.
+simpler_cloud_light_on_surfaces | bool | false | | restart | driver | true,false,false | | | Simpler Cloud Light on Surfaces | Surfaces under clouds read the clouds' light more simply. Faster with clouds in view; that light is a little less smooth.
+simpler_smoke_shading | bool | false | | restart | hooks:SmokeShading | true,false,false | | | Simpler Smoke Shading | Rocket smoke shades itself from a coarse grid instead of at every step. Faster in big plumes and explosions; their shading is a little smoother.
 crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,false,false | | | Crew Portraits at 15 FPS | Draws the crew panel's portraits at 15 FPS. The faces move less smoothly.
 
 [optimizations] Optimizations | Faster, with no visible change.
 terrain_cache | bool | true | | restart | hooks:TerrainCache | | | | Terrain Cache | Recalculates the terrain only when it changes, not every frame.
 skip_shadows_on_unlit_sides | bool | true | | restart | driver | | | | Skip Shadows on Unlit Sides | Skips shadow work where no light reaches. Much faster in the cockpit.
+skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShadowsSkip | | | | Skip Godray Terrain Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. Faster wherever the sky is in view.
+skip_empty_cloud_space | bool | true | | restart | hooks:EmptyCloudSpaceSkip | | | | Skip Empty Cloud Space | Clouds skip the empty air around them, from a map of where cloud can be. Faster in views across open sky.
 skip_gpu_texture_compression | bool | true | | restart | driver | | | | Skip GPU Texture Compression | Skips the GPU's compression for textures such as terrain, clouds and sea, which slows drawing. Faster, with the same memory.
 skip_hidden_vessel_parts | bool | true | | restart | hooks:HiddenPartsSkip | | | | Skip Hidden Vessel Parts | Skips shading the parts of a vessel hidden behind something else. Faster, most in the cockpit.
 skip_unused_outlines | bool | true | | restart | hooks:OutlineSkip | | | | Skip Unused Outlines | Draws the outline around parts only while a part is selected.
@@ -145,6 +149,7 @@ watch_white | number:0:100 | 30 | watch | restart | driver | | | | | The share o
 dump_msl | text | | | restart | driver | | | | | A folder: write every translated shader, and the errors of those that fail to compile.
 dump_spv | text | | | restart | driver | | | | | A folder: write every shader module the game creates as <hash>.spv.
 shader_corpus | text | | | restart | driver | | | | | A folder: record every shader translation's inputs and result there, for the driver's shader corpus test.
+dispatch_capture | text | | | restart | driver | | | | | <hash>,...: the compute shader modules whose dispatches the benchmark's dispatches action records, in the frame after it: their Metal source, bindings, and the raw contents of what they read and write, to run them again outside the game.
 shots | text | | | restart | driver | | | | | <n>,...: save the presented image as shot_<n>.png at these points.
 shot_unit | choice:presents=presents/frames=frames/seconds=seconds | presents | shots | restart | driver | | | | | What shots counts: presents, or frames or seconds from the first in-game frame.
 shot_dir | text | | shots | restart | driver | | | | | Where shots go (default: the current folder).

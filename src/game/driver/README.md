@@ -53,7 +53,11 @@ cockpit's GPU time from 23.9 ms to 21.2.
 those that share the terrain's shadow samples between the pixels of a 2x2 quad, test a specialization constant they
 declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SHADOW_TAPS` (id 901). The driver sets
 one to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
-without porting the game again.
+without porting the game again. The edit that reads the clouds' light on surfaces with one trilinear lookup
+([`../changes/`](../changes/README.md#cloud-light-on-surfacesedits)) tests `PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` (id
+902) likewise, false unless `simpler_cloud_light_on_surfaces` is on. The clouds' empty-space skip declares
+`PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, which the driver leaves alone: its hook switches the skip
+through the layer's own data.
 
 ### Descriptors
 
@@ -289,6 +293,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 | `diagnostics/instruments.mm` | what is measured at each present: frame log, screenshots, exits, the benchmark's interface, frame captures, signposts |
 | `diagnostics/drain.mm` | the benchmark's drain: what is measured, as records for its run's store |
 | `diagnostics/passdump.mm` | one frame's images, pass by pass (`ksaMtlPassDump`) |
+| `diagnostics/dispatchcapture.mm` | one frame's dispatches of chosen compute pipelines, raw, to run them again outside the game (`dispatch_capture`, `ksaMtlDispatchCapture`) |
 | `diagnostics/watch.mm` | the watch (`watch`): a look at the presented image now and then, a pass dump of a broken one |
 | `diagnostics/zones.mm` | the game's GPU profiler: how its timestamps are answered, encoders named after its zones |
 | `tests/` | the tests that run without the game |
@@ -314,7 +319,7 @@ KSA doesn't use these, so the driver doesn't implement them:
 The driver takes its settings from environment variables, which the hooks' loader sets from the port settings ([The Mac
 Port tab](../../../README.md#the-mac-port-tab)): each setting below is a line of `port-settings.toml`
 ([`../../shared/settings/port-settings.txt`](../../shared/settings/port-settings.txt)). Some of the switches are rows of
-the tab's Frame Rate, Optimizations and GPU Features sections; the other switches and the debugging settings
+the tab's Frame Rate, Extra Performance, Optimizations and GPU Features sections; the other switches and the debugging settings
 ([Test](#test)) are in the file's own sections, Troubleshooting, Diagnostics and Experiments. A setting's variable is
 `KSA_MTL_` and its key in capitals, with 0 for off and 1 for on. A variable can also be set where the app's executable
 starts, from Terminal, where its output stays visible; it then wins over the file:
@@ -343,6 +348,7 @@ These switches turn a feature off or change a default, to work around a problem 
 | `shared_shadow_samples` | off: every pixel filters the terrain's sun shadow with all its samples, as the game does, instead of sharing them with its 2x2 quad ([Shaders](#shaders)); slower, try it when a shadow on the ground looks wrong |
 | `early_fragment_tests` | off: no second state that tests depth first for pipelines whose fragment shader stores to an image ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
+| `simpler_cloud_light_on_surfaces` | on: Simpler Cloud Light on Surfaces, the clouds' light on the ground, the sea and vessels read with one trilinear lookup a volume instead of the game's tricubic filter ([Shaders](#shaders)) |
 | `frame_interpolation` | on, with `steady_frame_rate` at 60 and MetalFX Temporal: Interpolate Above the Limit, a frame in between while the frames leave room for it ([Presentation](#presentation), [MetalFX](#metalfx)) |
 | `frame_interpolation_scale` | `0.5` (the default) to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |
@@ -412,6 +418,7 @@ The debugging settings, used the same way:
 | `dump_msl` | a folder: write every translated shader there, and the errors of those that fail to compile |
 | `dump_spv` | a folder: write every shader module the game creates there as `<hash>.spv`, and the modules the driver rewrites for tessellation and ray tracing |
 | `shader_corpus` | a folder: record every shader translation's inputs and result there, once each, for the shader corpus test ([`tests/`](tests/)) |
+| `dispatch_capture` | `<hash>,...`: the compute shader modules whose dispatches `ksaMtlDispatchCapture` records (the benchmark's `dispatches` trigger action). Their Metal source is kept as compiled; with it unset nothing is kept or watched |
 | `shader_overrides` | a folder: use hand-written Metal source in place of a translated shader, `<folder>/<name>.metal`, named as `dump_msl` names them; each use keeps its own specialization values. An override is used as written: the translation's edits (16-bit float writes rounded) are not applied to it |
 | `spec` | `<hash>:<id>=<value>,...`: replace a specialization constant of a shader module, whatever the game passes (e.g. fewer iterations of an expensive loop) |
 | `cache_dir` | a folder: where the shader cache goes, and the KTX shim's textures (default: `~/Library/Caches/Kitten Space Agency`) |
@@ -452,6 +459,7 @@ command buffer, `ksaMtl<Area>` does the rest):
 | `ksaMtlScreenshot` | a PNG of the next frame |
 | `ksaMtlMarker` | begins or ends a signpost interval, one per measured part, under Points of Interest in Instruments |
 | `ksaMtlPassDump`, `ksaMtlPassDumpRunning` | the next frame's colour attachments after each draw of a render pass (the first 64, then every 16th) and at its end, the images at the frame's end that it can read, as PNGs (NaN magenta, infinity cyan), and the first 64 KB of the buffers bound for each draw, with their numbers and heap places in `passes.txt`, which says why others are left out; that frame's passes don't overlap, so a clean dump doesn't rule out a missing barrier. The second says whether they are still being written |
+| `ksaMtlDispatchCapture`, `ksaMtlDispatchCaptureRunning` | the next frame's dispatches of the pipelines `dispatch_capture` lists, into a folder, to run them again outside the game. Before each one, between full barriers: its push constants and every descriptor set its source reads, slot by slot, each slot resolved to a buffer range, texture or sampler, and their contents raw (a texture's every level and slice); after it, its storage images and buffers again (its result). `d<n>.json` per dispatch (its source `c<hash>.metal`, a module's further specializations `c<hash>_2.metal` and on, in the frame's dispatch order; entry, threadgroups, sets, results), `r<k>.bin` per resource, `capture.json` the resources (a texture's lossless compression too: its reads' speed) and what was left out (past 4 GB, which wait in shared memory until written; formats it can't copy). Sampled textures, samplers and uniform buffers are copied once a capture. The second says whether its files are still being written |
 | `ksaMtlGpuErrors` | how many command buffers failed; after a hang the GPU refuses the process's work, and pass dumps refuse to start |
 | `ksaMtlCapture`, `ksaMtlCaptureRunning` | an Xcode GPU frame capture of the next frames (with `MTL_CAPTURE_ENABLED=1`), and whether it is still being written |
 | `ksaMtlZoneMode` | how the game's GPU profiler's timestamps are answered: as they come (each one a tiny encoder with counter samples that waits for all the work before it, through an event: such an encoder doesn't keep the fences' order; one inside a render pass is taken at the pass's end, so a zone inside a pass reads about 0), labels only (answered at once, no encoder), or split (a render pass splits before the next draw after them; needs `gpu_zones`) |

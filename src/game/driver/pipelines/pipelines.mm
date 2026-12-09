@@ -704,8 +704,11 @@ KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, con
     std::string name;
     if (!kmtlPrepareStage(stage, spv::ExecutionModelGLCompute, layout, cso, &tr, &name)) return nullptr;
     uint64_t csHash = ((KShaderModule*)stage->module)->hash;
-    auto build = [dev, csHash, rtLaunch](const KTranslated& t, const std::string& n) -> id<MTLComputePipelineState> {
-        id<MTLFunction> fn = kmtlCompileStage(dev, t, n, rtLaunch);
+    // dispatch_capture: the source compiled, kept on the pipeline
+    bool capture = kmtlDispatchCaptureWants(csHash);
+    auto build = [dev, csHash, rtLaunch, capture](const KTranslated& t, const std::string& n,
+                                                  std::string* compiled) -> id<MTLComputePipelineState> {
+        id<MTLFunction> fn = kmtlCompileStage(dev, t, n, rtLaunch, false, capture ? compiled : nullptr);
         if (!fn) return nil;
         MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
         d.computeFunction = fn;
@@ -720,16 +723,20 @@ KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, con
     // Ray tracing kernels translate a module that lives only for this call: they compile here
     bool async = kmtlConfig().backgroundShaderCompiling && !rtLaunch;
     id<MTLComputePipelineState> ps = nil;
-    if (!async && !(ps = build(tr, name))) return nullptr;
+    std::string compiled;
+    if (!async && !(ps = build(tr, name, &compiled))) return nullptr;
     auto* p = new KPipeline();
     p->compute = ps;
+    if (capture) { p->captureSource = compiled; p->captureEntry = tr.entry; }
     if (async) {
         p->pending = std::make_shared<KPipeline::Pending>();
         auto pending = p->pending;
         kmtlRunPipelineJob([=] {
-            id<MTLComputePipelineState> state = build(tr, name);
+            std::string source;
+            id<MTLComputePipelineState> state = build(tr, name, &source);
             std::lock_guard<std::mutex> lock(pending->m);
             p->compute = state;
+            if (capture) p->captureSource = source;
             pending->done.store(true, std::memory_order_release);
             pending->cv.notify_all();
         });

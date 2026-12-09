@@ -163,6 +163,8 @@ gives both the same bytes with a zero after them.
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
+| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
+| [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -174,6 +176,8 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
+| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-shadows.edits`](#unlit-shadowsedits) | Skip Shadows on Unlit Sides and Shared Shadow Samples, which the driver turns off with `skip_shadows_on_unlit_sides` and `shared_shadow_samples` |
@@ -235,6 +239,51 @@ keeps the GPU's hidden-surface removal off for the overlapping waves.
 With the camera less than 9 km above the ocean, the hook draws the solid ocean with twins of its two pipelines that
 don't blend. Same image; at sea level with MSAA about 10 % less GPU time on an M5. It checks the shader lines it rests
 on and skips when they changed.
+
+### `GodrayTerrainShadowsSkip`
+
+**Row:** Skip Godray Terrain Shadows (`skip_godray_terrain_shadows`) · **File:**
+[`GodrayTerrainShadowsSkip.cs`](optimizations/GodrayTerrainShadowsSkip.cs)
+
+The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terrain's sun shadow map at every step, which
+is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air, where no
+mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
+[`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to the
+sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' own godray march
+(`RaymarchCloud.comp`) shares the code but looks up as before.
+
+Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
+captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun beside five SRB columns), the same image
+bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four,
+the sixth even (an earlier build, with a lower top); the Mixed Test the same image and no change shown, the godrays
+there a small part of the frame. Same image. The hook skips when the godrays' data or `RenderGodrays` changed.
+
+### `EmptyCloudSpaceSkip`
+
+**Row:** Skip Empty Cloud Space (`skip_empty_cloud_space`) · **File:**
+[`EmptyCloudSpaceSkip.cs`](optimizations/EmptyCloudSpaceSkip.cs)
+
+The clouds' march (`RaymarchCloud.comp`) takes 50 to 180 steps a ray through a layer, each asking the cloud's density,
+and in a view across open sky over 90 % of them find none. Most of those end at the density's first test, where the
+layer's coverage and its shape at that height rule cloud out: a test a map can make ahead of the march.
+
+For each cloud layer more than 3 km deep (Earth's low one), the hook builds such a map before the cloud volumes' update,
+with [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits)' passes: a grid of 1024 x 1024 columns round
+the camera, each with the heights cloud can reach there, from the coverage map's and the detail map's most cover over
+the column and the shape table, and a pyramid of them. It builds it again once the camera is 5 km from the grid's
+centre, and writes the map's bindless handle into the layer's per-frame data (`padding1`, which the game leaves at 0).
+In the march, each SIMD group of rays asks the map once, for 64 stretches of the distance they cross: a ball round the
+group's rays in each stretch, tested against the pyramid's cells under it. A step in a stretch the map rules out
+skips its density call, and goes on as the game's empty steps do. Every bound is on the safe side (the gathers spaced
+by the maps' own texel sizes, a column that would need too many counted as cloud anywhere), so the same steps find the
+same cloud. The map, its handle and its pipelines go with the layer's own.
+
+Measured on an M5 at the full display, the game's settings for a fresh install: the march alone, replayed from five
+captured cloud views, the same image bit for bit, 0.3-1.1 ms faster in four views and 0.4 ms slower inside dense
+cloud. In the game, 5 games a side: 3-7 % faster frames in four cloud views (e3b 28.4 -> 26.5 ms), the view inside
+cloud unchanged; the Mixed Test the same image and no change shown. Same image. The edits are skipped when the
+march's steps or the density's tests changed; the specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904) set
+to 0 gives the game's march.
 
 ### `SrbFlames`
 
@@ -383,6 +432,7 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`CloudSteps`](#cloudsteps) | Fewer Cloud Steps | takes 1.5 times larger steps through nearby clouds |
 | [`CloudLightSamples`](#cloudlightsamples) | Fewer Cloud Light Samples | takes one light sample at each cloud step |
 | [`SmokeSteps`](#smokesteps) | Fewer Smoke Steps | takes larger steps through smoke and explosion gas |
+| [`SmokeShading`](#smokeshading) | Simpler Smoke Shading | works out the smoke's self-shadow once a cell of a coarse grid |
 | [`CloudShadows`](#cloudshadows) | Fewer Cloud Shadow Updates | refreshes a quarter of the cloud shadow slices a frame |
 | [`DebrisSettle`](#debrissettle) | Debris Settles in Warp | settles pieces nobody flies, which hold warp back |
 | [`SkyLighting`](#skylighting) | Fewer Sky Lighting Updates | filters the sky's light every fourth frame |
@@ -398,8 +448,10 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | Shader edit | What it does |
 |---|---|
 | [`baked-milky-way.edits`](features/baked-milky-way.edits) | Baked Milky Way: the dust clouds read from the strip `BakedMilkyWay` fills (with `port/BakedMilkyWay.cs`) |
+| [`cloud-light-on-surfaces.edits`](#cloud-light-on-surfacesedits) | Simpler Cloud Light on Surfaces: the clouds' light on surfaces in one trilinear lookup a volume, where the driver asks |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
+| [`smoke-shading.edits`](features/smoke-shading.edits) | Simpler Smoke Shading: the grid's passes and the march that reads it, which `SmokeShading` builds and dispatches |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
 | [`upscale.edits`](features/upscale.edits) | MetalFX Temporal: the cockpit's ray tracing seeded by the jitter's frame, which `Upscale` passes, so its light on the walls doesn't flicker |
 | [`window-size.edits`](features/window-size.edits) | the render scale: the sizes that mean pixels on the window use the window's size, which `RenderScale` sets |
@@ -518,6 +570,26 @@ On an M5, five games a side at the Balanced preset: the explosion 6 % faster and
 other views within noise. Still shots of the Mixed Test: the launch's plume moves 1.3-1.7 % of 16 px blocks against its
 1 % limit (the billows' detail), the others the same; filmed in motion at 1:1, the explosion and the rocket from above
 keep their look (the game's own upscaler blocks in the trail either way).
+
+### `SmokeShading`
+
+**Row:** Simpler Smoke Shading (`simpler_smoke_shading`) · **File:** [`SmokeShading.cs`](features/SmokeShading.cs)
+
+At every step with gas, `RaymarchVolumetricTrail.comp` marches toward the sun for the shadow the smoke casts on itself
+(`DensityToLight`), about half the march's cost. The port's shader edit
+([`smoke-shading.edits`](features/smoke-shading.edits)) adds six passes that lay a grid over the smoke each frame (2048
+columns over the screen rectangle the smoke covers, 64 slices over its distances) and work out that shadow once a cell,
+with the game's own `DensityToLight`, only where there is gas in front of where the view turns opaque; the march reads
+it there instead. A cell takes one light ray, and four where the first crosses thick gas: there one ray makes broad
+patches of light jump from frame to frame. The hook builds the passes from the march's shader and dispatches them before
+the march; the rest of the march (the gas, its steps, the flames' glow) is the game's. If the passes or the march fail
+to build or record, the game's own march takes over.
+
+On an M5 at a fresh install's settings, five games a side: the ground cloud of a launch about 4.5 ms (7 %) faster, the
+explosion at 15 and 40 s 1.3 and 1.9 ms (3-4 %), the plume at 30 s 0.3 ms; the young plume at 15 s 0.9 ms (3 %)
+slower, the extra light rays' cost. The smoke's shape and glow are the game's; its shading is a little smoother (the
+billows' fine self-shadow). Filmed at 1:1, the explosion and the plume change from frame to frame as much as the game's
+own films do, the ground cloud's light 0-11 % more over its stretches.
 
 ### `CloudShadows`
 
@@ -717,6 +789,22 @@ In the game, picking another Screen keeps the old one's Resolution and Refresh R
 the hook sets a size or rate the new screen lacks to its native size (else its desktop's) and its highest rate at that
 size.
 
+### `cloud-light-on-surfaces.edits`
+
+**Row:** Simpler Cloud Light on Surfaces (`simpler_cloud_light_on_surfaces`) · **File:**
+[`cloud-light-on-surfaces.edits`](features/cloud-light-on-surfaces.edits)
+
+Every lit surface under the clouds (the terrain, the sea, vessels, buildings) reads the light the clouds give it from
+three cloud lighting volumes in `ApplyCloudLighting` (`Common/CloudLighting.glsl`), each with a smooth tricubic filter
+of 8 trilinear taps: 24 lookups a pixel. The edit reads each with one trilinear lookup where
+`PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` is true, which the driver leaves true only with the row on
+([the driver](../driver/README.md#shaders)); off, the game's filter, without porting the game again.
+
+On an M5 at a fresh install's settings, Earth's cloud views, five games a side: the frame 1.1-1.7 ms (4-5 %) faster
+looking along the cloud deck and flying over it, 0.3 ms from orbit, nothing in a view of nearby clouds; GPU energy a
+frame 4-6 % lower. Filmed in the clouds against two films of the game, the light under the clouds differs by about 1.5
+times what separates the game's own films, with the same brightness and no added flicker.
+
 ## The shader edits' format
 
 A file starts with its comment (`#` lines). Then steps, each started by a line `@@ <kind> <id> <shader>`, the shader's
@@ -737,7 +825,7 @@ break, and one that starts with an empty line starts with one. A comment between
 | Part | Of | Means |
 |---|---|---|
 | `@@ what <text>` | every step | what the edit did, as its `[FIXED]` line says; for a check, what is left out when it fails |
-| `@@ needs <id>...` | every step | made only when those steps held (`[FIXED]` or `[OK]`); otherwise skipped (`[SKIP]`, which a check doesn't print) |
+| `@@ needs <id>...` | every step | made only when those steps held (`[FIXED]` or `[OK]`); otherwise skipped (`[SKIP]`, which a check doesn't print). A group's files are read by name, each after the files whose steps it needs |
 | `@@ find` | edit | the text to replace: exactly once in the shader |
 | `@@ replace` | edit | its replacement; a `// macOS port:` comment says why, unless the change speaks for itself |
 | `@@ earlier` | edit | what an earlier version of the port made of `find`: replaced too, in an app ported with it; one per earlier version (the longest found is replaced) |
@@ -745,6 +833,7 @@ break, and one that starts with an empty line starts with one. A comment between
 | `@@ done-if-line <text>` | edit | as `done-if`, for a line that starts with this text (after its indentation): not in a comment |
 | `@@ contains [<shader>]` | check | text the shader, or another one, must contain |
 | `@@ counts [<shader>] <word>=<n>[,<n>...]...` | check | how often each word may appear: the first number in the game's file, any of them once the file holds the shadow edits (`!PORT_SKIP_UNLIT_SHADOWS`) |
+| `@@ text` | file | the whole file |
 
 An edit goes, in this order: its replacement there already is `[OK]`; an earlier version's replacement there once is
 replaced (`[FIXED] updated:`); `done-if` (or `done-if-line`) there is `[OK]`; `find` there once is replaced (`[FIXED]`);
@@ -752,7 +841,8 @@ anything else is `[WARN]`. Edits keep a shader's line endings (CRLF) and every o
 code that uses what an edit skips still reads as it does here; it prints only when it fails (`[WARN]`), and the edits
 that need it are then skipped. A **code** step (`@@ code <id> <shader>`) is an edit the port's program makes in code:
 `baked-milky-way` ([`features/port/BakedMilkyWay.cs`](features/port/BakedMilkyWay.cs)) moves a whole block of the
-shader.
+shader. A **file** step (`@@ file <id> <path>`) writes a shader of the port's own, which no KSA version has, whole:
+`[FIXED]` where it was missing or differed (a newer port's), `[OK]` where it already holds the text.
 
 ## Writing a shader edit
 

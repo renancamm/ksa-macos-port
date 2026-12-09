@@ -21,7 +21,7 @@ set(driver_sources
     pipelines/compile.mm pipelines/pipelines.mm pipelines/rtpipeline.mm
     shaders/modules.mm shaders/mslpatch.cpp shaders/translate.mm shaders/shadercache.mm shaders/corpus.mm shaders/tessspirv.cpp shaders/rtspirv.cpp
     presentation/surface.mm presentation/swapchain.mm presentation/pacing.mm presentation/hdr.mm presentation/frametime.mm presentation/gpuclock.mm presentation/upscale.mm presentation/interpolate.mm presentation/rayhistory.mm presentation/framerate.mm
-    diagnostics/instruments.mm diagnostics/drain.mm diagnostics/passdump.mm diagnostics/watch.mm diagnostics/zones.mm)
+    diagnostics/instruments.mm diagnostics/drain.mm diagnostics/dispatchcapture.mm diagnostics/passdump.mm diagnostics/watch.mm diagnostics/zones.mm)
 
 # The entry table that vkGetInstanceProcAddr and vkGetDeviceProcAddr answer from (setup/entry.mm): entries.inc, which
 # KsaPort.Tools.EntriesGenerator (src/build-tools/entries-generator/) makes from Vulkan's registry, the driver's

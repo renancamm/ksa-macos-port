@@ -7,7 +7,9 @@
 // (BeforeStep, from the hooks' prefix on Universe.GetJobSimStep), keeps the game from passing the moment the script
 // expects: a flight's steps never pass the next checkpoint or @sync, a catch-up lands on its moment, and the step at the
 // moment is none. A views scenario's setup plays the script in steps of SetupStep, each step of the simulation limited to
-// the script's game time and asked at the script's speed, so every Mac runs the same steps.
+// the script's game time and asked at the script's speed, so every Mac runs the same steps. Under @step a timed scenario's
+// script goes on by a fixed time a frame, and the game's clock with it: the director gives the game each step of the
+// simulation itself, from where the last ended to the script's game time, the game at the script's speed.
 using System;
 using System.Collections.Generic;
 using KSA;
@@ -80,6 +82,19 @@ internal sealed class Clock
     public void NewWorld(double speed)
     {
         Begin(speed);
+        _speedSent = double.NaN;
+        SetSpeed(0);
+    }
+
+    // The game's clock jumped (@time): the game time the script expects moves by that many seconds, and the game is
+    // stopped at once (the jump leaves it at x1, and a frame at x1 would move the clouds' state on) until the script
+    // plays on and asks for its speed again
+    public void Jumped(double seconds)
+    {
+        GameStart += seconds;
+        GameTarget += seconds;
+        _limitStop = double.NaN;
+        Universe.SetSimulationSpeed(0, alert: false);
         _speedSent = double.NaN;
         SetSpeed(0);
     }
@@ -167,6 +182,38 @@ internal sealed class Clock
         }
         SetSpeed(0);
         return true;
+    }
+
+    // The script plays on by dt under @step: the game time it expects goes on by what it asks for meanwhile, which the
+    // simulation's steps reach (FixedSimStep) whatever the frame took
+    public void PlayFixed(double dt)
+    {
+        GameTarget += GameSeconds(Script, Script + dt);
+        Script += dt;
+        SetSpeed(SpeedAt(Script));
+    }
+
+    // Under @step, the next step of the simulation: from where the last ended to the script's game time (none when there)
+    public SimStep FixedSimStep()
+    {
+        var from = Universe.GetLastSimStep().NextTime;
+        double seconds = Math.Max(GameTarget - from.Seconds(), 0);
+        return new SimStep { PreviousTime = from, NextTime = from + seconds, DeltaTime = seconds };
+    }
+
+    // Under @step, a frame without a step of the simulation
+    public SimStep NoSimStep()
+    {
+        var at = Universe.GetLastSimStep().NextTime;
+        return new SimStep { PreviousTime = at, NextTime = at, DeltaTime = 0 };
+    }
+
+    // @step ended: the script's speed asked for again at once (a fixed step's speed is the script's, but the game took
+    // its steps from the director)
+    public void EndFixed()
+    {
+        _speedSent = double.NaN;
+        SetSpeed(SpeedAt(Script));
     }
 
     // The script's time a views scenario's setup went on by since the last time this was asked

@@ -31,7 +31,7 @@ void kmtlUnregisterMemory(KDeviceMemory* m) {
     g_accel.memory.erase(m->whole.gpuAddress);
 }
 
-static KDeviceMemory* memoryAt(uint64_t addr, NSUInteger* offset) {
+KDeviceMemory* kmtlMemoryAt(uint64_t addr, NSUInteger* offset) {
     std::lock_guard<std::mutex> lock(g_accel.m);
     auto it = g_accel.memory.upper_bound(addr);
     if (it == g_accel.memory.begin()) return nullptr;
@@ -57,7 +57,7 @@ MTLAccelerationStructureDescriptor* kmtlAccelDescriptor(const VkAccelerationStru
         if (resolveBuffers) {
             const VkAccelerationStructureGeometryKHR* g = info->pGeometries ? &info->pGeometries[0] : info->ppGeometries[0];
             NSUInteger off = 0;
-            KDeviceMemory* m = memoryAt(g->geometry.instances.data.deviceAddress + ranges[0].primitiveOffset, &off);
+            KDeviceMemory* m = kmtlMemoryAt(g->geometry.instances.data.deviceAddress + ranges[0].primitiveOffset, &off);
             if (!m || !m->mapped || g->geometry.instances.arrayOfPointers) {
                 KERR_LIMIT(10, "TLAS instances must be an array in host-visible memory (KSA writes them from the CPU)");
                 return nil;
@@ -122,12 +122,12 @@ MTLAccelerationStructureDescriptor* kmtlAccelDescriptor(const VkAccelerationStru
         if (resolveBuffers) {
             const auto& r = ranges[i];
             NSUInteger off = 0;
-            KDeviceMemory* vm = memoryAt(t.vertexData.deviceAddress, &off);
+            KDeviceMemory* vm = kmtlMemoryAt(t.vertexData.deviceAddress, &off);
             if (!vm) { KERR_LIMIT(10, "BLAS vertex address not found"); return nil; }
             gd.vertexBuffer = vm->whole;
             gd.vertexBufferOffset = off + (NSUInteger)r.firstVertex * t.vertexStride;
             if (t.indexType != VK_INDEX_TYPE_NONE_KHR) {
-                KDeviceMemory* im = memoryAt(t.indexData.deviceAddress, &off);
+                KDeviceMemory* im = kmtlMemoryAt(t.indexData.deviceAddress, &off);
                 if (!im) { KERR_LIMIT(10, "BLAS index address not found"); return nil; }
                 gd.indexBuffer = im->whole;
                 gd.indexBufferOffset = off + r.primitiveOffset;

@@ -13,6 +13,7 @@
 // which the director asks every frame.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -545,18 +546,76 @@ internal sealed class CaptureProbe(ProbeContext context) : Probe
 internal sealed class FilmProbe(double every, ProbeContext context) : Probe
 {
     private double _next;
+    // Its knobs: film.dispatches=<0|1> also records the dispatches the setting dispatch_capture lists, in the first pass,
+    // of every other frame while @step holds film.step (seconds): the frames whose number since the @step is even (0) or
+    // odd (1), so that two runs record every frame between them, into film-dispatches/<script time of the frame
+    // recorded>; film.windows=<from>:<to>,... limits them to those stretches of the script's clock; film.shots=0 takes
+    // no pictures. A recording holds the game until its files are written (under @step the film stays on its frames)
+    private int _phase = -1, _pass;
+    private ulong _armedAt;
+    private bool _armed;
+    private double _step;
+    private (double From, double To)[] _windows = [];
+    private bool _shots = true;
 
     public override string Name => "film";
 
-    public override string Says => $"a film frame every {every.ToString(CultureInfo.InvariantCulture)} s";
+    public override string Says => $"a film frame every {every.ToString(CultureInfo.InvariantCulture)} s" +
+        (_phase >= 0 ? ", the dispatches of every other frame" : "");
+
+    public override Cost Cost => _phase >= 0 ? Cost.Heavy : Cost.Cheap;
+
+    public override void Start()
+    {
+        _phase = (int)Host.Knob("dispatches", -1);
+        _step = Host.Knob("step", 0);
+        _shots = Host.Knob("shots", 1) != 0;
+        _windows = (Host.Knob("windows") ?? "0:1e9").Split(',').Select(w => w.Split(':')).Select(w =>
+            (double.Parse(w[0], CultureInfo.InvariantCulture), double.Parse(w[1], CultureInfo.InvariantCulture))).ToArray();
+        if (_phase is not (-1 or 0 or 1) || _phase >= 0 && _step <= 0 || _phase >= 0 && !DriverStats.Available)
+        {
+            Host.Error("film.dispatches needs 0 or 1, film.step (the @step of the frames recorded) and KSA Metal");
+            _phase = -1;
+        }
+    }
+
+    public override void PassBegan(PassKind kind, int pass) => _pass++;
 
     public override void Frame(double wall, double script, string phase)
     {
-        if (script < _next)
+        if (_phase >= 0 && _pass <= 1 && phase == "Play" && Math.Abs(Director.FixedStep - _step) < 1e-9)
+            Record(script);
+        // On a grid of the script's clock: the same frames in every run once @step holds
+        if (script < _next - 1e-6)
             return;
-        Directory.CreateDirectory(Path.Combine(context.Dir, "film"));
-        DriverStats.Screenshot(Path.Combine(context.Dir, "film", FormattableString.Invariant($"{script:000.00}.png")));
-        _next = script + every;
+        if (_shots)
+        {
+            Directory.CreateDirectory(Path.Combine(context.Dir, "film"));
+            DriverStats.Screenshot(Path.Combine(context.Dir, "film", FormattableString.Invariant($"{script:000.00}.png")));
+        }
+        _next = (Math.Floor(script / every + 1e-6) + 1) * every;
+    }
+
+    // The next frame's dispatches recorded when its number since the @step has this run's parity
+    private void Record(double script)
+    {
+        double recorded = script + _step;
+        long frame = Director.FixedFrame + 1;
+        ulong present = DriverStats.Read()?.Present ?? 0;
+        // The recording armed last ends at the present after the one it began at: never wait in a frame before that
+        if (frame % 2 != _phase || !_windows.Any(w => recorded >= w.From && recorded <= w.To) || _armed && present < _armedAt + 2)
+            return;
+        var waited = Stopwatch.StartNew();
+        while (DriverStats.DispatchCaptureRunning() && waited.Elapsed.TotalSeconds < 30)
+            Thread.Sleep(2);
+        string name = FormattableString.Invariant($"{recorded:000.0000}");
+        if (DriverStats.DispatchCapture(Path.Combine(context.Dir, "film-dispatches", name)))
+            (_armed, _armedAt) = (true, present);
+        else
+        {
+            Host.Error($"the dispatches of {name} not recorded (dispatch_capture empty, or a recording under way): no more");
+            _phase = -1;
+        }
     }
 }
 

@@ -35,6 +35,9 @@ public partial class Director
                 Reset();
                 return true;
             },
+            ["@step"] = Step,
+            ["@load"] = Load,
+            ["@time"] = Time,
             // The camera's flight (Path.cs) is laid out before the run; the step only marks the key's time
             ["@key"] = _ => true,
             ["@place"] = Place,
@@ -110,6 +113,39 @@ public partial class Director
         return true;
     }
 
+    // @step <seconds>
+    private bool Step(string[] a)
+    {
+        if (!Live || !double.TryParse(a[1], NumberStyles.Float, Inv, out var seconds) || !double.IsFinite(seconds) ||
+            seconds != 0 && seconds < 1e-3)
+            return false;
+        if (seconds == 0)
+        {
+            EndFixedStep();
+            return true;
+        }
+        FixedStep = seconds;
+        // The game's clock where the script expects it, or the first step makes up the difference at once
+        double gap = _clock.GameTarget - Universe.GetElapsedSeconds();
+        if (Math.Abs(gap) > 1e-3)
+            Log(FormattableString.Invariant($"@step: the game's clock {gap:F3} s behind the script's, made up in the first step"));
+        // From the step's own time (this frame went a little past it): the frames after it fall on the same moments in
+        // every run
+        BackToStep();
+        FixedStepStart = _clock.Script;
+        FixedFrame = 0;
+        FrameHold.Begin();
+        return true;
+    }
+
+    // Back to the frames' own time: the game asked for the script's speed again at once
+    private void EndFixedStep()
+    {
+        if (FixedStep > 0)
+            _clock.EndFixed();
+        FixedStep = 0;
+    }
+
     // @place <celestial> <lat> <lon> <alt> <heading> <pitch>
     private bool Place(string[] a)
     {
@@ -133,13 +169,54 @@ public partial class Director
     }
 
     // @reset
-    private void Reset()
+    private void Reset() => NewWorld(World.NewWorld);
+
+    // @load <save>: read first, the world left as it is when the save can't be
+    private bool Load(string[] a)
+    {
+        var (data, wrong) = World.ReadSave(a[1], Runs.Folder);
+        if (data == null)
+        {
+            Log($"@load: {wrong}");
+            return false;
+        }
+        NewWorld(() => World.ApplySave(data));
+        return true;
+    }
+
+    // @time <hours>|~<hours>: ~ moves the game's clock by the same hours on every Mac; an absolute time moves the
+    // script's expected game time to it (a Mac behind the script doesn't carry its lag on), the clouds held by the jump
+    // the game made
+    private bool Time(string[] a)
+    {
+        bool from = a[1].StartsWith('~');
+        if (!double.TryParse(from ? a[1][1..] : a[1], NumberStyles.Float, Inv, out var hours) || !double.IsFinite(hours))
+            return false;
+        CloseWindow();
+        double before = Universe.GetElapsedSeconds(), target = from ? before + hours * 3600 : hours * 3600;
+        if (World.SetTime(target) is { } wrong)
+        {
+            Log(wrong);
+            return false;
+        }
+        _clock.Jumped(from ? hours * 3600 : target - _clock.GameTarget);
+        // The camera put back where the steps hold it (the jump restored it from the world it made)
+        _camera.UpdateCamera(0);
+        // A few frames for the game to take it in, paused, as after @reset; the script's speed after them
+        _phase = Phase.NewWorld;
+        _phaseFrames = 0;
+        return true;
+    }
+
+    // A new world (a new game's or a save's), the game stopped
+    private void NewWorld(Action make)
     {
         CloseWindow();
         _camera.ReleaseCamera(newWorld: true);
         _camera.EndRig();
         _vehicles.Reset();
-        World.NewWorld();
+        CloudHold.Release();
+        make();
         // A timed scenario's game stays stopped until its @warp; another runs at real time after the steps at this time
         _clock.NewWorld(Live ? 0 : 1);
         _phase = Phase.NewWorld;

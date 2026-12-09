@@ -374,6 +374,7 @@ void kmtlOnPresent(KDevice* dev, KSwapchain* swapchain, KImage* image, id<MTLCom
     }
     if (g_ins.capturing) captureAtPresent(dev, swapchain);
     kmtlPassDumpAtPresent(dev->queue, swapchain, cb);
+    kmtlDispatchCaptureAtPresent(swapchain);
     kmtlWatchAtPresent(dev->queue, image, cb);
     if (g_ins.frameCsv) {
         fprintf(g_ins.frameCsv, "%llu,%.3f,%u,%u,%u,%u,%lld,%.3f\n", (unsigned long long)presents, ms, g_ins.draws, g_ins.dispatches,
