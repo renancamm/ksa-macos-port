@@ -74,19 +74,19 @@ lighter_tumbling_physics | bool | false | | restart | hooks:TumblingPhysics | tr
 debris_settles_in_warp | bool | false | | restart | hooks:DebrisSettle | true,true,false | | warp | Debris Settles in Warp | At time warp x8 and above, pieces nobody flies settle where they lie and pass through each other. Any inside the planet are removed.
 fewer_cloud_light_samples | bool | false | | restart | hooks:CloudLightSamples | true,false,false | | | Fewer Cloud Light Samples | Works out the sunlight inside clouds from fewer points. Faster with clouds in view; their shading is a little softer.
 simpler_cloud_light_on_surfaces | bool | false | | restart | driver | true,false,false | | | Simpler Cloud Light on Surfaces | Surfaces under clouds read the clouds' light more simply. Faster with clouds in view; that light is a little less smooth.
-simpler_smoke_shading | bool | false | | restart | hooks:SmokeShading | true,false,false | | | Simpler Smoke Shading | Rocket smoke shades itself from a coarse grid instead of at every step. Faster in big plumes and explosions; their shading is a little smoother.
+simpler_smoke_shading | bool | false | | restart | hooks:SmokeShading | true,false,false | | | Simpler Smoke Shading | Works out the shadow rocket smoke casts on itself more coarsely. Faster in big plumes and explosions; their shading is a little smoother.
 crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,false,false | | | Crew Portraits at 15 FPS | Draws the crew panel's portraits at 15 FPS. The faces move less smoothly.
 
 [optimizations] Optimizations | Faster, with no visible change.
 terrain_cache | bool | true | | restart | hooks:TerrainCache | | | | Terrain Cache | Recalculates the terrain only when it changes, not every frame.
 skip_shadows_on_unlit_sides | bool | true | | restart | driver | | | | Skip Shadows on Unlit Sides | Skips shadow work where no light reaches. Much faster in the cockpit.
-skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShadowsSkip | | | | Skip Godray Terrain Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. Faster wherever the sky is in view.
-skip_empty_cloud_space | bool | true | | restart | hooks:EmptyCloudSpaceSkip | | | | Skip Empty Cloud Space | Clouds skip the empty air around them, from a map of where cloud can be. Faster in views across open sky.
 skip_gpu_texture_compression | bool | true | | restart | driver | | | | Skip GPU Texture Compression | Skips the GPU's compression for textures such as terrain, clouds and sea, which slows drawing. Faster, with the same memory.
 skip_hidden_vessel_parts | bool | true | | restart | hooks:HiddenPartsSkip | | | | Skip Hidden Vessel Parts | Skips shading the parts of a vessel hidden behind something else. Faster, most in the cockpit.
 skip_unused_outlines | bool | true | | restart | hooks:OutlineSkip | | | | Skip Unused Outlines | Draws the outline around parts only while a part is selected.
 skip_unused_overlays | bool | true | | restart | hooks:OverlaySkip | | | | Skip Unused Overlays | Draws gizmos and orbit lines only on frames that have some.
 skip_unused_ocean_blending | bool | true | | restart | hooks:OceanBlendingSkip | | | | Skip Unused Ocean Blending | Below 9 km, skips a step of drawing the ocean that only views from higher up need.
+skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShadowsSkip | | | | Skip Godray Terrain Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. A little faster with godrays in view.
+skip_empty_cloud_space | bool | true | | restart | hooks:EmptyCloudSpaceSkip | | | | Skip Empty Cloud Space | Clouds skip the empty air around them, from a map of where cloud can be. Faster in views across open sky.
 skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | Skip Hidden Crew Portraits | Draws the crew panel's portraits only while the panel is open.
 shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.
