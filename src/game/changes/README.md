@@ -164,6 +164,7 @@ gives both the same bytes with a zero after them.
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
+| [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -175,6 +176,7 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
@@ -255,6 +257,33 @@ captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun b
 bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four,
 the sixth even (an earlier build, with a lower top); the Mixed Test the same image and no change shown, the godrays
 there a small part of the frame. Same image. The hook skips when the godrays' data or `RenderGodrays` changed.
+
+### `EmptyCloudSpaceSkip`
+
+**Row:** Skip Empty Cloud Space (`skip_empty_cloud_space`) · **File:**
+[`EmptyCloudSpaceSkip.cs`](optimizations/EmptyCloudSpaceSkip.cs)
+
+The clouds' march (`RaymarchCloud.comp`) takes 50 to 180 steps a ray through a layer, each asking the cloud's density,
+and in a view across open sky over 90 % of them find none. Most of those end at the density's first test, where the
+layer's coverage and its shape at that height rule cloud out: a test a map can make ahead of the march.
+
+For each cloud layer more than 3 km deep (Earth's low one), the hook builds such a map before the cloud volumes' update,
+with [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits)' passes: a grid of 1024 x 1024 columns round
+the camera, each with the heights cloud can reach there, from the coverage map's and the detail map's most cover over
+the column and the shape table, and a pyramid of them. It builds it again once the camera is 5 km from the grid's
+centre, and writes the map's bindless handle into the layer's per-frame data (`padding1`, which the game leaves at 0).
+In the march, each SIMD group of rays asks the map once, for 64 stretches of the distance they cross: a ball round the
+group's rays in each stretch, tested against the pyramid's cells under it. A step in a stretch the map rules out
+skips its density call, and goes on as the game's empty steps do. Every bound is on the safe side (the gathers spaced
+by the maps' own texel sizes, a column that would need too many counted as cloud anywhere), so the same steps find the
+same cloud. The map, its handle and its pipelines go with the layer's own.
+
+Measured on an M5 at the full display, the game's settings for a fresh install: the march alone, replayed from five
+captured cloud views, the same image bit for bit, 0.3-1.1 ms faster in four views and 0.4 ms slower inside dense
+cloud. In the game, 5 games a side: 3-7 % faster frames in four cloud views (e3b 28.4 -> 26.5 ms), the view inside
+cloud unchanged; the Mixed Test the same image and no change shown. Same image. The edits are skipped when the
+march's steps or the density's tests changed; the specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904) set
+to 0 gives the game's march.
 
 ### `SrbFlames`
 
@@ -804,6 +833,7 @@ break, and one that starts with an empty line starts with one. A comment between
 | `@@ done-if-line <text>` | edit | as `done-if`, for a line that starts with this text (after its indentation): not in a comment |
 | `@@ contains [<shader>]` | check | text the shader, or another one, must contain |
 | `@@ counts [<shader>] <word>=<n>[,<n>...]...` | check | how often each word may appear: the first number in the game's file, any of them once the file holds the shadow edits (`!PORT_SKIP_UNLIT_SHADOWS`) |
+| `@@ text` | file | the whole file |
 
 An edit goes, in this order: its replacement there already is `[OK]`; an earlier version's replacement there once is
 replaced (`[FIXED] updated:`); `done-if` (or `done-if-line`) there is `[OK]`; `find` there once is replaced (`[FIXED]`);
@@ -811,7 +841,8 @@ anything else is `[WARN]`. Edits keep a shader's line endings (CRLF) and every o
 code that uses what an edit skips still reads as it does here; it prints only when it fails (`[WARN]`), and the edits
 that need it are then skipped. A **code** step (`@@ code <id> <shader>`) is an edit the port's program makes in code:
 `baked-milky-way` ([`features/port/BakedMilkyWay.cs`](features/port/BakedMilkyWay.cs)) moves a whole block of the
-shader.
+shader. A **file** step (`@@ file <id> <path>`) writes a shader of the port's own, which no KSA version has, whole:
+`[FIXED]` where it was missing or differed (a newer port's), `[OK]` where it already holds the text.
 
 ## Writing a shader edit
 

@@ -26,7 +26,7 @@ public static class ShaderEdits
     {
         public string Kind = "", Id = "", Path = "", What = "", DoneIf = "", DoneIfLine = "", Source = "";
         public string[] Needs = [];
-        public string? Find, Replace;
+        public string? Find, Replace, Text;
         // What earlier versions of the port made of find
         public readonly List<string> Earlier = new();
         // A check's expectations: text the file (or another, by its path) contains, and how often words appear
@@ -110,7 +110,7 @@ public static class ShaderEdits
             {
                 case "#":
                     break;
-                case "edit" or "check" or "code":
+                case "edit" or "check" or "code" or "file":
                     var args = rest.Split(' ', 2);
                     if (args.Length != 2)
                         Fail($"{directive} needs an id and a shader");
@@ -134,6 +134,9 @@ public static class ShaderEdits
                     break;
                 case "replace" when step is { Kind: "edit" }:
                     step.Replace = Block();
+                    break;
+                case "text" when step is { Kind: "file" }:
+                    step.Text = Block();
                     break;
                 case "earlier" when step is { Kind: "edit" }:
                     step.Earlier.Add(Block());
@@ -167,6 +170,8 @@ public static class ShaderEdits
         {
             if (s.What.Length == 0)
                 throw new FormatException($"{source}: {s.Id} has no what");
+            if (s.Kind == "file" && s.Text == null)
+                throw new FormatException($"{source}: {s.Id} needs text");
             if (s.Kind == "edit" && (s.Find == null || s.Replace == null))
                 throw new FormatException($"{source}: {s.Id} needs find and replace");
             if (s.Kind == "check" && s.Contains.Count == 0 && s.Counts.Count == 0)
@@ -207,6 +212,10 @@ public static class ShaderEdits
                         _ => throw new FormatException($"{step.Source}: no code edit named {step.Id}"),
                     };
                     break;
+                case "file":
+                    status[step.Id] = WriteFile(path, step, out var written);
+                    print($"    [{(status[step.Id] == Status.Fixed ? "FIXED" : "OK")}] {name}: {written}");
+                    break;
                 default:
                     status[step.Id] = Edit(path, step, out var line);
                     print($"    [{(status[step.Id] == Status.Fixed ? "FIXED" : status[step.Id] == Status.Ok ? "OK" : "WARN")}] {name}: {line}");
@@ -214,6 +223,21 @@ public static class ShaderEdits
             }
         }
         return status;
+    }
+
+    // A shader of the port's own, which no KSA version has: written whole, again where it differs (a newer port's)
+    private static Status WriteFile(string path, Step step, out string line)
+    {
+        var text = step.Text! + "\n";
+        if (File.Exists(path) && ReadBytes(path) == Bytes(text))
+        {
+            line = $"already {step.What}";
+            return Status.Ok;
+        }
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, Encoding.Latin1.GetBytes(Bytes(text)));
+        line = step.What;
+        return Status.Fixed;
     }
 
     // An edit on one file, which keeps its line endings (the shaders use CRLF). In this order: the replacement there

@@ -1,0 +1,544 @@
+# For Skip Empty Cloud Space (the hooks' EmptyCloudSpaceSkip.cs). The clouds' march takes 100 to 180 steps a ray through
+# a cloud layer, and most of them, nearly all before the first cloud the ray can meet, land where the layer's coverage
+# maps and shape alone rule cloud out: the empty air above the cloud tops. Each still works out the coverage there.
+#
+# The port's own shaders, PortEmptyCloudSpace.glsl and .comp, keep a map of where a layer can have cloud: a grid of
+# columns around the camera in the clouds' own frame (the planet's turning shell, where the maps don't move), each with
+# the lowest and highest height a cloud can reach in it, from the game's own coverage maps and shape table, and a
+# pyramid of those over 2 x 2 columns. The hooks build it with the .comp, again once the camera has moved away from the
+# grid's centre, and hand its handle in the bindless textures to the shaders in the layer's per-frame padding1.
+# Each SIMD group of the march's rays asks the map once, before it marches: its rays share out the stretches of
+# distance the group crosses and test each against the map, and the group keeps a bit a stretch. A step in a stretch
+# the map rules cloud out of only moves the ray on, with the game's own arithmetic, without its density, which is zero
+# there; the rest are the game's: the same samples, the same image.
+
+@@ check empty-cloud-space-code Clouds/RaymarchCloud.comp
+@@ what the clouds skip the empty space above and between them
+@@ contains
+        float currentStepSize = stepSizeIncreaseFactor * distanceFromCamera + initialStepSize;
+        currentStepSize = min(currentStepSize, maxStepSize);
+@@ contains
+        if (i == 0)
+        {
+            currentStepSize *= cloudRayDitheringNoise;
+        }
+
+        rayPosition += worldViewDir * currentStepSize;
+        distanceTravelled += currentStepSize;
+        distanceFromCamera += currentStepSize;
+@@ contains
+        if (cloudDensity > 0.0)
+@@ contains Clouds/CloudFunctions.glsl
+    dimensionalProfile = coverage + shapeGradient - 1.0;
+@@ contains Clouds/CloudFunctions.glsl
+    if (dimensionalProfile < 0.01)
+    {
+        return 0.0;
+    }
+@@ contains Clouds/CloudFunctions.glsl
+    float erodedDetail = ApplyErosion(detailMapCoverage, globalCoverage, DETAIL_MAP_EROSION_MAX_DEPTH, DETAIL_MAP_EROSION_MAX_DEPTH, unusedNoiseProfile);
+    erodedDetail = erodedDetail > detailMapCoverage ? detailMapCoverage : erodedDetail;
+@@ contains Clouds/CloudFunctions.glsl
+    vec2 interpolatedDetailMap = mix(detailMaps.rg, detailMaps.ba, detailMapToSample);
+@@ contains Clouds/CloudFunctions.glsl
+    if (globalCoverage < 0.01)
+        return 0.0;
+@@ contains Clouds/CloudFunctions.glsl
+    bool singleChannelGlobalMap = volumetricTextureSingleChannelSpecialization > 0 || uboCloudLayer.volumetricTextureSingleChannel > 0;
+    float globalCoverage = singleChannelGlobalMap ? globalMap.r : globalMap.a;
+@@ contains Clouds/CloudDetailMaps.glsl
+#define DETAIL_MAP_EROSION_MAX_DEPTH 0.6
+@@ contains Clouds/CloudData.glsl
+    float padding0;
+    float padding1;
+
+} uboCloudLayerDynamicData;
+
+@@ file empty-cloud-space-include Clouds/PortEmptyCloudSpace.glsl
+@@ what added the map of where clouds can be
+@@ text
+#ifndef PORT_EMPTY_CLOUD_SPACE_GLSL_INCLUDED
+#define PORT_EMPTY_CLOUD_SPACE_GLSL_INCLUDED
+
+// macOS port: Skip Empty Cloud Space. A map of where a cloud layer can have cloud, which the hooks build with
+// PortEmptyCloudSpace.comp: a grid of N x N columns around the camera in the clouds' frame (cloud space), each with the
+// lowest and highest height fraction (0 the layer's bottom, 1 its top) a cloud can reach there; empty columns hold
+// bottom > top. The columns are bounded by planes through the planet's centre: tangents u = x / R0 along two directions
+// e1, e2 square to the grid's centre c0, warped by asinh so that they are PORT_ECS_CELL0 wide at the centre and wider
+// outward (about 490 km out). Level k of the pyramid holds the union over 2^k x 2^k columns.
+//
+// The atlas (RG32F, PORT_ECS_N + PORT_ECS_N / 2 wide, PORT_ECS_N + 2 high): level 0 at (0, 0); level k >= 1 at
+// (N, N - (N >> (k - 1))); row N the grid's frame (c0, R0, e1, e2, then 1 where the map is built); row N + 1 the
+// columns' boundaries as tangents, b = 0..N.
+
+#define PORT_ECS_N 1024
+#define PORT_ECS_LEVELS 7
+#define PORT_ECS_CELL0 250.0
+#define PORT_ECS_X0 40000.0
+
+float PortEcsGridCoord(float x) { return asinh(x / PORT_ECS_X0) * (PORT_ECS_X0 / PORT_ECS_CELL0) + 0.5 * PORT_ECS_N; }
+float PortEcsGridX(float g) { return PORT_ECS_X0 * sinh((g - 0.5 * PORT_ECS_N) * (PORT_ECS_CELL0 / PORT_ECS_X0)); }
+ivec2 PortEcsLevelOrigin(int k) { return k == 0 ? ivec2(0) : ivec2(PORT_ECS_N, PORT_ECS_N - (PORT_ECS_N >> (k - 1))); }
+vec2 PortEcsUnion(vec2 a, vec2 b) { return vec2(min(a.x, b.x), max(a.y, b.y)); }
+
+#define PORT_ECS_FETCH(handle, xy) texelFetch(sampler2D(globalTextures[handle], samplers[uboCloudLayer.linearClampSamplerId]), xy, 0).rg
+
+struct PortEcsGrid { vec3 c0; vec3 e1; vec3 e2; float R0; bool valid; };
+
+PortEcsGrid PortEcsReadGrid(int handle)
+{
+    PortEcsGrid g;
+    vec2 a = PORT_ECS_FETCH(handle, ivec2(0, PORT_ECS_N)), b = PORT_ECS_FETCH(handle, ivec2(1, PORT_ECS_N));
+    vec2 c = PORT_ECS_FETCH(handle, ivec2(2, PORT_ECS_N)), d = PORT_ECS_FETCH(handle, ivec2(3, PORT_ECS_N));
+    vec2 e = PORT_ECS_FETCH(handle, ivec2(4, PORT_ECS_N)), f = PORT_ECS_FETCH(handle, ivec2(5, PORT_ECS_N));
+    g.c0 = vec3(a, b.x); g.R0 = b.y; g.e1 = vec3(c, d.x); g.e2 = vec3(d.y, e); g.valid = f.x == 1.0;
+    return g;
+}
+
+#ifdef PORT_ECS_GROUP
+// The march's switch: 0 marches every step, as the game does
+layout(constant_id = 904) const int PORT_SKIP_EMPTY_CLOUD_SPACE = 1;
+
+// A SIMD group's rays ask the map once, for PORT_ECS_BINS stretches of distance from the camera over the span they
+// march, spaced evenly in log(1 + d / PORT_ECS_BIN_D0): near stretches short, far ones long
+#define PORT_ECS_BINS 64u
+#define PORT_ECS_BIN_D0 2000.0
+
+struct PortEcsGroup { uvec2 mask; float u0; float du; };
+
+float PortEcsBinU(float d) { return log(1.0 + d / PORT_ECS_BIN_D0); }
+float PortEcsBinD(float u) { return PORT_ECS_BIN_D0 * (exp(u) - 1.0); }
+
+// Whether no cloud can be within r of the cloud-space point c: the box round the ball in the grid's frame projects
+// onto the grid between its corners' tangents (a ratio of linear functions takes its extremes at a box's corners); the
+// pyramid's level where at most 2 x 2 cells cover that, and the heights the ball spans
+bool PortEcsBallEmpty(vec3 c, float r, PortEcsGrid g, float rIn, float rOut, int handle)
+{
+    vec3 q = c - g.c0 * g.R0;
+    float a1 = dot(q, g.e1), a2 = dot(q, g.e2), b = g.R0 + dot(q, g.c0);
+    if (!(r >= 0.0) || b - r <= 0.0)
+        return false;
+    float x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+    for (int k = 0; k < 4; k++)
+    {
+        float bb = b + ((k & 1) == 0 ? -r : r), s = (k & 2) == 0 ? -r : r;
+        x0 = min(x0, (a1 + s) / bb);
+        x1 = max(x1, (a1 + s) / bb);
+        y0 = min(y0, (a2 + s) / bb);
+        y1 = max(y1, (a2 + s) / bb);
+    }
+    float gx0 = PortEcsGridCoord(x0 * g.R0), gx1 = PortEcsGridCoord(x1 * g.R0);
+    float gy0 = PortEcsGridCoord(y0 * g.R0), gy1 = PortEcsGridCoord(y1 * g.R0);
+    // (a NaN anywhere leaves the box inverted or the comparisons false: no answer)
+    if (!(gx0 >= 0.0 && gy0 >= 0.0 && gx1 < float(PORT_ECS_N) && gy1 < float(PORT_ECS_N) && gx0 <= gx1 && gy0 <= gy1))
+        return false;
+    ivec2 lo = ivec2(gx0, gy0), hi = ivec2(gx1, gy1);
+    int k = 0;
+    while (k < PORT_ECS_LEVELS - 1 && ((hi.x >> k) - (lo.x >> k) > 1 || (hi.y >> k) - (lo.y >> k) > 1))
+        k++;
+    if ((hi.x >> k) - (lo.x >> k) > 1 || (hi.y >> k) - (lo.y >> k) > 1)
+        return false;
+    vec2 h = vec2(2.0, -1.0);
+    for (int y = lo.y >> k; y <= hi.y >> k; y++)
+        for (int x = lo.x >> k; x <= hi.x >> k; x++)
+            h = PortEcsUnion(h, PORT_ECS_FETCH(handle, PortEcsLevelOrigin(k) + ivec2(x, y)));
+    if (h.x > h.y)
+        return true;
+    float rc = length(c);
+    return rc + r < mix(rIn, rOut, h.x) - 5.0 || rc - r > mix(rIn, rOut, h.y) + 5.0;
+}
+
+// The group's stretches the map rules cloud out of (a bit each, set: empty), for its marching rays from the camera o
+// along d (cloud space) over [s0, s1] each. Each ray tests the stretches of its rank among them: a stretch [a, b] of
+// the group's cone lies in the ball round the axis at (a + b) / 2 of radius (b - a) / 2 + b x the most a ray strays
+// from the axis per metre
+PortEcsGroup PortEcsGroupMask(vec3 o, vec3 d, float s0, float s1, PortEcsGrid g, float rIn, float rOut, int handle)
+{
+    PortEcsGroup group;
+    group.u0 = PortEcsBinU(subgroupMin(s0));
+    group.du = max(PortEcsBinU(subgroupMax(s1)) - group.u0, 1e-6) / float(PORT_ECS_BINS);
+    vec3 axis = normalize(subgroupAdd(d));
+    float stray = sqrt(max(2.0 - 2.0 * subgroupMin(dot(d, axis)), 0.0));
+    uvec4 marching = subgroupBallot(true);
+    uint rank = subgroupBallotExclusiveBitCount(marching), count = subgroupBallotBitCount(marching);
+    uvec2 mine = uvec2(0u);
+    for (uint bin = rank; bin < PORT_ECS_BINS; bin += count)
+    {
+        float a = PortEcsBinD(group.u0 + group.du * float(bin)), b = PortEcsBinD(group.u0 + group.du * float(bin + 1u));
+        float r = (0.5 * (b - a) + b * stray) * 1.01 + 10.0;
+        if (PortEcsBallEmpty(o + 0.5 * (a + b) * axis, r, g, rIn, rOut, handle))
+            mine[bin >> 5u] |= 1u << (bin & 31u);
+    }
+    group.mask = subgroupOr(mine);
+    return group;
+}
+
+// Whether the group's map rules cloud out at distance s from the camera
+bool PortEcsGroupEmpty(PortEcsGroup group, float s)
+{
+    float f = (PortEcsBinU(s) - group.u0) / group.du;
+    if (!(f >= 0.0 && f < float(PORT_ECS_BINS)))
+        return false;
+    uint bin = uint(f);
+    return ((group.mask[bin >> 5u] >> (bin & 31u)) & 1u) != 0u;
+}
+#endif
+
+#endif
+
+@@ file empty-cloud-space-build Clouds/PortEmptyCloudSpace.comp
+@@ what added the shader that builds the map of where clouds can be
+@@ text
+#version 450
+
+// macOS port: Skip Empty Cloud Space. Builds a cloud layer's map of where it can have cloud (PortEmptyCloudSpace.glsl
+// describes it), in the passes the hooks run in order, the push constant's mode:
+//   0  the table: per column c of the layer's shape table and threshold q / 128, the heights where the shape reaches it
+//      (widened by a row each way: the table is filtered between rows)
+//   1  the table's unions over runs of 2^k columns (k = 1..7), for any range of cloud types in two lookups
+//   2  the detail tile's heights, our level 2: per texel quad (the 4 texels a filtered lookup between their centres
+//      reads), where cloud can be from that quad's own most cover and range of types, for tile A alone, B alone and any
+//      mix of the two (the global cover at its most, 1: the game's erosion then keeps the detail cover), the union over
+//      the 4 x 4 quads a texel of level 2 holds
+//   3  the detail tile's level push.level (3 and up), from the level below
+//   4  the columns: where cover + shape(type, height) - 1 >= 0.01 can hold anywhere in a column's footprint, the cover
+//      bounded by the most global cover there (gathers at its corners) and the detail tile's heights under it (the
+//      selector's range there picks A, B or their mix); and the grid's frame and boundaries
+//   5  level 0: each column's union with its 8 neighbours (rounding at the columns' edges)
+//   6  the pyramid's level push.level, from the level below
+
+#define SET_CLOUD_DATA 3
+#define SET_TEXTURE 1
+
+#include "../Common/Camera.glsl"
+#include "CloudFunctions.glsl"
+#include "PortEmptyCloudSpace.glsl"
+
+layout (local_size_x = 8, local_size_y = 8) in;
+
+layout (set = 2, binding = 0, rg32f) uniform image2D portMap;
+layout (set = 2, binding = 1, rg32f) uniform image2D portRaw;
+layout (set = 2, binding = 2, rg32f) uniform image2D portTable;
+layout (set = 2, binding = 3, rgba8) uniform image2D portDetail;
+layout (set = 2, binding = 4, rgba8) uniform image2D portDetailMix;
+
+layout (push_constant) uniform PortEcsPush
+{
+    int mode;
+    int level;
+} push;
+
+#define PORT_Q 128
+#define PORT_LUT 128
+#define PORT_EMPTY vec2(2.0, -1.0)
+
+vec2 TableRange(int c0, int c1, int q)
+{
+    c0 = clamp(c0, 0, PORT_LUT - 1);
+    c1 = clamp(c1, c0, PORT_LUT - 1);
+    int len = c1 - c0 + 1, k = findMSB(len);
+    vec2 a = imageLoad(portTable, ivec2(c0, k * PORT_Q + q)).rg;
+    vec2 b = imageLoad(portTable, ivec2(c1 - (1 << k) + 1, k * PORT_Q + q)).rg;
+    return PortEcsUnion(a, b);
+}
+
+// The smallest arc a texel of a map spans on the layer's floor (radius R), anywhere within rho (radians) of direction n:
+// a cube face's texel, along any direction, shrinks towards the face's corners to 1 / sqrt(6) (0.408) of 2 / size; a
+// latitude-longitude map's spans
+// 2 pi R cos(latitude) / width east-west (latitude from z, as calculateSphericalUV)
+float TexelArc(int id, bool cube, vec3 n, float rho, float R)
+{
+    if (cube)
+        return 0.40 * 2.0 / float(textureSize(samplerCube(globalTextureCubes[id], samplers[uboCloudLayer.linearRepeatSamplerId]), 0).x) * R;
+    ivec2 size = textureSize(sampler2D(globalTextures[id], samplers[uboCloudLayer.linearRepeatSamplerId]), 0);
+    float lat = min(asin(min(abs(n.z), 1.0)) + rho, 1.5707963);
+    return min(6.2831853 * R * cos(lat) / float(size.x), 3.1415927 * R / float(size.y));
+}
+
+// The heights where cloud can be with at most this cover and types in [tMin, tMax]
+vec2 Heights(float cover, float tMin, float tMax)
+{
+    float thr = 1.01 - (cover + 0.002);
+    if (thr > 1.0)
+        return PORT_EMPTY;
+    int q = clamp(int(floor(thr * PORT_Q)), 0, PORT_Q - 1);
+    return TableRange(int(floor(tMin * PORT_LUT - 0.5)), int(floor(tMax * PORT_LUT - 0.5)) + 1, q);
+}
+
+// Heights as bytes, rounded outward (the image stores k / 255 exactly); empty as (1, 0)
+vec2 Pack(vec2 h) { return h.x > h.y ? vec2(1.0, 0.0) : vec2(floor(clamp(h.x, 0.0, 1.0) * 255.0), ceil(clamp(h.y, 0.0, 1.0) * 255.0)) / 255.0; }
+vec2 Unpack(vec2 h) { return h.x > h.y ? PORT_EMPTY : h; }
+
+ivec2 DetailOrigin(int k, int n2) { return k == 2 ? ivec2(0) : ivec2(n2, n2 - (n2 >> (k - 3))); }
+
+void main()
+{
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (push.mode == 0)
+    {
+        if (id.x >= PORT_LUT || id.y >= PORT_Q)
+            return;
+        float thr = float(id.y) / PORT_Q;
+        int lo = 100000, hi = -1;
+        for (int r = 0; r < PORT_LUT; r++)
+        {
+            float shape = texelFetch(sampler2D(globalTextures[uboCloudLayer.cloudShapeLutTextureId], samplers[uboCloudLayer.linearClampSamplerId]), ivec2(id.x, r), 0).r;
+            if (shape >= thr)
+            {
+                lo = min(lo, r);
+                hi = max(hi, r);
+            }
+        }
+        vec2 h = hi < 0 ? PORT_EMPTY : vec2((float(lo) - 0.5) / PORT_LUT, (float(hi) + 1.5) / PORT_LUT);
+        imageStore(portTable, id, vec4(h, 0.0, 0.0));
+    }
+    else if (push.mode == 1)
+    {
+        if (id.x >= PORT_LUT || id.y >= PORT_Q)
+            return;
+        for (int k = 1; k < 8; k++)
+        {
+            vec2 b = PORT_EMPTY;
+            for (int c = id.x; c < min(id.x + (1 << k), PORT_LUT); c++)
+                b = PortEcsUnion(b, imageLoad(portTable, ivec2(c, id.y)).rg);
+            imageStore(portTable, ivec2(id.x, k * PORT_Q + id.y), vec4(b, 0.0, 0.0));
+        }
+    }
+    else if (push.mode == 2)
+    {
+        if (detailTextureCubeMapSpecialization > 0)
+            return;
+        ivec2 size = textureSize(sampler2D(globalTextures[uboCloudLayer.detailMapTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), 0);
+        int W = size.x, n = W >> 2;
+        if (id.x >= n || id.y >= n)
+            return;
+        vec4 d[5][5];
+        for (int y = 0; y < 5; y++)
+            for (int x = 0; x < 5; x++)
+                d[y][x] = texelFetch(sampler2D(globalTextures[uboCloudLayer.detailMapTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]),
+                    (id * 4 + ivec2(x, y)) % W, 0);
+        vec2 hA = PORT_EMPTY, hB = PORT_EMPTY, hAB = PORT_EMPTY;
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+            {
+                vec4 q0 = d[y][x], q1 = d[y][x + 1], q2 = d[y + 1][x], q3 = d[y + 1][x + 1];
+                float cA = max(max(q0.r, q1.r), max(q2.r, q3.r)), cB = max(max(q0.b, q1.b), max(q2.b, q3.b));
+                float aMin = min(min(q0.g, q1.g), min(q2.g, q3.g)), aMax = max(max(q0.g, q1.g), max(q2.g, q3.g));
+                float bMin = min(min(q0.a, q1.a), min(q2.a, q3.a)), bMax = max(max(q0.a, q1.a), max(q2.a, q3.a));
+                hA = PortEcsUnion(hA, Heights(cA, aMin, aMax));
+                hB = PortEcsUnion(hB, Heights(cB, bMin, bMax));
+                hAB = PortEcsUnion(hAB, Heights(max(cA, cB), min(aMin, bMin), max(aMax, bMax)));
+            }
+        imageStore(portDetail, id, vec4(Pack(hA), Pack(hB)));
+        imageStore(portDetailMix, id, vec4(Pack(hAB), 0.0, 0.0));
+    }
+    else if (push.mode == 3)
+    {
+        if (detailTextureCubeMapSpecialization > 0)
+            return;
+        ivec2 size = textureSize(sampler2D(globalTextures[uboCloudLayer.detailMapTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), 0);
+        int n2 = size.x >> 2, k = push.level, n = n2 >> (k - 2);
+        if (n == 0 || id.x >= n || id.y >= n)
+            return;
+        ivec2 from = DetailOrigin(k - 1, n2), to = DetailOrigin(k, n2);
+        vec2 hA = PORT_EMPTY, hB = PORT_EMPTY, hAB = PORT_EMPTY;
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+            {
+                vec4 v = imageLoad(portDetail, from + id * 2 + ivec2(x, y));
+                hA = PortEcsUnion(hA, Unpack(v.rg));
+                hB = PortEcsUnion(hB, Unpack(v.ba));
+                hAB = PortEcsUnion(hAB, Unpack(imageLoad(portDetailMix, from + id * 2 + ivec2(x, y)).rg));
+            }
+        imageStore(portDetail, to + id, vec4(Pack(hA), Pack(hB)));
+        imageStore(portDetailMix, to + id, vec4(Pack(hAB), 0.0, 0.0));
+    }
+    else if (push.mode == 4)
+    {
+        if (id.x >= PORT_ECS_N || id.y >= PORT_ECS_N)
+            return;
+        vec3 cam = (uboCloudLayerDynamicData.worldToCloud * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec3 c0 = normalize(cam);
+        vec3 ref = abs(c0.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        vec3 e1 = normalize(cross(ref, c0));
+        vec3 e2 = cross(c0, e1);
+        float R0 = uboCloudLayer.bottomRadius;
+        if (id.y == 0)
+        {
+            imageStore(portMap, ivec2(id.x, PORT_ECS_N + 1), vec4(PortEcsGridX(float(id.x)) / R0, 0.0, 0.0, 0.0));
+            if (id.x == PORT_ECS_N - 1)
+                imageStore(portMap, ivec2(PORT_ECS_N, PORT_ECS_N + 1), vec4(PortEcsGridX(float(PORT_ECS_N)) / R0, 0.0, 0.0, 0.0));
+            if (id.x == 0)
+            {
+                imageStore(portMap, ivec2(0, PORT_ECS_N), vec4(c0.xy, 0.0, 0.0));
+                imageStore(portMap, ivec2(1, PORT_ECS_N), vec4(c0.z, R0, 0.0, 0.0));
+                imageStore(portMap, ivec2(2, PORT_ECS_N), vec4(e1.xy, 0.0, 0.0));
+                imageStore(portMap, ivec2(3, PORT_ECS_N), vec4(e1.z, e2.x, 0.0, 0.0));
+                imageStore(portMap, ivec2(4, PORT_ECS_N), vec4(e2.yz, 0.0, 0.0));
+                imageStore(portMap, ivec2(5, PORT_ECS_N), vec4(1.0, 0.0, 0.0, 0.0));
+            }
+        }
+        float xs[2] = float[2](PortEcsGridX(float(id.x)), PortEcsGridX(float(id.x + 1)));
+        float ys[2] = float[2](PortEcsGridX(float(id.y)), PortEcsGridX(float(id.y + 1)));
+        float inner = uboCloudLayer.bottomRadius;
+        bool single = volumetricTextureSingleChannelSpecialization > 0 || uboCloudLayer.volumetricTextureSingleChannel > 0;
+        float maxG = 0.0, sMin = 1.0, sMax = 0.0;
+        vec2 uvMin = vec2(1e30), uvMax = vec2(-1e30);
+        // gathers (each the 2 x 2 texels a filtered lookup reads) at points at most 0.7 of the global map's and the
+        // selector's smallest texel apart over the column cover every texel its lookups read (Earth's: about 1 km
+        // apart). The column's arcs are at most its tangent-plane sizes; one that would need more than 8 x 8 (near a
+        // latitude-longitude map's pole, or a map much finer than the game's) can have cloud anywhere
+        vec3 nc = normalize(c0 + (0.5 * (xs[0] + xs[1]) / R0) * e1 + (0.5 * (ys[0] + ys[1]) / R0) * e2);
+        float rho = 0.5 * length(vec2(xs[1] - xs[0], ys[1] - ys[0])) / R0;
+        float texel = min(TexelArc(uboCloudLayer.cloudColorTextureId, volumetricTextureCubeMapSpecialization > 0, nc, rho, R0),
+                          TexelArc(uboCloudLayer.detailSelectorTextureId, detailSelectorTextureCubeMapSpecialization > 0, nc, rho, R0));
+        float spans = max(xs[1] - xs[0], ys[1] - ys[0]) / (0.7 * texel);
+        if (!(spans <= 7.0))
+        {
+            imageStore(portRaw, id, vec4(0.0, 1.0, 0.0, 0.0));
+            return;
+        }
+        int S = max(int(ceil(spans)) + 1, 2);
+        for (int a = 0; a < S; a++)
+            for (int c = 0; c < S; c++)
+            {
+                float x = mix(xs[0], xs[1], float(a) / float(S - 1)), y = mix(ys[0], ys[1], float(c) / float(S - 1));
+                vec3 n = normalize(c0 + (x / R0) * e1 + (y / R0) * e2);
+                vec3 p = n * inner;
+                vec4 gg;
+                if (volumetricTextureCubeMapSpecialization > 0)
+                    gg = single ? textureGather(samplerCube(globalTextureCubes[uboCloudLayer.cloudColorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), n, 0)
+                                : textureGather(samplerCube(globalTextureCubes[uboCloudLayer.cloudColorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), n, 3);
+                else
+                    gg = single ? textureGather(sampler2D(globalTextures[uboCloudLayer.cloudColorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), calculateSphericalUV(p), 0)
+                                : textureGather(sampler2D(globalTextures[uboCloudLayer.cloudColorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), calculateSphericalUV(p), 3);
+                maxG = max(maxG, max(max(gg.x, gg.y), max(gg.z, gg.w)));
+                vec4 ss;
+                if (detailSelectorTextureCubeMapSpecialization > 0)
+                    ss = textureGather(samplerCube(globalTextureCubes[uboCloudLayer.detailSelectorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), n, 0);
+                else
+                    ss = textureGather(sampler2D(globalTextures[uboCloudLayer.detailSelectorTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), calculateSphericalUV(p), 0);
+                sMin = min(sMin, min(min(ss.x, ss.y), min(ss.z, ss.w)));
+                sMax = max(sMax, max(max(ss.x, ss.y), max(ss.z, ss.w)));
+                vec2 uv = GetTilingGridUV(p, inner, uboCloudLayerDynamicData.detailMapFrame, uboCloudLayer.invDetailTextureScale);
+                uvMin = min(uvMin, uv);
+                uvMax = max(uvMax, uv);
+            }
+        vec2 b = PORT_EMPTY;
+        if (maxG >= 0.0095)
+        {
+            b = vec2(0.0, 1.0);
+            if (detailTextureCubeMapSpecialization == 0)
+            {
+                int W = textureSize(sampler2D(globalTextures[uboCloudLayer.detailMapTextureId], samplers[uboCloudLayer.linearRepeatSamplerId]), 0).x;
+                int n2 = W >> 2, maxK = findMSB(W);
+                // a tile the atlas wasn't made for (a power of two up to 4096): no bound from it
+                if (W > 4096 || W < 16 || (W & (W - 1)) != 0)
+                {
+                    imageStore(portRaw, id, vec4(0.0, 1.0, 0.0, 0.0));
+                    return;
+                }
+                // the quads the filtered lookups anywhere in the footprint read
+                ivec2 t0 = ivec2(floor(uvMin * float(W) - 0.5)), t1 = ivec2(floor(uvMax * float(W) - 0.5));
+                int k = 2;
+                while (k < maxK && ((t1.x >> k) - (t0.x >> k) > 1 || (t1.y >> k) - (t0.y >> k) > 1))
+                    k++;
+                int n = W >> k;
+                vec2 h = PORT_EMPTY;
+                for (int y = 0; y < 2; y++)
+                    for (int x = 0; x < 2; x++)
+                    {
+                        ivec2 t = ((ivec2((t0.x >> k) + x, (t0.y >> k) + y) % n) + n) % n;
+                        ivec2 at = DetailOrigin(k, n2) + t;
+                        vec2 v = sMax <= 0.0 ? imageLoad(portDetail, at).rg : (sMin >= 1.0 ? imageLoad(portDetail, at).ba : imageLoad(portDetailMix, at).rg);
+                        h = PortEcsUnion(h, Unpack(v));
+                    }
+                b = h;
+            }
+        }
+        imageStore(portRaw, id, vec4(b, 0.0, 0.0));
+    }
+    else if (push.mode == 5)
+    {
+        if (id.x >= PORT_ECS_N || id.y >= PORT_ECS_N)
+            return;
+        vec2 b = PORT_EMPTY;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                b = PortEcsUnion(b, imageLoad(portRaw, clamp(id + ivec2(dx, dy), ivec2(0), ivec2(PORT_ECS_N - 1))).rg);
+        imageStore(portMap, id, vec4(b, 0.0, 0.0));
+    }
+    else
+    {
+        int k = push.level, n = PORT_ECS_N >> k;
+        if (id.x >= n || id.y >= n)
+            return;
+        ivec2 from = PortEcsLevelOrigin(k - 1) + id * 2;
+        vec2 b = PortEcsUnion(PortEcsUnion(imageLoad(portMap, from).rg, imageLoad(portMap, from + ivec2(1, 0)).rg),
+                              PortEcsUnion(imageLoad(portMap, from + ivec2(0, 1)).rg, imageLoad(portMap, from + ivec2(1, 1)).rg));
+        imageStore(portMap, PortEcsLevelOrigin(k) + id, vec4(b, 0.0, 0.0));
+    }
+}
+
+@@ edit empty-cloud-space-march-extensions Clouds/RaymarchCloud.comp
+@@ what enabled the SIMD group operations the clouds' empty-space skip shares its map's answers with
+@@ needs empty-cloud-space-code
+@@ find
+#version 450
+@@ replace
+#version 450
+#extension GL_KHR_shader_subgroup_ballot : require  // macOS port: Skip Empty Cloud Space
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+@@ edit empty-cloud-space-march-include Clouds/RaymarchCloud.comp
+@@ what included the map of where clouds can be
+@@ needs empty-cloud-space-march-extensions empty-cloud-space-include
+@@ find
+#include "CloudFunctions.glsl"
+@@ replace
+#include "CloudFunctions.glsl"
+#define PORT_ECS_GROUP  // macOS port: Skip Empty Cloud Space
+#include "PortEmptyCloudSpace.glsl"
+
+@@ edit empty-cloud-space-march Clouds/RaymarchCloud.comp
+@@ what asked the map once for each SIMD group of the clouds' rays
+@@ needs empty-cloud-space-march-include
+@@ find
+    for (int i = 0; i < MAX_RAYMARCHING_ITERATIONS; i++)
+    {
+        // Increase step sizes in the distance where it makes less impact to save performance
+@@ replace
+    // macOS port: Skip Empty Cloud Space. Where the hooks built the layer's map (its handle + 1 in padding1), the SIMD
+    // group's rays ask it once for the stretches of distance they cross, and a step in a stretch it rules cloud out of
+    // is taken without its density, which is zero there. Not in a thin layer (the high one, about 1 km), which a ray
+    // crosses in a few steps
+    int portHandle = int(uboCloudLayerDynamicData.padding1) - 1;
+    bool portSkip = PORT_SKIP_EMPTY_CLOUD_SPACE != 0 && portHandle >= 0 && outerCloudRadius - innerCloudRadius > 3000.0;
+    PortEcsGroup portGroup;
+    portGroup.mask = uvec2(0u);
+    portGroup.u0 = 0.0;
+    portGroup.du = 1.0;
+    if (portSkip)
+    {
+        PortEcsGrid portGrid = PortEcsReadGrid(portHandle);
+        portSkip = portGrid.valid;
+        if (portSkip)
+            portGroup = PortEcsGroupMask((uboCloudLayerDynamicData.worldToCloud * vec4(0.0, 0.0, 0.0, 1.0)).xyz,
+                (uboCloudLayerDynamicData.worldToCloud * vec4(worldViewDir, 0.0)).xyz, distanceFromCamera,
+                distanceFromCamera + distanceToTravel, portGrid, innerCloudRadius, outerCloudRadius, portHandle);
+    }
+    for (int i = 0; i < MAX_RAYMARCHING_ITERATIONS; i++)
+    {
+        // Increase step sizes in the distance where it makes less impact to save performance
+
+@@ edit empty-cloud-space-march-skip Clouds/RaymarchCloud.comp
+@@ what took the clouds' empty steps without their density
+@@ needs empty-cloud-space-march
+@@ find
+        float cloudDensity = GetCloudDensity(rayPosition, planetPosition, innerCloudRadius, outerCloudRadius,
+@@ replace
+        // macOS port: Skip Empty Cloud Space, a step the group's map rules cloud out of has no density call: the step
+        // goes on as the game's own empty steps do (a branch around the call, cheaper here than leaving the step)
+        // (not the last step: the game moves its ray back to the march's end, but not distanceFromCamera)
+        bool portEmpty = portSkip && !lastStep && PortEcsGroupEmpty(portGroup, distanceFromCamera);
+        float cloudDensity = portEmpty ? 0.0 : GetCloudDensity(rayPosition, planetPosition, innerCloudRadius, outerCloudRadius,

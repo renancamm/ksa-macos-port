@@ -55,7 +55,9 @@ declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SH
 one to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
 without porting the game again. The edit that reads the clouds' light on surfaces with one trilinear lookup
 ([`../changes/`](../changes/README.md#cloud-light-on-surfacesedits)) tests `PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` (id
-902) likewise, false unless `simpler_cloud_light_on_surfaces` is on.
+902) likewise, false unless `simpler_cloud_light_on_surfaces` is on. The clouds' empty-space skip declares
+`PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, which the driver leaves alone: its hook switches the skip
+through the layer's own data.
 
 ### Descriptors
 
