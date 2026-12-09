@@ -132,7 +132,6 @@ public partial class Director
         // From the step's own time (this frame went a little past it): the frames after it fall on the same moments in
         // every run
         BackToStep();
-        FixedStepStart = _clock.Script;
         FixedFrame = 0;
         FrameHold.Begin();
         return true;

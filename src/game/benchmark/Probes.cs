@@ -557,6 +557,7 @@ internal sealed class FilmProbe(double every, ProbeContext context) : Probe
     private double _step;
     private (double From, double To)[] _windows = [];
     private bool _shots = true;
+    private int _missed;  // frames of this run's parity not recorded: the recording before still under way
 
     public override string Name => "film";
 
@@ -569,14 +570,40 @@ internal sealed class FilmProbe(double every, ProbeContext context) : Probe
     {
         _phase = (int)Host.Knob("dispatches", -1);
         _step = Host.Knob("step", 0);
-        _shots = Host.Knob("shots", 1) != 0;
-        _windows = (Host.Knob("windows") ?? "0:1e9").Split(',').Select(w => w.Split(':')).Select(w =>
-            (double.Parse(w[0], CultureInfo.InvariantCulture), double.Parse(w[1], CultureInfo.InvariantCulture))).ToArray();
+        _shots = Host.Knob("shots", true);
+        if (Windows(Host.Knob("windows") ?? "0:1e9") is { } windows)
+            _windows = windows;
+        else
+        {
+            Host.Error("film.windows takes <from>:<to>,... in seconds of the script's clock: no dispatches recorded");
+            _phase = -1;
+        }
         if (_phase is not (-1 or 0 or 1) || _phase >= 0 && _step <= 0 || _phase >= 0 && !DriverStats.Available)
         {
             Host.Error("film.dispatches needs 0 or 1, film.step (the @step of the frames recorded) and KSA Metal");
             _phase = -1;
         }
+    }
+
+    private static (double From, double To)[]? Windows(string text)
+    {
+        var windows = new List<(double, double)>();
+        foreach (var w in text.Split(','))
+        {
+            var ends = w.Split(':');
+            if (ends.Length != 2 || !double.TryParse(ends[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var from) ||
+                !double.TryParse(ends[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var to) || to < from)
+                return null;
+            windows.Add((from, to));
+        }
+        return windows.ToArray();
+    }
+
+    public override void PassEnded(PassKind kind, int pass)
+    {
+        if (_missed > 0)
+            Host.Error($"{_missed} frames' dispatches not recorded: the recording before was still under way");
+        _missed = 0;
     }
 
     public override void PassBegan(PassKind kind, int pass) => _pass++;
@@ -602,9 +629,14 @@ internal sealed class FilmProbe(double every, ProbeContext context) : Probe
         double recorded = script + _step;
         long frame = Director.FixedFrame + 1;
         ulong present = DriverStats.Read()?.Present ?? 0;
-        // The recording armed last ends at the present after the one it began at: never wait in a frame before that
-        if (frame % 2 != _phase || !_windows.Any(w => recorded >= w.From && recorded <= w.To) || _armed && present < _armedAt + 2)
+        if (frame % 2 != _phase || !_windows.Any(w => recorded >= w.From && recorded <= w.To))
             return;
+        // The recording armed last ends at the present after the one it began at: never wait in a frame before that
+        if (_armed && present < _armedAt + 2)
+        {
+            _missed++;
+            return;
+        }
         var waited = Stopwatch.StartNew();
         while (DriverStats.DispatchCaptureRunning() && waited.Elapsed.TotalSeconds < 30)
             Thread.Sleep(2);

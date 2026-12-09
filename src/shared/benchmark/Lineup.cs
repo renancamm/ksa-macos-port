@@ -200,8 +200,8 @@ public sealed class Lineup
                 errors.Add($"{s.Name}: nothing measured (no @measure)");
             if (s.Kind != Kind.Timed && s.Steps.Any(t => t.Words is ["@step", ..]))
                 errors.Add($"{s.Name}: @step is for timed scenarios");
-            if (s.Kind == Kind.Flight && s.Steps.Any(t => t.Words is ["@warp", ..] or ["@reset"]))
-                errors.Add($"{s.Name}: a flight keeps the game's clock at real time: no @warp or @reset");
+            if (s.Kind == Kind.Flight && s.Steps.Any(t => t.Words is ["@warp", ..] or ["@reset"] or ["@load", ..] or ["@time", ..]))
+                errors.Add($"{s.Name}: a flight keeps the game's clock at real time: no @warp, @reset, @load or @time");
         }
         foreach (var t in Tests)
             if (!Full.Contains(t.Name))

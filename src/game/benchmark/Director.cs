@@ -135,10 +135,9 @@ public partial class Director
     // The script's clock and the game's (Clock.cs), and the time of the step running on the script's clock
     private readonly Clock _clock = new();
     private double _stepAt;
-    // What the script's clock goes on by a frame while @step holds (0: the frame's own time), and the script's time it
-    // began at; the probes read them (a film's frames on the step's grid)
+    // What the script's clock goes on by a frame while @step holds (0: the frame's own time); the probes read it (a
+    // film's frames on the step's grid)
     internal static double FixedStep { get; private set; }
-    internal static double FixedStepStart { get; private set; }
     // The frames since the @step (the cloud upscaler's frame number while it holds: FrameHold)
     internal static long FixedFrame { get; private set; }
     private Phase _phase = Phase.Play;
@@ -188,7 +187,7 @@ public partial class Director
     private Director(RunPlan plan)
     {
         _plan = plan;
-        FixedStep = FixedStepStart = FixedFrame = 0;
+        FixedStep = FixedFrame = 0;
         _camera = new CameraOperator(_clock);
         _vehicles = new Vehicles(_camera);
         _camera.Watch(_vehicles);
@@ -773,7 +772,7 @@ public partial class Director
     // The run failed with an exception: what it switched on in the game and its driver, off again, whatever else fails
     public void Abandon()
     {
-        FixedStep = FixedStepStart = FixedFrame = 0;
+        FixedStep = FixedFrame = 0;
         try
         {
             CloseDrain();
@@ -816,7 +815,7 @@ public partial class Director
     // say why, and that it did not complete
     public void Stop(string why, bool failed = false)
     {
-        FixedStep = FixedStepStart = FixedFrame = 0;
+        FixedStep = FixedFrame = 0;
         if (Done)
             return;
         _events.Add(failed ? "error" : "stopped", ScenarioName ?? (_plan.Play.Here > 0 ? HereName : null), text: why);

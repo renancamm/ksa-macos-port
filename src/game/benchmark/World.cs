@@ -246,8 +246,10 @@ internal static class CloudHold
     // The layer's speed before the call when it was scaled, else null
     private static double3? Hold(CloudLayerRenderData layer)
     {
+        if (_jumped == 0)  // idle after the run: nothing more in a player's game
+            return null;
         double t = Universe.GetElapsedSeconds();
-        if (_jumped == 0 || t == 0)
+        if (t == 0)
             return null;
         double3 speed = layer.AngularRotationSpeed;
         _setSpeed!(layer, speed * ((t - _jumped) / t));
