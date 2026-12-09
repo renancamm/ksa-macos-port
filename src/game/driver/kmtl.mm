@@ -56,6 +56,14 @@ id<MTLLibrary> kmtlLibrary(id<MTLDevice> d, const char* source, MTLCompileOption
     return [d newLibraryWithSource:[NSString stringWithUTF8String:source] options:options error:error];
 }
 
+MTLCompileOptions* kmtlStageCompileOptions() {
+    MTLCompileOptions* o = [MTLCompileOptions new];
+    o.languageVersion = MTLLanguageVersion3_2;
+    o.mathMode = kmtlConfig().preciseMath ? MTLMathModeSafe : MTLMathModeFast;
+    o.preserveInvariance = YES;
+    return o;
+}
+
 std::vector<id<MTLComputePipelineState>> kmtlComputePipelines(id<MTLDevice> d, const char* source,
                                                               std::initializer_list<const char*> names, std::string* error) {
     std::vector<id<MTLComputePipelineState>> pipelines;
