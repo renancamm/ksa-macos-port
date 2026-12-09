@@ -143,7 +143,7 @@ public partial class Director
     // Whether the frame the next present shows is still one of this @step's frames: drawn after the director's next
     // turn, so no step due by then ends or restarts the @step, leaves the play or ends the section (the film records
     // its dispatches only then)
-    internal static bool StepGoesOn { get; private set; }
+    internal static bool FixedStepGoesOn { get; private set; }
     private Phase _phase = Phase.Play;
     private After _after;
     private string _shotName = "";
@@ -192,7 +192,7 @@ public partial class Director
     {
         _plan = plan;
         FixedStep = FixedFrame = 0;
-        StepGoesOn = false;
+        FixedStepGoesOn = false;
         _camera = new CameraOperator(_clock);
         _vehicles = new Vehicles(_camera);
         _camera.Watch(_vehicles);
@@ -433,7 +433,7 @@ public partial class Director
                 dt = FixedStep;
                 _clock.PlayFixed(dt);
                 FixedFrame++;
-                StepGoesOn = NoStepEndsNow();
+                FixedStepGoesOn = FixedStepGoesOnNext();
             }
             else
                 _clock.Play(dt, Live);
@@ -468,7 +468,7 @@ public partial class Director
     // Whether the steps due by the director's next turn (this frame's, run after the probes' Frame, and the next
     // frame's, at the clock one step on: the same sum) leave the @step's frames going on: none an @step, a step that
     // leaves the play (@sync, @shot) or one that starts a new world, and the section not over
-    private bool NoStepEndsNow()
+    private bool FixedStepGoesOnNext()
     {
         if (_section < 0)
             return false;
@@ -795,7 +795,7 @@ public partial class Director
     public void Abandon()
     {
         FixedStep = FixedFrame = 0;
-        StepGoesOn = false;
+        FixedStepGoesOn = false;
         try
         {
             CloseDrain();
@@ -839,7 +839,7 @@ public partial class Director
     public void Stop(string why, bool failed = false)
     {
         FixedStep = FixedFrame = 0;
-        StepGoesOn = false;
+        FixedStepGoesOn = false;
         if (Done)
             return;
         _events.Add(failed ? "error" : "stopped", ScenarioName ?? (_plan.Play.Here > 0 ? HereName : null), text: why);
