@@ -1,0 +1,50 @@
+# For Simpler Light Under Clouds, which the driver turns on with simpler_light_under_clouds: the light the clouds give
+# the ground, the sea and the vessels (the cloud lighting volumes' average and two direction volumes) is read with one
+# trilinear lookup a volume instead of the game's smooth tricubic filter (8 trilinear taps a volume, 24 a lit pixel).
+# The edits read PORT_SIMPLER_LIGHT_UNDER_CLOUDS, a specialization constant (id 902) true in the source, which the
+# driver sets to false while the row is off: the game's filter.
+
+@@ check light-under-clouds-uv Common/CloudLighting.glsl
+@@ what the light under clouds read with one trilinear lookup a volume
+@@ contains
+    GetTricubicSmoothTaps(volumeUV, volumeSize, p0, p1, lerpFactors);
+
+@@ edit light-under-clouds-switch Common/CloudLighting.glsl
+@@ what declared the switch for the simpler light under clouds
+@@ done-if PORT_SIMPLER_LIGHT_UNDER_CLOUDS
+@@ find
+#define CLOUD_LIGHTING_GLSL_INCLUDED
+@@ replace
+#define CLOUD_LIGHTING_GLSL_INCLUDED
+layout(constant_id = 902) const bool PORT_SIMPLER_LIGHT_UNDER_CLOUDS = true;  // macOS port
+
+@@ edit light-under-clouds-average Common/CloudLighting.glsl
+@@ what read the light under clouds with one trilinear lookup where the driver asks
+@@ needs light-under-clouds-switch light-under-clouds-uv
+@@ find
+    vec4 lightingAverage = SampleTricubicSmoothTaps(CLOUD_LIGHTING_AVERAGE_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors);
+@@ replace
+    // macOS port: Simpler Light Under Clouds, one trilinear lookup a volume where the driver asks
+    vec4 lightingAverage = PORT_SIMPLER_LIGHT_UNDER_CLOUDS
+        ? textureLod(sampler3D(CLOUD_LIGHTING_AVERAGE_TEXTURE, GLOBAL_CLAMP_SAMPLER), volumeUV, 0.0)
+        : SampleTricubicSmoothTaps(CLOUD_LIGHTING_AVERAGE_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors);
+
+@@ edit light-under-clouds-direction Common/CloudLighting.glsl
+@@ what read the light's direction under clouds with one trilinear lookup where the driver asks
+@@ needs light-under-clouds-switch light-under-clouds-uv
+@@ find
+    vec3 brightnessDirection = SampleTricubicSmoothTaps(CLOUD_LIGHT_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors).xyz;
+@@ replace
+    vec3 brightnessDirection = (PORT_SIMPLER_LIGHT_UNDER_CLOUDS  // macOS port
+        ? textureLod(sampler3D(CLOUD_LIGHT_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER), volumeUV, 0.0)
+        : SampleTricubicSmoothTaps(CLOUD_LIGHT_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors)).xyz;
+
+@@ edit light-under-clouds-occlusion Common/CloudLighting.glsl
+@@ what read the sky occlusion under clouds with one trilinear lookup where the driver asks
+@@ needs light-under-clouds-switch light-under-clouds-uv
+@@ find
+    vec3 occlusionDirection = SampleTricubicSmoothTaps(CLOUD_OCCLUSION_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors).xyz;
+@@ replace
+    vec3 occlusionDirection = (PORT_SIMPLER_LIGHT_UNDER_CLOUDS  // macOS port
+        ? textureLod(sampler3D(CLOUD_OCCLUSION_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER), volumeUV, 0.0)
+        : SampleTricubicSmoothTaps(CLOUD_OCCLUSION_DIRECTION_TEXTURE, GLOBAL_CLAMP_SAMPLER, p0, p1, lerpFactors)).xyz;

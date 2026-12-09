@@ -452,8 +452,8 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | Shader edit | What it does |
 |---|---|
 | [`baked-milky-way.edits`](features/baked-milky-way.edits) | Baked Milky Way: the dust clouds read from the strip `BakedMilkyWay` fills (with `port/BakedMilkyWay.cs`) |
-| [`cloud-light-on-surfaces.edits`](#cloud-light-on-surfacesedits) | Simpler Cloud Light on Surfaces: the clouds' light on surfaces in one trilinear lookup a volume, where the driver asks |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
+| [`light-under-clouds.edits`](#light-under-cloudsedits) | Simpler Light Under Clouds: the light under clouds in one trilinear lookup a volume, where the driver asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-shading.edits`](features/smoke-shading.edits) | Simpler Smoke Shading: the grid's passes and the march that reads it, which `SmokeShading` builds and dispatches |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
@@ -794,15 +794,15 @@ In the game, picking another Screen keeps the old one's Resolution and Refresh R
 the hook sets a size or rate the new screen lacks to its native size (else its desktop's) and its highest rate at that
 size.
 
-### `cloud-light-on-surfaces.edits`
+### `light-under-clouds.edits`
 
-**Row:** Simpler Cloud Light on Surfaces (`simpler_cloud_light_on_surfaces`) · **File:**
-[`cloud-light-on-surfaces.edits`](features/cloud-light-on-surfaces.edits)
+**Row:** Simpler Light Under Clouds (`simpler_light_under_clouds`) · **File:**
+[`light-under-clouds.edits`](features/light-under-clouds.edits)
 
 Every lit surface under the clouds (the terrain, the sea, vessels, buildings) reads the light the clouds give it from
 three cloud lighting volumes in `ApplyCloudLighting` (`Common/CloudLighting.glsl`), each with a smooth tricubic filter
 of 8 trilinear taps: 24 lookups a pixel. The edit reads each with one trilinear lookup where
-`PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` is true, which the driver leaves true only with the row on
+`PORT_SIMPLER_LIGHT_UNDER_CLOUDS` is true, which the driver leaves true only with the row on
 ([the driver](../driver/README.md#shaders)); off, the game's filter, without porting the game again.
 
 On an M5 at a fresh install's settings, Earth's cloud views, five games a side: the frame 1.1-1.7 ms (4-5 %) faster

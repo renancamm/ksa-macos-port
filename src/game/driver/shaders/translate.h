@@ -52,9 +52,10 @@ struct KCorpusEntry {
     bool hasSpec = false;
     KStageOptions options;
     // The settings that shape a translation, as they were when it was recorded (KSA_MTL_SHADER_CONSTANT_MEMORY,
-    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES, KSA_MTL_SHARED_SHADOW_SAMPLES, KSA_MTL_SIMPLER_CLOUD_LIGHT_ON_SURFACES,
+    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES, KSA_MTL_SHARED_SHADOW_SAMPLES, KSA_MTL_SIMPLER_LIGHT_UNDER_CLOUDS,
     // KSA_MTL_SPEC)
-    bool constantArgumentBuffers = true, unlitShadowSkip = true, sharedShadowSamples = true, simplerCloudLight = false;
+    bool constantArgumentBuffers = true, unlitShadowSkip = true, sharedShadowSamples = true;
+    bool simplerLightUnderClouds = false;
     std::string specPresets;
     KTranslated recorded;
 };

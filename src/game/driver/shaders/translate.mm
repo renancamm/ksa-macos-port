@@ -101,16 +101,17 @@ static ParsedIR sizeRuntimeArrays(const std::vector<uint32_t>& spirv, KPipelineL
 }
 
 // PORT_SKIP_UNLIT_SHADOWS and PORT_SHARED_SHADOW_TAPS, the specialization constants of the shadow edits
-// (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES
-// (src/game/changes/features/cloud-light-on-surfaces.edits): true in the source; off when their setting is
-static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901, kSimplerCloudLightConstant = 902;
+// (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_LIGHT_UNDER_CLOUDS
+// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is
+static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901,
+                      kSimplerLightUnderCloudsConstant = 902;
 
 // The edits' constants this configuration turns off
 static std::vector<uint32_t> switchesOff() {
     std::vector<uint32_t> off;
     if (!kmtlConfig().skipShadowsOnUnlitSides) off.push_back(kUnlitShadowSkipConstant);
     if (!kmtlConfig().sharedShadowSamples) off.push_back(kSharedShadowTapsConstant);
-    if (!kmtlConfig().simplerCloudLightOnSurfaces) off.push_back(kSimplerCloudLightConstant);
+    if (!kmtlConfig().simplerLightUnderClouds) off.push_back(kSimplerLightUnderCloudsConstant);
     return off;
 }
 
@@ -279,7 +280,7 @@ static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecial
         }
     }
 
-    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES=0, KSA_MTL_SHARED_SHADOW_SAMPLES=0, KSA_MTL_SIMPLER_CLOUD_LIGHT_ON_SURFACES unset:
+    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES=0, KSA_MTL_SHARED_SHADOW_SAMPLES=0, KSA_MTL_SIMPLER_LIGHT_UNDER_CLOUDS unset:
     // the edits read these constants
     for (uint32_t id : switchesOff())
         for (auto& sc : c.get_specialization_constants())
