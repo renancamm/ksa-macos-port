@@ -24,7 +24,9 @@
 # turns opaque, the light).
 
 @@ check smoke-shading-calls VolumetricTrail/RaymarchVolumetricTrail.comp
-@@ what Simpler Smoke Shading (the game's functions, buffers or camera fields it uses changed)
+@@ what the smoke's self-shadow worked out once a cell of a grid
+@@ contains
+layout(constant_id = 6) const int selfShadowSamplesSpecialization = 1;
 @@ contains
 float SampleDensity(vec3 position, float stepLength, vec3 planetPosition, int segmentBaseIndex, int voxelIndex,
     ivec2 voxelInfo, float segmentSelectionOffset, bool canSampleVolumeCache,

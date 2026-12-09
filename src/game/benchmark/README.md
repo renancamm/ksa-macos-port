@@ -274,7 +274,7 @@ game). `--on '<rule>'` adds one to `run`, `check`, `measure`, `profile` or `inve
 |---|---|---|
 | `frame>N ms` | a frame of a measured part took N ms or more | `moment`, `screenshot`, `passes`, `capture`, `stop` |
 | `broken` | a checkpoint's screenshot is 30 % pure white (with `investigate catch`, also far smaller or far more pure black than the clean run's) | `screenshot`, `passes`, `capture`, `stop` |
-| `checkpoint` | a checkpoint's screenshot is there | `screenshot`, `passes`, `capture` |
+| `checkpoint` | a checkpoint's screenshot is there | `screenshot`, `passes`, `capture`, `dispatches` |
 | `stuck` | the game is stuck (see [A run's record](#a-runs-record)); it stops whatever the rule says | `sample`, `stop` |
 | `gpu-error` | a command buffer failed: the GPU refuses the game's work from then on | `moment`, `screenshot`, `stop` |
 
@@ -284,6 +284,7 @@ game). `--on '<rule>'` adds one to `run`, `check`, `measure`, `profile` or `inve
 | `screenshot` | an image of a frame after it, in `caught/` |
 | `passes` | the driver's pass dump of the next frame, in `caught/<name>/` with `passes.txt` (about 40 MB) |
 | `capture` | an Xcode GPU frame capture of the next frame, `caught/<name>.gputrace` (20 GB free) |
+| `dispatches` | the driver's record of the next frame's dispatches of the compute pipelines the port setting `dispatch_capture` lists, raw, to run them again outside the game, in `caught/<name>.dispatches/` (10 GB free; at every screenshot only with places or `max N`) |
 | `sample` | macOS's `sample` of the game's threads for 5 s, in `stuck.txt` |
 | `stop` | the run ends there: stopped, or failed after a GPU error |
 
@@ -291,10 +292,10 @@ game). `--on '<rule>'` adds one to `run`, `check`, `measure`, `profile` or `inve
 `gpu-error`), so a warm-up's slow frames leave the measured passes theirs. Every run carries two rules, `frame>100ms:
 moment` and `stuck: sample, stop`; a rule of yours for the same condition takes the default's place. Each time a rule
 runs, a `trigger` event says which and why, and `benchmark.sh` prints those that did more than keep a moment. At a
-checkpoint the actions hold it until they are done (the dump first, then the capture, then the image, the work a slow
-frame started before them); after a frame the run plays on while they work, and a `stop` waits for them. Anything but a
-moment or a stop slows the game's frames: a part measured while one works leaves that pass's numbers, and the run gets a
-note (`disturbed`). After a GPU failure no pass dump or capture starts.
+checkpoint the actions hold it until they are done (the dump first, then the dispatches, then the capture, then the
+image, the work a slow frame started before them); after a frame the run plays on while they work, and a `stop` waits
+for them. Anything but a moment or a stop slows the game's frames: a part measured while one works leaves that pass's
+numbers, and the run gets a note (`disturbed`). After a GPU failure no pass dump or capture starts.
 
 ### Probes
 
@@ -369,7 +370,8 @@ the world to a new game's, and loads your game again at the end.
 ### The lineup
 
 The tests are a text file, [`lineup/benchmark.txt`](lineup/benchmark.txt), next to their vehicles (`lineup/vehicles/`,
-rockets and a capsule built for the tests) and their noise profiles (`lineup/noise/`): scenarios of steps timed in
+rockets and a capsule built for the tests), their noise profiles (`lineup/noise/`) and the saved games `@load` starts
+from (`lineup/saves/`, when there are any; else the game's own saves): scenarios of steps timed in
 seconds, each a console command or a directive of the benchmark's, and a `test` line for each test with the scenarios it
 plays. One parser reads it, [`../../shared/benchmark/Lineup.cs`](../../shared/benchmark/Lineup.cs), for the director,
 `benchmark.sh`, the Mac Port tab and the tests; it refuses a line it can't read, with its number. The directives are a
@@ -393,7 +395,7 @@ table when it starts. Around it:
 
 | Part | |
 |---|---|
-| `Clock.cs` | the script's clock and the game's. Just before the game works out each step of its simulation, the hooks call the director (a prefix on the game's `Universe.GetJobSimStep`), which gives that step the game's own limit (`Universe.LimitNextStep`): a flight's steps never pass the next checkpoint, a catch-up lands on its moment, and a views scenario's setup runs the same steps of the simulation on every Mac |
+| `Clock.cs` | the script's clock and the game's. Just before the game works out each step of its simulation, the hooks call the director (a prefix on the game's `Universe.GetJobSimStep`), which gives that step the game's own limit (`Universe.LimitNextStep`): a flight's steps never pass the next checkpoint, a catch-up lands on its moment, and a views scenario's setup runs the same steps of the simulation on every Mac; under `@step` it gives the step itself, to the script's game time of that frame |
 | `Camera.cs`, `Path.cs`, `Rig.cs` | the camera: its flights through the `@key` places (`Path.cs`), the vehicle camera that follows or watches a vehicle (`Rig.cs`), the cockpit and front views. The director places it after each frame; when the game's events at the start of the next one (a vehicle blown up or broken up, a docking) move the camera to what it follows next, the hooks call the director again before that frame is drawn (a postfix on the game's `InputEvents.ApplyInputEvents`), which puts it back |
 | `Vehicles.cs` | the vehicle directives: launch pads, flights, kittens, staging, explosions |
 | `Probes.cs`, `Memory.cs` | the [probes](#probes): their interface and loader, the `memory` probe, and those behind `investigate`'s `capture`, `film`, `camera-log` and `window`; one that works on a view holds its checkpoint until it is done |
@@ -401,7 +403,7 @@ table when it starts. Around it:
 | `Triggers.cs` | the run's [triggers](#triggers): every frame and after every checkpoint's screenshot, their conditions looked at and their actions run |
 | `GameProfilers.cs` | the game's own profilers, on while a run plays and read every frame into the run's store |
 | `GpuZones.cs` | the game's GPU zones for `profile`'s profiled pass (the driver splitting render passes at them) and encoders named after them for `trace`, `capture` and `hud` |
-| `World.cs` | a new game's world, its clouds put back to what a game starts with, and the sea's waves settled at once for a view standing still |
+| `World.cs` | a new game's world or a saved game (`@load`), its clouds put back to what a game starts with or held while `@time` moves the clock, the cloud upscaler's frame number fixed under `@step`, and the sea's waves settled at once for a view standing still |
 | `Explore.cs` | `explore`'s console command |
 | `Runs.cs` | the runs in the game: those `benchmark.sh` starts, those of the Mac Port tab, and its watchdog |
 

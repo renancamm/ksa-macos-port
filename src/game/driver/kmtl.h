@@ -125,8 +125,9 @@ struct KStallTimer {
 //
 // Threads and locks. The game calls in from several threads; Metal's completion handlers, Core Animation's presented
 // handlers and the driver's own threads (the pipeline workers, the shader prewarm's, the GPU clock's sampler, the
-// screenshot, pass dump and dispatch capture writers) run on threads of their own. A lock is taken only while every lock held is above it here (outermost
-// first); two locks on the same line are never held together:
+// screenshot and pass dump writers, the second also the watch's and the dispatch capture's) run on threads of their
+// own. A lock is taken only while every lock held is above it here (outermost first); two locks on the same line are
+// never held together:
 //   1. g_fr.m (presentation/framerate.mm)
 //   2. g_dyn.m (resources/dynamicresolution.mm)
 //   3. KQueue::submitMutex: every commit of recorded work (a submit, a present, a level change, a new image's clear)
@@ -137,13 +138,12 @@ struct KStallTimer {
 //   8. g_desc.m (resources/descriptor.mm)
 //   9. KDevice::residency.mutex
 //  10. g_dump.m (diagnostics/passdump.mm), g_cap.m (diagnostics/dispatchcapture.mm)
-//  11. the rest, under which nothing but the log's is taken: g_known.m (diagnostics/dispatchcapture.mm),
-//      g_pace.m, g_pace.latencyMutex
-//      (presentation/pacing.mm), g_hdr.m (presentation/hdr.mm), g_fr.samplesMutex (presentation/framerate.mm),
-//      g_ft.m (presentation/frametime.mm), g_drain.m (diagnostics/drain.mm), g_ts.m (commands/timestamps.mm),
-//      g_recent.m (shaders/shadercache.mm), g_accel.m (resources/accel.mm), KDevice::libraries.mutex and its
-//      entries' m, KDevice::fan.mutex, KDevice::tess.mutex, KInternalPipelines::m, KFence::m, KQueryPool::m,
-//      KPipeline::Pending::m
+//  11. the rest, under which nothing but the log's is taken: g_known.m (diagnostics/dispatchcapture.mm), g_pace.m,
+//      g_pace.latencyMutex (presentation/pacing.mm), g_hdr.m (presentation/hdr.mm), g_fr.samplesMutex
+//      (presentation/framerate.mm), g_ft.m (presentation/frametime.mm), g_drain.m (diagnostics/drain.mm), g_ts.m
+//      (commands/timestamps.mm), g_recent.m (shaders/shadercache.mm), g_accel.m (resources/accel.mm),
+//      KDevice::libraries.mutex and its entries' m, KDevice::fan.mutex, KDevice::tess.mutex, KInternalPipelines::m,
+//      KFence::m, KQueryPool::m, KPipeline::Pending::m
 //  12. the log's (kmtlLog), innermost: any of them may log
 // A handler takes only locks from 7 on, and holds the driver's state it uses by a shared pointer (KPresentState) or
 // a copy, never an object the game may destroy before the work completes (a KSwapchain, a KCommandBuffer); a fence
@@ -293,6 +293,8 @@ bool kmtlWriteFileAtomically(const std::string& path, const std::string& data);
 // kmtl.mm, for every compile of MSL source (the game's stages with their options, the driver's own kernels with
 // Metal's defaults: options nil): the library, nil with *error
 id<MTLLibrary> kmtlLibrary(id<MTLDevice> d, const char* source, MTLCompileOptions* options, NSError** error);
+// kmtl.mm: the options the game's stages are compiled with (pipelines/compile.mm; the dispatch capture names them)
+MTLCompileOptions* kmtlStageCompileOptions();
 // kmtl.mm, for the driver's own passes: compute pipelines from MSL source, one per function name (nil where it failed;
 // error: the first failure's); a private 2D texture; whether a texture is there with this size and format
 std::vector<id<MTLComputePipelineState>> kmtlComputePipelines(id<MTLDevice> d, const char* source,

@@ -72,10 +72,7 @@ static id<MTLLibrary> compileMSL(KDevice* dev, const std::string& msl, std::stri
         return entry->lib;
     }
     auto t0 = std::chrono::steady_clock::now();
-    MTLCompileOptions* o = [MTLCompileOptions new];
-    o.languageVersion = MTLLanguageVersion3_2;
-    o.mathMode = kmtlConfig().preciseMath ? MTLMathModeSafe : MTLMathModeFast;
-    o.preserveInvariance = YES;
+    MTLCompileOptions* o = kmtlStageCompileOptions();
     NSError* e = nil;
     id<MTLLibrary> lib = kmtlLibrary(dev->mtl, msl.c_str(), o, &e);
     g_compile.usCompile += usSince(t0);

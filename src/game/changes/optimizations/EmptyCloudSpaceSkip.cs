@@ -17,7 +17,7 @@ using RenderCore.Shaders;
 
 namespace KsaMetal.Hooks.Optimizations;
 
-// Skip Empty Cloud Space, skip_empty_cloud_space (port-settings.toml). The clouds' march takes 100 to 180 steps a ray
+// Skip Empty Cloud Space, skip_empty_cloud_space (port-settings.toml). The clouds' march takes 50 to 180 steps a ray
 // through a cloud layer, and most of them, nearly all before the first cloud the ray can meet, land where the layer's
 // coverage maps and shape alone rule cloud out; each still works out the coverage there.
 //
@@ -31,9 +31,11 @@ namespace KsaMetal.Hooks.Optimizations;
 // it: 0 until the first map is built. Not for a layer 3 km deep or less (Earth's high one), which the march crosses in
 // a few steps and doesn't ask. The map, its handle and its pipelines go with the layer's own (its Dispose and
 // DestroyPipelines, where the game frees its own), and sooner once no volume update has asked for the map in a while
-// (the camera has left for another world's clouds, or above them): about 25 MB a layer, held for the world in view
-// only. Each SIMD group of the march's rays asks the map once, for the stretches of distance its rays cross, and takes
-// the steps in a stretch the map rules cloud out of without their density. The same samples, the same image.
+// (the camera has left for another world's clouds, or above them), which a postfix on the game's frame (RenderGame,
+// RenderEditor) looks at once a frame: about 25 MB a layer, held for the world in view only, and the 9 MB the layers'
+// builds share while any map is held. Each SIMD group of the march's rays asks the map once, for the stretches of
+// distance its rays cross, and takes the steps in a stretch the map rules cloud out of without their density. The same
+// samples, the same image.
 [Hook(Phase.Default, Switch = nameof(Settings.SkipEmptyCloudSpace))]
 internal static class EmptyCloudSpaceSkip
 {
@@ -97,6 +99,9 @@ internal static class EmptyCloudSpaceSkip
             postfix: new HarmonyMethod(typeof(EmptyCloudSpaceSkip), nameof(DestroyPipelinesPostfix)));
         harmony.Patch(Find.Method(typeof(CloudLayerRenderData), nameof(CloudLayerRenderData.Dispose)),
             postfix: new HarmonyMethod(typeof(EmptyCloudSpaceSkip), nameof(DisposePostfix)));
+        foreach (var render in new[] { "RenderGame", "RenderEditor" })
+            harmony.Patch(Find.Method(typeof(Program), render),
+                postfix: new HarmonyMethod(typeof(EmptyCloudSpaceSkip), nameof(FramePostfix)));
         return "the clouds' march skips where no cloud can be";
     }
 
@@ -108,7 +113,19 @@ internal static class EmptyCloudSpaceSkip
             // The main view's map: another view's detail frame is centred on its own camera
             WriteHandle(__instance, inShaderSlot, frameIndex, !_failed && inShaderSlot == ViewportRegistry.MainViewport.ShaderSlot &&
                 _maps.TryGetValue(__instance, out var map) && map.Built ? map.Handle + 1 : 0f);
-            // After the write: a failure freeing a map leaves no copy naming it (a map taken now is freed frames later)
+        }
+        catch (Exception e)
+        {
+            _failed = true;
+            Hooks.Fail(nameof(EmptyCloudSpaceSkip), e);
+        }
+    }
+
+    // After the frame's commands, every handle of the frame written: a map taken now is freed frames later
+    private static void FramePostfix()
+    {
+        try
+        {
             Sweep();
         }
         catch (Exception e)
@@ -146,17 +163,21 @@ internal static class EmptyCloudSpaceSkip
 
     // Once a frame: the maps no volume update asked for in IdleFrames (the camera is in another world's clouds, or
     // above them) are taken from their layers, whose march then gets no handle and marches every step; freed once the
-    // frames in flight that could still read them are done. A layer asked for again gets a new map
+    // frames in flight that could still read them are done, and with the last of them the images the builds share. A
+    // layer asked for again gets a new map
     private static void Sweep()
     {
         ulong now = Program.FrameNumber;
-        if (_swept == now)
+        if (_raw == null || _swept == now)  // no map made since the last was freed
             return;
         _swept = now;
         List<CloudLayerRenderData>? idle = null;
+        int held = 0;
         foreach (var (layer, map) in _maps)
             if (now - map.Used > IdleFrames)
                 (idle ??= new()).Add(layer);
+            else
+                held++;
         if (idle != null)
             foreach (var layer in idle)
                 if (_maps.TryGetValue(layer, out var map))
@@ -170,6 +191,12 @@ internal static class EmptyCloudSpaceSkip
                 Free(_idle[i].Map);
                 _idle.RemoveAt(i);
             }
+        if (held == 0 && _idle.Count == 0)
+        {
+            _raw.Dispose();
+            _table!.Dispose();
+            _raw = _table = null;
+        }
     }
 
     private static void Free(LayerMap map)
@@ -238,18 +265,10 @@ internal static class EmptyCloudSpaceSkip
         }
         catch (Exception e)
         {
+            // A map the failed build left half made isn't read: the layers' data of this frame is written after the
+            // volumes' update (UpdateCommonFrameData), with no handle from now on
             _failed = true;
             Hooks.Fail(nameof(EmptyCloudSpaceSkip), e);
-            // This frame's data may hold a map the failed build left half made: the march marches every step
-            foreach (var layer in layersRenderData)
-                try
-                {
-                    WriteHandle(layer, inViewport.ShaderSlot, frameIndex, 0f);
-                }
-                catch (Exception)
-                {
-                    // the layer's data can't be reached: the march can't read a handle from it either
-                }
         }
     }
 
@@ -263,6 +282,9 @@ internal static class EmptyCloudSpaceSkip
                 ShaderCompilerResolve.GetCompileOptionsWithIncludeCallback());
             _reference = new ShaderReference();
             _setShader.Invoke(_reference, [_module]);
+        }
+        if (_raw == null)
+        {
             _raw = RenderImage.CreateColorStorage(renderer, "PortEmptyCloudSpace.Raw", new VkExtent2D(N, N), VkFormat.R32G32SFloat);
             _table = RenderImage.CreateColorStorage(renderer, "PortEmptyCloudSpace.Table", new VkExtent2D(128, 1024), VkFormat.R32G32SFloat);
         }

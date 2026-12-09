@@ -254,9 +254,9 @@ sun stays above it. Off, the top is 0 and every lookup is made, as in the game. 
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
 captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun beside five SRB columns), the same image
-bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four,
-the sixth even (an earlier build, with a lower top); the Mixed Test the same image and no change shown, the godrays
-there a small part of the frame. Same image. The hook skips when the godrays' data or `RenderGodrays` changed.
+bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four;
+the Mixed Test the same image and no change shown, the godrays there a small part of the frame. Same image. The hook
+skips when the godrays' data or `RenderGodrays` changed.
 
 ### `EmptyCloudSpaceSkip`
 
@@ -271,19 +271,23 @@ For each cloud layer more than 3 km deep (Earth's low one), the hook builds such
 with [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits)' passes: a grid of 1024 x 1024 columns round
 the camera, each with the heights cloud can reach there, from the coverage map's and the detail map's most cover over
 the column and the shape table, and a pyramid of them. It builds it again once the camera is 5 km from the grid's
-centre, and writes the map's bindless handle into the layer's per-frame data (`padding1`, which the game leaves at 0).
+centre, and writes the map's bindless handle + 1 into the layer's per-frame data (`padding1`, which the game leaves
+at 0; 0 is no map).
 In the march, each SIMD group of rays asks the map once, for 64 stretches of the distance they cross: a ball round the
 group's rays in each stretch, tested against the pyramid's cells under it. A step in a stretch the map rules out
 skips its density call, and goes on as the game's empty steps do. Every bound is on the safe side (the gathers spaced
 by the maps' own texel sizes, a column that would need too many counted as cloud anywhere), so the same steps find the
-same cloud. The map, its handle and its pipelines go with the layer's own.
+same cloud. The maps take about 25 MB a layer and 9 MB shared (about 35 MB on Earth), held for the world in view: a
+map no volume update has asked for in 600 frames (the camera in another world's clouds, or above them) is freed, and
+made again on return; the map, its handle and its pipelines also go with the layer's own.
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the march alone, replayed from five
 captured cloud views, the same image bit for bit, 0.3-1.1 ms faster in four views and 0.4 ms slower inside dense
-cloud. In the game, 5 games a side: 3-7 % faster frames in four cloud views (e3b 28.4 -> 26.5 ms), the view inside
-cloud unchanged; the Mixed Test the same image and no change shown. Same image. The edits are skipped when the
-march's steps or the density's tests changed; the specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904) set
-to 0 gives the game's march.
+cloud. In the game, 5 games a side: 3-7 % faster frames in four cloud views (the deck from above 28.4 -> 26.5 ms),
+the view inside cloud unchanged; the Mixed Test the same image and no change shown. Same image. The edits are skipped
+when the march's steps or the density's tests changed. The specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id
+904), which no setting changes, set to 0 with the driver's `spec` gives the game's march in the same pipeline, for a
+captured march replayed both ways.
 
 ### `SrbFlames`
 
@@ -448,8 +452,8 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | Shader edit | What it does |
 |---|---|
 | [`baked-milky-way.edits`](features/baked-milky-way.edits) | Baked Milky Way: the dust clouds read from the strip `BakedMilkyWay` fills (with `port/BakedMilkyWay.cs`) |
-| [`cloud-light-on-surfaces.edits`](#cloud-light-on-surfacesedits) | Simpler Cloud Light on Surfaces: the clouds' light on surfaces in one trilinear lookup a volume, where the driver asks |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
+| [`light-under-clouds.edits`](#light-under-cloudsedits) | Simpler Light Under Clouds: the light under clouds in one trilinear lookup a volume, where the driver asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-shading.edits`](features/smoke-shading.edits) | Simpler Smoke Shading: the grid's passes and the march that reads it, which `SmokeShading` builds and dispatches |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
@@ -583,7 +587,8 @@ with the game's own `DensityToLight`, only where there is gas in front of where 
 it there instead. A cell takes one light ray, and four where the first crosses thick gas: there one ray makes broad
 patches of light jump from frame to frame. The hook builds the passes from the march's shader and dispatches them before
 the march; the rest of the march (the gas, its steps, the flames' glow) is the game's. If the passes or the march fail
-to build or record, the game's own march takes over.
+to build or record, the game's own march takes over; if the driver leaves out a pass it can't translate, the march
+shades the smoke without its self-shadow.
 
 On an M5 at a fresh install's settings, five games a side: the ground cloud of a launch about 4.5 ms (7 %) faster, the
 explosion at 15 and 40 s 1.3 and 1.9 ms (3-4 %), the plume at 30 s 0.3 ms; the young plume at 15 s 0.9 ms (3 %)
@@ -789,15 +794,15 @@ In the game, picking another Screen keeps the old one's Resolution and Refresh R
 the hook sets a size or rate the new screen lacks to its native size (else its desktop's) and its highest rate at that
 size.
 
-### `cloud-light-on-surfaces.edits`
+### `light-under-clouds.edits`
 
-**Row:** Simpler Cloud Light on Surfaces (`simpler_cloud_light_on_surfaces`) · **File:**
-[`cloud-light-on-surfaces.edits`](features/cloud-light-on-surfaces.edits)
+**Row:** Simpler Light Under Clouds (`simpler_light_under_clouds`) · **File:**
+[`light-under-clouds.edits`](features/light-under-clouds.edits)
 
 Every lit surface under the clouds (the terrain, the sea, vessels, buildings) reads the light the clouds give it from
 three cloud lighting volumes in `ApplyCloudLighting` (`Common/CloudLighting.glsl`), each with a smooth tricubic filter
 of 8 trilinear taps: 24 lookups a pixel. The edit reads each with one trilinear lookup where
-`PORT_SIMPLER_CLOUD_LIGHT_ON_SURFACES` is true, which the driver leaves true only with the row on
+`PORT_SIMPLER_LIGHT_UNDER_CLOUDS` is true, which the driver leaves true only with the row on
 ([the driver](../driver/README.md#shaders)); off, the game's filter, without porting the game again.
 
 On an M5 at a fresh install's settings, Earth's cloud views, five games a side: the frame 1.1-1.7 ms (4-5 %) faster

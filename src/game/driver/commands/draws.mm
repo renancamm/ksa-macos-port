@@ -374,9 +374,9 @@ VKFN(void) vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y, 
     auto* cb = (KCommandBuffer*)commandBuffer;
     if (throttled(cb->bound.computePipeline)) return;
     if (!x || !y || !z || !kmtlFlushCompute(cb)) return;
-    // dispatch_capture: what it reads copied before it, its result after it; the copies end the encoder
+    // dispatch_capture: what it reads copied before it (in encoders of their own, the compute encoder open again
+    // after them), its result after it
     void* capture = kmtlDispatchCaptureRecording() ? kmtlDispatchCaptureBefore(cb, nullptr, 0) : nullptr;
-    if (capture && !kmtlFlushCompute(cb)) return kmtlDispatchCaptureCancel(capture);
     [cb->compute dispatchThreadgroups:MTLSizeMake(x, y, z) threadsPerThreadgroup:cb->bound.computePipeline->workgroup];
     if (capture) kmtlDispatchCaptureAfter(cb, capture, MTLSizeMake(x, y, z));
     dispatched(cb);
@@ -389,7 +389,6 @@ VKFN(void) vkCmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer,
     if (!kmtlFlushCompute(cb)) return;
     auto* buf = (KBuffer*)buffer;
     void* capture = kmtlDispatchCaptureRecording() ? kmtlDispatchCaptureBefore(cb, buf, offset) : nullptr;
-    if (capture && !kmtlFlushCompute(cb)) return kmtlDispatchCaptureCancel(capture);
     [cb->compute dispatchThreadgroupsWithIndirectBuffer:buf->mtl indirectBufferOffset:buf->offset + offset
                                   threadsPerThreadgroup:cb->bound.computePipeline->workgroup];
     if (capture) kmtlDispatchCaptureAfter(cb, capture, MTLSizeMake(0, 0, 0));

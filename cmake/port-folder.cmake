@@ -146,8 +146,8 @@ set(cli "${bin}/KsaMetal.Benchmark.Cli")
 port_folder_copy("${res}/Benchmark" "${bin}/KsaMetal.Benchmark/KsaMetal.Benchmark.dll"
     "${cli}/KsaMetal.Benchmark.Cli.dll" "${cli}/KsaPort.Common.dll" "${cli}/KsaMetal.Benchmark.Cli.deps.json"
     "${cli}/KsaMetal.Benchmark.Cli.runtimeconfig.json" "${PROJECT_SOURCE_DIR}/src/game/benchmark/lineup/benchmark.txt")
-# The vehicles' folders, the tests' noise profiles and the scenes' saves (@load), without what the checkout keeps hidden
-# in them
+# The vehicles' folders, the tests' noise profiles and the scenarios' saved games (@load), without what the checkout
+# keeps hidden in them
 install(CODE "file(COPY \"${PROJECT_SOURCE_DIR}/src/game/benchmark/lineup/vehicles\" \"${PROJECT_SOURCE_DIR}/src/game/benchmark/lineup/noise\"
     DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${res}/Benchmark\" PATTERN \".*\" EXCLUDE)
     if(EXISTS \"${PROJECT_SOURCE_DIR}/src/game/benchmark/lineup/saves\")

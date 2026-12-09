@@ -11,10 +11,10 @@
 //
 // Limits: the copies wait for all earlier work and hold back all later work, so the frame recorded runs less in
 // parallel than others. Contents past kBudgetBytes are left out, said in capture.json; the copies wait in shared memory
-// until the GPU is done with them and they are written. Sampled textures, samplers and
-// uniform buffers are copied once in a capture (one frame's dispatches share them, and a frame doesn't write them
-// between its dispatches of one pipeline as a rule); storage images and buffers before every dispatch. Texel buffers
-// and acceleration structures are named, not copied.
+// until the GPU is done with them and they are written. Sampled textures, samplers and uniform buffers are copied once
+// in a capture (one frame's dispatches share them), and again after a captured dispatch binds them as storage; storage
+// images and buffers before every dispatch. Texel buffers and acceleration structures are named, not copied. A file
+// that can't be written is a note in capture.json.
 
 #include "kmtl.h"
 #include <atomic>
@@ -32,7 +32,7 @@
 
 namespace {
 
-enum State { Idle, Armed, Recording, Writing };
+enum State { Idle, Armed, Recording, Writing, Closing };  // Closing: capture.json being written
 constexpr uint64_t kBudgetBytes = 4ull << 30;  // contents copied in one capture; past it, left out and said so
 constexpr int kLimitSeconds = 180, kOtherPresents = 8;
 
@@ -47,8 +47,9 @@ struct Known {
 };
 Known& g_known = *new Known;
 
-// A copy waiting for its command buffer: the staging buffer and its file
-struct Out { id<MTLBuffer> staging; std::string file; };
+// A copy waiting for its command buffer: the staging buffer, its file and the bytes copied into it (a staging buffer
+// is 16 bytes at least)
+struct Out { id<MTLBuffer> staging; std::string file; uint64_t bytes; };
 // Bytes the CPU has now (sets, push constants), written with the copies
 struct Bytes { std::string data, file; };
 
@@ -103,11 +104,6 @@ const std::set<uint64_t>& wanted() {
 }
 
 bool on() { return !wanted().empty(); }
-
-dispatch_queue_t writer() {
-    static dispatch_queue_t q = dispatch_queue_create("ksa-metal.dispatchcapture", DISPATCH_QUEUE_SERIAL);
-    return q;
-}
 
 std::string hex(uint64_t v) {
     char s[24];
@@ -191,14 +187,41 @@ const char* textureTypeName(MTLTextureType t) {
     return "other";
 }
 
-// One dispatch being recorded (between kmtlDispatchCaptureBefore and After)
+void finishIfDone();
+
+// A file of the capture that couldn't be written: a note in capture.json (on the writer queue, before the capture's
+// end)
+void noteUnwritten(const std::string& path, uint32_t session) {
+    KERR("dispatch capture: %s not written", path.c_str());
+    std::lock_guard<std::mutex> lock(g_cap.m);
+    if (session == g_cap.session) g_cap.notes.push_back(path.substr(path.rfind('/') + 1) + ": not written");
+}
+void write(const std::string& path, const void* data, size_t size, uint32_t session) {
+    if (!writeFile(path, data, size)) noteUnwritten(path, session);
+}
+
+// One dispatch being recorded (from kmtlDispatchCaptureBefore until its command buffer completes)
 struct Dispatch {
     uint32_t n = 0, session = 0;
+    bool written = false;             // its files written (its command buffer completed)
     std::string json;                 // its sets, push constants and pipeline
     std::vector<Out> outs;            // copies made for it
     std::vector<Bytes> bytes;         // CPU bytes to write
     struct Output { std::string ref; id<MTLBuffer> buffer; NSUInteger offset, size; id<MTLTexture> texture; };
     std::vector<Output> outputs;      // storage resources, copied again after it
+    // A command buffer recorded and never run (reset, or its pool destroyed) drops its handler and this with it: the
+    // capture stops waiting for it. On the writer queue, as the thread that drops it may hold any lock
+    ~Dispatch() {
+        if (written) return;
+        uint32_t n_ = n, session_ = session;
+        dispatch_async(kmtlPassDumpWriter(), ^{
+            std::lock_guard<std::mutex> lock(g_cap.m);
+            if (session_ != g_cap.session) return;
+            g_cap.notes.push_back("d" + std::to_string(n_) + ": its command buffer didn't run");
+            g_cap.writes--;
+            finishIfDone();
+        });
+    }
 };
 
 // A new ref (g_cap.m held)
@@ -220,9 +243,10 @@ id<MTLBuffer> staging(KDevice* dev, uint64_t bytes, const char** why) {
     return b;
 }
 
-// A texture's contents into a staging buffer by blit: its JSON object (the file's layout, or why it was left out)
+// A texture's contents into a staging buffer by blit: its JSON object (the file's layout, or why it was left out,
+// also in *leftOut)
 std::string copyTexture(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLTexture> t, const std::string& file,
-                        std::vector<Out>* outs) {
+                        std::vector<Out>* outs, std::string* leftOut = nullptr) {
     std::string o;
     field(o, "kind", quote("texture"));
     field(o, "textureType", quote(textureTypeName(t.textureType)));
@@ -251,6 +275,7 @@ std::string copyTexture(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLTexture
         }
     id<MTLBuffer> to = why ? nil : staging(dev, total, &why);
     if (why) {
+        if (leftOut) *leftOut = why;
         field(o, "leftOut", quote(why));
         return o + "}";
     }
@@ -277,13 +302,13 @@ std::string copyTexture(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLTexture
             off += lv.bytesPerImage * lv.d;
         }
     }
-    outs->push_back({to, file});
+    outs->push_back({to, file, total});
     return o + "]}";
 }
 
-// A buffer range's contents into a staging buffer by blit: its JSON object
+// A buffer range's contents into a staging buffer by blit: its JSON object (why it was left out also in *leftOut)
 std::string copyBuffer(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLBuffer> src, NSUInteger offset,
-                       NSUInteger size, const std::string& file, std::vector<Out>* outs) {
+                       NSUInteger size, const std::string& file, std::vector<Out>* outs, std::string* leftOut = nullptr) {
     std::string o;
     field(o, "kind", quote("buffer"));
     field(o, "bytes", num(size));
@@ -292,11 +317,12 @@ std::string copyBuffer(KDevice* dev, id<MTLBlitCommandEncoder> b, id<MTLBuffer> 
     const char* why = size == 0 ? "empty" : copy == 0 ? "under 4 bytes at the end of its memory" : nullptr;
     id<MTLBuffer> to = why ? nil : staging(dev, copy, &why);
     if (why) {
+        if (leftOut) *leftOut = why;
         field(o, "leftOut", quote(why));
         return o + "}";
     }
     [b copyFromBuffer:src sourceOffset:offset toBuffer:to destinationOffset:0 size:copy];
-    outs->push_back({to, file});
+    outs->push_back({to, file, copy});
     field(o, "file", quote(file));
     field(o, "copied", num(copy));
     return o + "}";
@@ -355,10 +381,18 @@ void finishIfDone() {
         first = false;
     }
     j += "\n  }\n}\n";
-    kmtlWriteFileAtomically(g_cap.dir + "/capture.json", j);
-    KLOG(0, "dispatch capture: %u dispatches, %" PRIu64 " MB in %s", g_cap.dispatches, g_cap.used.load() >> 20,
-         g_cap.dir.c_str());
-    g_cap.state = Idle;
+    // On the writer queue, after the files before it; the capture is Idle once it is written
+    std::string dir = g_cap.dir;
+    uint32_t session = g_cap.session, dispatches = g_cap.dispatches;
+    uint64_t mb = g_cap.used.load() >> 20;
+    g_cap.state = Closing;
+    dispatch_async(kmtlPassDumpWriter(), ^{
+        bool ok = kmtlWriteFileAtomically(dir + "/capture.json", j);
+        if (ok) KLOG(0, "dispatch capture: %u dispatches, %" PRIu64 " MB in %s", dispatches, mb, dir.c_str());
+        else KERR("dispatch capture: %s/capture.json not written", dir.c_str());
+        std::lock_guard<std::mutex> lock(g_cap.m);
+        if (session == g_cap.session) g_cap.state = Idle;
+    });
 }
 
 }  // namespace
@@ -366,7 +400,7 @@ void finishIfDone() {
 // ---------------------------------------------------------------------------------------------------------------
 // What the rest of the driver tells it
 
-bool kmtlDispatchCaptureWants(uint64_t moduleHash) { return on() && wanted().count(moduleHash); }
+bool kmtlDispatchCaptureWants(uint64_t moduleHash) { return wanted().count(moduleHash) != 0; }
 
 void kmtlDispatchCaptureNoteTexture(id<MTLTexture> t) {
     if (!t || !on()) return;
@@ -404,6 +438,11 @@ void kmtlDispatchCaptureAtPresent(KSwapchain* swapchain) {
 // ---------------------------------------------------------------------------------------------------------------
 // One dispatch
 
+namespace {
+Dispatch* record(KCommandBuffer* cb, id<MTLBlitCommandEncoder> b, KPipeline* p, uint64_t hash, const std::string& msl,
+                 const std::string& entry, KBuffer* indirect, VkDeviceSize indirectOffset);
+}
+
 void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceSize indirectOffset) {
     KPipeline* p = cb->bound.computePipeline;
     if (!p || p->profName.size() != 17 || p->profName[0] != 'c') return nullptr;
@@ -411,13 +450,59 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
     if (!wanted().count(hash)) return nullptr;
     const std::string& msl = p->captureSource;
     const std::string& entry = p->captureEntry;
+    {
+        std::lock_guard<std::mutex> lock(g_cap.m);
+        if (g_cap.state != Recording) return nullptr;
+        if (msl.empty()) {
+            std::string note = "c" + hex(hash) + ": no Metal source kept";
+            if (std::find(g_cap.notes.begin(), g_cap.notes.end(), note) == g_cap.notes.end()) g_cap.notes.push_back(note);
+            return nullptr;
+        }
+    }
+    // Everything before this dispatch done, then the copies, then everything after: the copies see what it reads. The
+    // encoder ends without g_cap.m held (ending a render pass may take the pass dump's lock)
+    cb->endEncoder();
+    kmtlFxBarrier(cb);
+    id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
+    b.label = @"dispatch capture";
+    Dispatch* d = record(cb, b, p, hash, msl, entry, indirect, indirectOffset);
+    [b endEncoding];
+    kmtlFxBarrier(cb);
+    kmtlFlushCompute(cb);  // a new encoder for the dispatch (its pipeline checked by the caller)
+    return d;
+}
+
+namespace {
+
+// A dispatch writes a buffer range or a texture (g_cap.m held): the shared copies of what it writes (a uniform range of
+// the same memory, a sampled view of the same texture) are made again where a later dispatch reads them
+void forgetShared(uint64_t memory, uint64_t offset, uint64_t size) {
+    for (auto it = g_cap.sharedBuffers.begin(); it != g_cap.sharedBuffers.end();) {
+        auto [m, o, n] = it->first;
+        if (m == memory && o < offset + size && offset < o + n) it = g_cap.sharedBuffers.erase(it);
+        else ++it;
+    }
+}
+id<MTLTexture> rootOf(id<MTLTexture> t) {
+    while (t.parentTexture) t = t.parentTexture;
+    return t;
+}
+void forgetShared(id<MTLTexture> written) {
+    id<MTLTexture> root = rootOf(written);
+    std::lock_guard<std::mutex> known(g_known.m);
+    for (auto it = g_cap.sharedTextures.begin(); it != g_cap.sharedTextures.end();) {
+        auto k = g_known.textures.find(it->first);
+        id<MTLTexture> t = k != g_known.textures.end() ? k->second.t : nil;
+        if (!t || rootOf(t) == root) it = g_cap.sharedTextures.erase(it);
+        else ++it;
+    }
+}
+
+// The dispatch's record and its copies, by blit encoder b; nullptr when the frame ended meanwhile
+Dispatch* record(KCommandBuffer* cb, id<MTLBlitCommandEncoder> b, KPipeline* p, uint64_t hash, const std::string& msl,
+                 const std::string& entry, KBuffer* indirect, VkDeviceSize indirectOffset) {
     std::lock_guard<std::mutex> lock(g_cap.m);
     if (g_cap.state != Recording) return nullptr;
-    if (msl.empty()) {
-        std::string note = "c" + hex(hash) + ": no Metal source kept";
-        if (std::find(g_cap.notes.begin(), g_cap.notes.end(), note) == g_cap.notes.end()) g_cap.notes.push_back(note);
-        return nullptr;
-    }
     auto* d = new Dispatch();
     d->n = g_cap.dispatches++;
     d->session = g_cap.session;
@@ -430,22 +515,20 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
         int k = ++g_cap.specializations[hash];
         std::string name = "c" + hex(hash) + (k > 1 ? "_" + std::to_string(k) : "");
         src = g_cap.sources.emplace(msl, name).first;
-        writeFile(g_cap.dir + "/" + name + ".metal", msl.data(), msl.size());
+        std::string path = g_cap.dir + "/" + name + ".metal", text = msl;
+        uint32_t session = d->session;
+        dispatch_async(kmtlPassDumpWriter(), ^{ write(path, text.data(), text.size(), session); });
     }
     const std::string pipelineName = src->second;
 
-    // Everything before this dispatch done, then the copies, then everything after: the copies see what it reads
-    cb->endEncoder();
-    kmtlFxBarrier(cb);
-    id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
-    b.label = @"dispatch capture";
-
+    MTLCompileOptions* options = kmtlStageCompileOptions();
     field(d->json, "pipeline", quote(pipelineName));
     field(d->json, "source", quote(pipelineName + ".metal"));
     field(d->json, "entry", quote(entry));
-    field(d->json, "languageVersion", quote("3.2"));
-    field(d->json, "fastMath", kmtlConfig().preciseMath ? "false" : "true");
-    field(d->json, "preserveInvariance", "true");
+    field(d->json, "languageVersion", quote(std::to_string((unsigned)options.languageVersion >> 16) + "." +
+                                            std::to_string((unsigned)options.languageVersion & 0xffff)));
+    field(d->json, "fastMath", options.mathMode == MTLMathModeFast ? "true" : "false");
+    field(d->json, "preserveInvariance", options.preserveInvariance ? "true" : "false");
     field(d->json, "functionConstants", quote("defaults"));
     MTLSize wg = p->workgroup;
     field(d->json, "threadsPerThreadgroup", "[" + num(wg.width) + ", " + num(wg.height) + ", " + num(wg.depth) + "]");
@@ -512,6 +595,7 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
                     NSUInteger size = std::min<NSUInteger>(sizes[slot], (NSUInteger)m->size - offset);
                     bool storage = isStorage(kb.type);
                     auto key = std::make_tuple((uint64_t)m->whole.gpuAddress, (uint64_t)offset, (uint64_t)size);
+                    if (storage) forgetShared(std::get<0>(key), offset, size);
                     auto it = storage ? g_cap.sharedBuffers.end() : g_cap.sharedBuffers.find(key);
                     std::string ref;
                     if (it != g_cap.sharedBuffers.end()) ref = it->second;
@@ -531,6 +615,7 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
                     }
                     if (!t) { element(i, "a texture the capture doesn't know", "note"); continue; }
                     bool storage = isStorage(kb.type);
+                    if (storage) forgetShared(t);
                     auto it = storage ? g_cap.sharedTextures.end() : g_cap.sharedTextures.find(v);
                     std::string ref;
                     if (it != g_cap.sharedTextures.end()) ref = it->second;
@@ -579,10 +664,10 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
         d->json += "]}";
     }
     d->json += "]";
-    [b endEncoding];
-    kmtlFxBarrier(cb);
     return d;
 }
+
+}  // namespace
 
 void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgroups) {
     auto* d = (Dispatch*)handle;
@@ -603,10 +688,11 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     std::set<std::string> done;
     for (auto& o : d->outputs) {
         if (!done.insert(o.ref).second) continue;
-        std::string file = o.ref + "_after_" + dn + ".bin", obj;
+        std::string file = o.ref + "_after_" + dn + ".bin", why;
         std::vector<Out> outs;
-        obj = o.texture ? copyTexture(dev, b, o.texture, file, &outs)
-                        : copyBuffer(dev, b, o.buffer, o.offset, o.size, file, &outs);
+        if (o.texture) copyTexture(dev, b, o.texture, file, &outs, &why);
+        else copyBuffer(dev, b, o.buffer, o.offset, o.size, file, &outs, &why);
+        if (!why.empty()) g_cap.notes.push_back(dn + ": " + o.ref + "'s result left out: " + why);
         d->outs.insert(d->outs.end(), outs.begin(), outs.end());
         d->json += std::string(first ? "" : ", ") + quote(o.ref) + ": " + quote(outs.empty() ? "" : file);
         first = false;
@@ -616,35 +702,25 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     kmtlFxBarrier(cb);
     std::string dir = g_cap.dir;
     std::shared_ptr<Dispatch> keep(d);
-    [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        bool failed = done.status == MTLCommandBufferStatusError;
-        dispatch_async(writer(), ^{
+    [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+        bool failed = completed.status == MTLCommandBufferStatusError;
+        dispatch_async(kmtlPassDumpWriter(), ^{
+            uint32_t session = keep->session;
             if (!failed)
-                for (auto& o : keep->outs) writeFile(dir + "/" + o.file, o.staging.contents, o.staging.length);
-            for (auto& by : keep->bytes) writeFile(dir + "/" + by.file, by.data.data(), by.data.size());
+                for (auto& o : keep->outs) write(dir + "/" + o.file, o.staging.contents, o.bytes, session);
+            for (auto& by : keep->bytes) write(dir + "/" + by.file, by.data.data(), by.data.size(), session);
             std::string json = keep->json;
             if (failed) json.insert(json.size() - 2, ",\n  \"failed\": \"its command buffer failed: no contents\"");
-            kmtlWriteFileAtomically(dir + "/d" + std::to_string(keep->n) + ".json", json);
+            std::string path = dir + "/d" + std::to_string(keep->n) + ".json";
+            if (!kmtlWriteFileAtomically(path, json)) noteUnwritten(path, session);
             keep->outs.clear();
+            keep->written = true;
             std::lock_guard<std::mutex> l(g_cap.m);
-            if (keep->session != g_cap.session) return;
+            if (session != g_cap.session) return;
             g_cap.writes--;
             finishIfDone();
         });
     }];
-}
-
-// A dispatch captured before it that didn't run: nothing of it written
-void kmtlDispatchCaptureCancel(void* handle) {
-    auto* d = (Dispatch*)handle;
-    if (!d) return;
-    std::lock_guard<std::mutex> lock(g_cap.m);
-    if (d->session == g_cap.session) {
-        g_cap.notes.push_back("d" + std::to_string(d->n) + ": its dispatch didn't run");
-        g_cap.writes--;
-        finishIfDone();
-    }
-    delete d;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -671,8 +747,12 @@ KMTL_EXPORT bool ksaMtlDispatchCapture(const char* dir) {
     g_cap.specializations.clear();
     g_cap.notes.clear();
     g_cap.started = std::chrono::steady_clock::now();
-    [[NSFileManager defaultManager] createDirectoryAtPath:@(dir) withIntermediateDirectories:YES attributes:nil
-                                                    error:nil];
+    NSError* error = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:@(dir) withIntermediateDirectories:YES attributes:nil
+                                                         error:&error]) {
+        KERR("dispatch capture: no folder %s: %s", dir, error.localizedDescription.UTF8String ?: "");
+        return false;
+    }
     g_cap.state = Armed;
     return true;
 }

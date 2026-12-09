@@ -47,6 +47,7 @@ internal static class Tests
             ("the list of runs", ListOfRuns),
             ("the terminal's layout", Layout),
             ("the tests' script", Script),
+            ("what a scenario's kind refuses", ScenarioKinds),
             ("the run's store", Store),
             ("the driver's drain", Drain),
             ("the game's zones", ZoneSums),
@@ -710,6 +711,9 @@ internal static class Tests
                      ("scenario a flight\nscenario a views\n", ":2: scenario a twice"),
                      ("test t a b\nscenario a flight\n0 @shot x\nscenario b views\n0 @shot y\n", "test t mixes kinds"),
                      ("scenario a flight\n0 @shot x\nscenario b flight\n0 @shot x\n", "screenshot x in a and b"),
+                     ("scenario a timed\n0 @step\n", ":2: @step <seconds>"),
+                     ("scenario a views\n0 @load\n", ":2: @load <save>"),
+                     ("scenario a views\n0 @time 1 2\n", ":2: @time <hours>|~<hours>"),
                  })
         {
             try
@@ -722,6 +726,18 @@ internal static class Tests
                 Check(e.Message.Contains(says, StringComparison.Ordinal), $"refused with '{says}': {e.Message}");
             }
         }
+    }
+
+    // What a lineup's checks refuse in a scenario of a kind
+    private static void ScenarioKinds()
+    {
+        foreach (var (text, says) in new[]
+                 {
+                     ("scenario a views\n0 @step 0.02\n1 @shot x\n", "a: @step is for timed scenarios"),
+                     ("scenario a flight\n0 @load s\n1 @measure m 1\n", "a: a flight keeps the game's clock at real time"),
+                     ("scenario a flight\n0 @time 6\n1 @measure m 1\n", "a: a flight keeps the game's clock at real time"),
+                 })
+            Check(Lineup.Parse(text, "t.txt").Validate().Any(e => e.Contains(says, StringComparison.Ordinal)), $"refused: {says}");
     }
 
     // Mann-Whitney U, Cliff's delta and the ratio's interval against values worked out by hand
@@ -1251,7 +1267,7 @@ internal static class Tests
                      ("frame>50ms moment", "a rule is"), ("frame>0ms: moment", "more than 0 ms"), ("warp: stop", "no condition 'warp'"),
                      ("frame>50ms: dance", "no action 'dance'"), ("frame>50ms: sample", "frame>50ms can't sample"),
                      ("checkpoint: stop", "checkpoint can't stop"), ("stuck: max 2", "no action"), ("broken: passes, max 0", "max takes"),
-                     ("frame>50ms: 1", "no action '1'"),
+                     ("frame>50ms: 1", "no action '1'"), ("frame>50ms: dispatches", "frame>50ms can't dispatches"),
                  })
         {
             try
