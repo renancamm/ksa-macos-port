@@ -532,6 +532,7 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 | [`CloudLightSamples`](#cloudlightsamples) | Fewer Cloud Light Samples | takes one light sample at each cloud step |
 | [`SmokeSteps`](#smokesteps) | Fewer Smoke Steps | takes larger steps through smoke and explosion gas |
 | [`SmokeShading`](#smokeshading) | Simpler Smoke Shading | works out the smoke's self-shadow once a cell of a coarse grid |
+| [`OrbitAmbientOcclusion`](#orbitambientocclusion) | No Orbit Ambient Occlusion | leaves out ambient occlusion in orbit with no vessel close by |
 | [`CloudShadows`](#cloudshadows) | Fewer Cloud Shadow Updates | refreshes a quarter of the cloud shadow slices a frame |
 | [`DebrisSettle`](#debrissettle) | Debris Settles in Warp | settles pieces nobody flies, which hold warp back |
 | [`SkyLighting`](#skylighting) | Fewer Sky Lighting Updates | filters the sky's light every fourth frame |
@@ -692,6 +693,22 @@ at 30 s 0.3 ms; the young plume at 15 s up to 0.9 ms (3 %) slower, the extra lig
 glow are the game's; its shading is a little smoother (the billows' fine self-shadow). Filmed at 1:1, the explosion and
 the plume change from frame to frame as much as the game's own films do, the ground cloud's light 0-11 % more over its
 stretches.
+
+### `OrbitAmbientOcclusion`
+
+**Row:** No Orbit Ambient Occlusion (`no_orbit_ambient_occlusion`) · **File:**
+[`OrbitAmbientOcclusion.cs`](features/OrbitAmbientOcclusion.cs)
+
+The game's ambient occlusion (FidelityFX CACAO, five passes over the screen) runs wherever the camera is, also from
+orbit, where all it reaches is terrain hundreds of kilometres below. With the camera between 100 km and 80,000 km
+above the body it is near (past that the game names no nearby body) and no vessel within 5 km of it, the hook takes
+the game's own path for a frame without ambient occlusion (its orthographic case): the output marked invalid, so the
+shaders read the neutral texture, and no passes. A vessel close by keeps its shading.
+
+On an M5 at Quality, 5 sessions a side: 0.8-1.0 ms (4-11 %) a frame from 400 km to 36,000 km, the GPU's energy a frame
+14-15 % lower from 10,000 km out; at 200 km, where the cloud volumes take the frame, no change measured. The image
+changes very little: 0.05-0.1 % of the pixels at 400 km, small creases in the land a little lighter, and none to see
+from 2,000 km out.
 
 ### `CloudShadows`
 
