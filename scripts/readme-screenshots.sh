@@ -3,13 +3,12 @@
 # Performance HUD, and the game's settings open on the Mac Port tab with the Quality card just clicked, in the
 # installed app at the settings below, on a fresh install's, in a 1280x800 window, muted, without the Welcome popup.
 # The benchmark plays its readme scenario (src/game/benchmark/lineup/benchmark.txt) with the window tool, which takes a
-# picture of the game's window at each view once the HUD's frame rate has settled; this script makes PNGs of them in
-# .github/images/.
+# picture of the game's window 5 s after each view's screenshot; this script makes PNGs of them in .github/images/.
 #
 # Usage: scripts/readme-screenshots.sh [--app <path>]
 #   Needs the port folder (./build.sh --install first, so that the app's benchmark has the readme scenario), the display
 #   awake, and the Screen Recording permission for the terminal that runs it (System Settings > Privacy & Security >
-#   Screen & System Audio Recording). The game takes over the screen for about five minutes.
+#   Screen & System Audio Recording). The game takes over the screen for about two minutes.
 set -eo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -25,24 +24,23 @@ done
 [ -x "${OUT}/benchmark.sh" ] || die "no port folder: run ./build.sh --install first."
 [ -d "${APP}" ] || die "no app at ${APP}."
 
-# The game's settings: the Quality card's, on a fresh install's, with MetalFX Temporal at a Render Scale of 80 % and no
-# Steady Frame Rate (the card's own), so that the HUD shows 60 FPS or more. Held at full load, an M5's GPU clocks down
-# over the 90 s it holds each view (about 1,600 to 1,400 MHz), and the view's GPU time rises with it: at a Render Scale
-# of 90 % it ends at 17.5 ms, over the 16.7 ms of 60 FPS; at 80 % at about 16 ms. The card picked last is Game
-# Defaults, so that the scenario's click turns Quality's card gold: a click on the card the settings are based on
-# leaves it as it is. The tab's picture then shows Quality's values as pending changes.
-SETTINGS=(--defaults --tab-preset quality --port upscaling=metalfx --port render_scale=0.8
-    --port preset=game_defaults)
+# The game's settings: the Quality card's, on a fresh install's, with MetalFX Temporal and Steady Frame Rate at 60.
+# Lower Rate Under Heavy Load is off: the view takes about 17 ms of an M5's GPU, at the edge of the 16.7 ms of 60 FPS,
+# and the rate would step down to 40. The picture comes 5 s after the screenshot: the HUD shows about 59 FPS. Held
+# longer at full load, the GPU clocks down (about 1,600 to 1,400 MHz over 90 s) and the view slows to about 53 FPS.
+# The card picked last is Game Defaults, so that the scenario's click turns Quality's card gold: a click on the card
+# the settings are based on leaves it as it is. The tab's picture then shows Quality's values as pending changes.
+SETTINGS=(--defaults --tab-preset quality --port upscaling=metalfx --port steady_frame_rate=60
+    --port lower_rate_under_heavy_load=false --port preset=game_defaults)
 
 IMAGES="${REPO}/.github/images"
 LOG="${BUILD}/readme-screenshots.log"
 mkdir -p "${IMAGES}" "${BUILD}"
 
-# 90 s at each view before its picture: the HUD's frame rate is a long average (the benchmark README, probe window).
 step "Playing the README's views in ${APP}"
 "${OUT}/benchmark.sh" investigate window boot macport --app "${APP}" "${SETTINGS[@]}" \
     --set 'mode="Windowed"' --set width=1280 --set height=800 --set masterVolume=0 --set welcomePopup=false \
-    --port metal_performance_hud=true --knob window.settle=90 2>&1 | tee "${LOG}" || warn "the run had problems: ${LOG}"
+    --port metal_performance_hud=true 2>&1 | tee "${LOG}" || warn "the run had problems: ${LOG}"
 pictures="$(sed -n 's/^.*Window: \(.*\) (a picture of.*$/\1/p' "${LOG}" | tail -1)"
 [ -d "${pictures}" ] || die "the run left no pictures of the window (${LOG})."
 
