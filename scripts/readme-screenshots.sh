@@ -25,12 +25,14 @@ done
 [ -x "${OUT}/benchmark.sh" ] || die "no port folder: run ./build.sh --install first."
 [ -d "${APP}" ] || die "no app at ${APP}."
 
-# The game's settings, on a fresh install's. The card picked last is Game Defaults, so that the scenario's click turns
-# Quality's card gold: a click on the card the settings are based on leaves it as it is. The tab's picture then shows
-# Quality's values as pending changes. Lower Rate Under Heavy Load is off: the view takes about 16 ms of the GPU on an
-# M5, too close to 60's frame time for the rate to stay at 60 with it on.
-SETTINGS=(--defaults --tab-preset quality --port upscaling=metalfx --port steady_frame_rate=60
-    --port lower_rate_under_heavy_load=false --port preset=game_defaults)
+# The game's settings: the Quality card's, on a fresh install's, with MetalFX Temporal at a Render Scale of 80 % and no
+# Steady Frame Rate (the card's own), so that the HUD shows 60 FPS or more. Held at full load, an M5's GPU clocks down
+# over the 90 s it holds each view (about 1,600 to 1,400 MHz), and the view's GPU time rises with it: at a Render Scale
+# of 90 % it ends at 17.5 ms, over the 16.7 ms of 60 FPS; at 80 % at about 16 ms. The card picked last is Game
+# Defaults, so that the scenario's click turns Quality's card gold: a click on the card the settings are based on
+# leaves it as it is. The tab's picture then shows Quality's values as pending changes.
+SETTINGS=(--defaults --tab-preset quality --port upscaling=metalfx --port render_scale=0.8
+    --port preset=game_defaults)
 
 IMAGES="${REPO}/.github/images"
 LOG="${BUILD}/readme-screenshots.log"
