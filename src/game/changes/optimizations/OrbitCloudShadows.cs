@@ -20,19 +20,17 @@ namespace KsaMetal.Hooks.Optimizations;
 // OrbitAmbientSlices a frame and the lighting volume's 4 slices once every OrbitLightingInterval calls, its blend
 // weight standing for that many (as Fewer Cloud Shadow Updates does). While the whole region the volumes cover, out to
 // the camera's horizon and the clouds' beyond it, is so deep in the night that neither the sun nor the twilight sky
-// reaches it (the sun more than twice the atmosphere's own horizon below every point's horizon, with Margin to spare),
-// only a full rebuild: no light there for the volumes to hold. After a resample, a full rebuild asked for (Lighter Warp
-// Cloud Shadows may skip it), and on coming into orbit from the night, from below OrbitAltitude or from faster warp,
-// the game's own counts come back for one sweep of each volume (StartBurst), so a region the volumes newly cover is
-// filled as fast as the game fills it; a full rebuild that happens ends the sweep. Fewer Cloud Shadow Updates leaves
-// the volumes to this hook while it leads.
+// reaches it (CloudNight), only a full rebuild: no light there for the volumes to hold. After a resample, a full
+// rebuild asked for (Lighter Warp Cloud Shadows may skip it), and on coming into orbit from the night, from below
+// OrbitAltitude or from faster warp, the game's own counts come back for one sweep of each volume (StartBurst), so a
+// region the volumes newly cover is filled as fast as the game fills it; a full rebuild that happens ends the sweep.
+// Fewer Cloud Shadow Updates leaves the volumes to this hook while it leads.
 // The game has one cloud shadow volume (CloudRenderer's), so the state is static.
 [Hook(Phase.Default, Switch = nameof(Settings.LighterOrbitCloudShadows))]
 internal static class OrbitCloudShadows
 {
     private const double OrbitAltitude = 100_000.0;  // metres above the mean radius
     private const double MaxWarp = 10.0;
-    private const double Margin = 5.0 * Math.PI / 180.0;
     private const int OrbitSlices = 2, OrbitAmbientSlices = 1, OrbitLightingInterval = 16;
     private const int GameSlices = 24, GameAmbientSlices = 8, GameLightingSlices = 4;
     private const int DirectKind = 0, AmbientKind = 1, LightingKind = 2;
@@ -78,25 +76,9 @@ internal static class OrbitCloudShadows
 
     private static Mode ModeFor(CloudLayerRenderData[] layers, AtmosphericBody body, double3 camera)
     {
-        double radius = body.MeanRadius, distance = camera.Length();
-        if (distance - radius < OrbitAltitude || Universe.SimulationSpeed > MaxWarp || layers.Length == 0)
+        if (camera.Length() - body.MeanRadius < OrbitAltitude || Universe.SimulationSpeed > MaxWarp || layers.Length == 0)
             return Mode.Game;
-        var sun = Universe.CurrentSystem?.GetWorldSun();
-        var atmosphere = body.BodyTemplate.AtmosphereReference;
-        if (sun == null || atmosphere == null)
-            return Mode.Orbit;
-        double cloudTop = 0.0;
-        foreach (var layer in layers)
-            cloudTop = Math.Max(cloudTop, layer.TopRadius);
-        double atmosphereTop = radius + (double)atmosphere.Visual.Height;
-        // The volumes' reach: the camera's horizon, then the clouds' horizon beyond it (GetShadowVolumeDistanceFromPlanet)
-        double reach = Math.Acos(radius / distance) + Math.Acos(Math.Min(radius / cloudTop, 1.0));
-        // A point lit by the sun or by a sunlit sky above its horizon: the sun at most twice the atmosphere's horizon
-        // below its own horizon
-        double twilight = 2.0 * Math.Acos(Math.Min(radius / atmosphereTop, 1.0));
-        double3 toSun = double3.NormalizeOrZero(sun.GetPositionEcl() - body.GetPositionEcl());
-        double fromSun = Math.Acos(Math.Clamp(double3.Dot(double3.NormalizeOrZero(camera), toSun), -1.0, 1.0));
-        return fromSun - reach > Math.PI / 2 + twilight + Margin ? Mode.Night : Mode.Orbit;
+        return CloudNight.Covers(body, layers, camera) ? Mode.Night : Mode.Orbit;
     }
 
     // MoveVolume returns false both when the volume stays and when it resampled; a resample or a full rebuild swaps

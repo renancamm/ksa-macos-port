@@ -166,6 +166,7 @@ gives both the same bytes with a zero after them.
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
+| [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds while only the deep night side is in view |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -309,6 +310,34 @@ rebuild asked for in orbit (`WarpCloudShadows` may skip it), and on coming into 
 or from faster warp, the game's own counts come back for one sweep of each volume, so a region newly covered fills as
 fast as the game fills it; a full rebuild ends the sweep. While it leads, `CloudShadows` leaves the counts and the
 lighting calls to it.
+
+### `UnlitCloudsSkip`
+
+**Row:** Skip Unlit Clouds (`skip_unlit_clouds`) · **File:** [`UnlitCloudsSkip.cs`](optimizations/UnlitCloudsSkip.cs)
+
+Below the clouds' orbit transition (Earth's 1,500 km) the clouds' march (`RaymarchCloud.comp`) and their upscaling
+run whatever the light, also over the night side, where the clouds come out black: the sun's light reaches no cloud past the planet's shadow line, and deep
+in the night neither the sky around a cloud nor the air between it and the eye is lit. What a cloud there hides is
+the night side, as dark, but for the stars beyond the planet's edge, which the clouds along it dim, and what glows
+under them: the game's lights (a vessel's lights, an engine's plume and the light it casts, an explosion) and vessels'
+own glowing parts (windows, status lights).
+
+The hook skips the layers' march (`CloudRenderer.RenderCloudLayers`) while:
+
+- the camera is above the clouds (seen from there the game draws the aurora and the airglow after them);
+- every cloud it can see, out to its horizon and the clouds' beyond it, is that deep in the night: the sun more than
+  twice the atmosphere's own horizon below each one's horizon, with 5 degrees to spare (`CloudNight`, which
+  `OrbitCloudShadows` shares);
+- the rays through the view's four corners all meet the planet, so its edge is out of view;
+- every light of the view, with its range, and every vessel stays 10 km above the cloud tops;
+- no rocket smoke is drawn, which shares the clouds' upscaler.
+
+That is the game's own path for a frame without clouds, which skips their upscaling and their place on the screen
+too. Their data moves on each frame, and the upscaler's history starts again on the first frame drawn.
+
+On an M5 at Quality under the sun's antipode, 4 sessions a side: 2.2 ms (23 %) a frame looking down from 400 km,
+2.3 ms at 40 km just above the clouds; GPU energy down as much. The same image, bit for bit; views with the planet's
+edge, short of the bound or at the terminator unchanged.
 
 ### `SrbFlames`
 
