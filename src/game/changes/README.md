@@ -178,6 +178,7 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`opaque-ocean.edits`](#opaque-oceanedits) | the ocean's refraction only where light comes through the water: the same image |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
@@ -480,6 +481,17 @@ off views over the sea and of the rocket's liftoff.
 The second skips that noise deep inside a cloud, where the step that carves the cloud's edges with it gives its largest
 value whatever the noise is; the samples the clouds' lighting takes towards the sun often lie there. It takes another
 4-7 % off the same views.
+
+### `opaque-ocean.edits`
+
+**Row:** none (always on) · **File:** [`opaque-ocean.edits`](optimizations/opaque-ocean.edits)
+
+The ocean adds what lies behind the water times its transmittance, which its depth sets and which the shore filter
+takes to 0 from 10 to 20 km up, where the depth is unreliable. The refraction still read the scene's depth five or six
+times and the colour behind once wherever the transmittance is 0: every pixel of the ocean seen from 20 km or higher,
+and deep water from anywhere. The edit makes the search and the read only where some light comes through, with the
+same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame wherever the sea is in view from 200 to
+36,000 km, 0.6 ms (3 %) over the open sea from 1 km and from 15 km.
 
 ## Features
 
