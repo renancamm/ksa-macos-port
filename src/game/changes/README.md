@@ -165,6 +165,7 @@ gives both the same bytes with a zero after them.
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
+| [`OrbitCloudShadowRefresh`](#orbitcloudshadowrefresh) | Orbit Cloud Shadow Refresh | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -288,6 +289,26 @@ the view inside cloud unchanged; the Mixed Test the same image and no change sho
 when the march's steps or the density's tests changed. The specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id
 904), which no setting changes, set to 0 with the driver's `spec` gives the game's march in the same pipeline, for a
 captured march replayed both ways.
+
+### `OrbitCloudShadowRefresh`
+
+**Row:** Orbit Cloud Shadow Refresh (`orbit_cloud_shadow_refresh`) · **File:**
+[`OrbitCloudShadowRefresh.cs`](optimizations/OrbitCloudShadowRefresh.cs)
+
+Below 1,500 km the game refreshes its cloud volumes every frame, as near the ground: 24 of each layer's 256 shadow
+volume slices, 8 of its ambient volume's and 4 of the cloud lighting volume's 128 (`CloudShadowVolume`). What they
+hold follows the clouds and the sun, not the camera: the volumes turn with the clouds and are resampled only once the
+camera has moved a fifth of their reach (`MoveVolume`, about once a minute in low orbit), and from orbit a texel is
+kilometres wide.
+
+With the camera more than 100 km up and warp at most x10, the hook refreshes 2 and 1 slices a frame and the lighting
+volume's 4 slices once in 16 calls, its blend weight standing for 16 (as `CloudShadows` does for 4). While the whole
+region the volumes cover, out to the camera's horizon and the clouds' beyond it, is so deep in the night that neither
+the sun nor a sunlit sky reaches it, only a full rebuild is: the volumes hold no light there. After a resample or a
+rebuild asked for in orbit (`WarpCloudShadows` may skip it), and on coming into orbit from the night, from lower down
+or from faster warp, the game's own counts come back for one sweep of each volume, so a region newly covered fills as
+fast as the game fills it; a full rebuild ends the sweep. While it leads, `CloudShadows` leaves the counts and the
+lighting calls to it.
 
 ### `SrbFlames`
 
@@ -612,7 +633,8 @@ blends with the weight four calls in a row would add up to, which keeps the 10 s
 
 The lighting volumes' pass goes from 0.44-0.60 ms a frame to 0.10-0.15 ms (KSA 5901, Mixed at the game's defaults: the
 frame 2 % faster in the kitten and cockpit views). Both volumes converge to the same image; the shadows take about 4
-times longer to follow moving clouds and the sun.
+times longer to follow moving clouds and the sun. In orbit, Orbit Cloud Shadow Refresh decides the refresh instead
+([`OrbitCloudShadowRefresh`](#orbitcloudshadowrefresh)).
 
 ### `DebrisSettle`
 
