@@ -20,7 +20,7 @@ namespace KsaMetal.Hooks.Features;
 // 95 % of the way in 10 s when each slice comes round every 32 frames; a call that goes through stands for four, so
 // its weight is the one four calls in a row would add up to, 1 - (1 - w)^4: the cloud light's blend keeps the game's
 // 10 s, though each slice comes round 4 times less often. Both volumes converge to the same image; the shadows take
-// about 4 times longer to follow moving clouds and the sun. While Orbit Cloud Shadow Refresh leads (in orbit), its
+// about 4 times longer to follow moving clouds and the sun. While Lighter Orbit Cloud Shadows leads (in orbit), its
 // counts and lighting calls are the ones that count: the lighting calls all go through here, at their own weight.
 [Hook(Phase.Default, Switch = nameof(Settings.FewerCloudShadowUpdates))]
 internal static class CloudShadows
@@ -63,7 +63,7 @@ internal static class CloudShadows
     // false skips the call: the volumes keep their content and the next slice waits for the next call that goes through
     private static bool LightingPrefix(CloudShadowVolume __instance)
     {
-        if (_fullRebuild(__instance) || Optimizations.OrbitCloudShadowRefresh.Leads)
+        if (_fullRebuild(__instance) || Optimizations.OrbitCloudShadows.Leads)
             return true;
         var calls = LightingCalls.GetValue(__instance, _ => new StrongBox<int>());
         return calls.Value++ % LightingInterval == 0;
@@ -81,5 +81,5 @@ internal static class CloudShadows
 
     // The weight of one call that stands for LightingInterval frames: 1 stays 1 (above x100 warp the game overwrites)
     private static float Spread(float weight) =>
-        Optimizations.OrbitCloudShadowRefresh.Leads ? weight : 1f - MathF.Pow(1f - weight, LightingInterval);
+        Optimizations.OrbitCloudShadows.Leads ? weight : 1f - MathF.Pow(1f - weight, LightingInterval);
 }

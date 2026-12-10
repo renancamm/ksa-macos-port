@@ -9,7 +9,7 @@ using KSA.Atmosphere.Rendering;
 
 namespace KsaMetal.Hooks.Optimizations;
 
-// Orbit Cloud Shadow Refresh, orbit_cloud_shadow_refresh (port-settings.toml). Below 1,500 km the game refreshes its
+// Lighter Orbit Cloud Shadows, lighter_orbit_cloud_shadows (port-settings.toml). Below 1,500 km the game refreshes its
 // cloud volumes every frame: 24 of the 256 slices of each cloud layer's shadow volume (the sun's light through the
 // clouds), 8 of its ambient volume and 4 of the 128 of the cloud lighting volume (CloudShadowVolume.UpdateVolumeDensity,
 // UpdateLightingVolumes), about 2.5-3 ms of an M5's frame in low orbit at Quality. What they hold follows the clouds
@@ -27,8 +27,8 @@ namespace KsaMetal.Hooks.Optimizations;
 // filled as fast as the game fills it; a full rebuild that happens ends the sweep. Fewer Cloud Shadow Updates leaves
 // the volumes to this hook while it leads.
 // The game has one cloud shadow volume (CloudRenderer's), so the state is static.
-[Hook(Phase.Default, Switch = nameof(Settings.OrbitCloudShadowRefresh))]
-internal static class OrbitCloudShadowRefresh
+[Hook(Phase.Default, Switch = nameof(Settings.LighterOrbitCloudShadows))]
+internal static class OrbitCloudShadows
 {
     private const double OrbitAltitude = 100_000.0;  // metres above the mean radius
     private const double MaxWarp = 10.0;
@@ -51,15 +51,16 @@ internal static class OrbitCloudShadowRefresh
         _useFlip = AccessTools.FieldRefAccess<CloudShadowVolume, bool>(
             Find.Field(typeof(CloudShadowVolume), "_shadowVolumeUseFlip"));
         harmony.Patch(Find.Method(typeof(CloudShadowVolume), "UpdateVolumes"),
-            prefix: new HarmonyMethod(typeof(OrbitCloudShadowRefresh), nameof(UpdatePrefix)));
+            prefix: new HarmonyMethod(typeof(OrbitCloudShadows), nameof(UpdatePrefix)));
         harmony.Patch(Find.Method(typeof(CloudShadowVolume), "MoveVolume"),
-            prefix: new HarmonyMethod(typeof(OrbitCloudShadowRefresh), nameof(MovePrefix)),
+            prefix: new HarmonyMethod(typeof(OrbitCloudShadows), nameof(MovePrefix)),
             // First: the flip as the game left it, before Lighter Warp Cloud Shadows takes back a rebuild it skips
-            postfix: new HarmonyMethod(typeof(OrbitCloudShadowRefresh), nameof(MovePostfix)) { priority = Priority.First });
+            postfix: new HarmonyMethod(typeof(OrbitCloudShadows), nameof(MovePostfix))
+                { priority = Priority.First });
         harmony.Patch(Find.Method(typeof(CloudShadowVolume), "UpdateVolumeDensity"),
-            transpiler: new HarmonyMethod(typeof(OrbitCloudShadowRefresh), nameof(DensityTranspiler)));
+            transpiler: new HarmonyMethod(typeof(OrbitCloudShadows), nameof(DensityTranspiler)));
         harmony.Patch(Find.Method(typeof(CloudShadowVolume), "UpdateLightingVolumes"),
-            transpiler: new HarmonyMethod(typeof(OrbitCloudShadowRefresh), nameof(LightingTranspiler)));
+            transpiler: new HarmonyMethod(typeof(OrbitCloudShadows), nameof(LightingTranspiler)));
         return "on";
     }
 
@@ -129,7 +130,7 @@ internal static class OrbitCloudShadowRefresh
         var weight = Find.Method(typeof(CloudShadowVolume), "GetLightingBlendWeight");
         int call = Find.Once(code, c => c.Calls(weight), "GetLightingBlendWeight's call");
         code.Insert(call + 1, new CodeInstruction(OpCodes.Call,
-            AccessTools.Method(typeof(OrbitCloudShadowRefresh), nameof(Spread))));
+            AccessTools.Method(typeof(OrbitCloudShadows), nameof(Spread))));
         return code;
     }
 
@@ -140,7 +141,7 @@ internal static class OrbitCloudShadowRefresh
             .Where(i => code[i].LoadsConstant(full) && code[i + 1].IsStloc()).ToList();
         if (at.Count != kinds.Length)
             throw new Skip($"the full count {full} before a store found {at.Count} times");
-        var count = AccessTools.Method(typeof(OrbitCloudShadowRefresh), nameof(Count));
+        var count = AccessTools.Method(typeof(OrbitCloudShadows), nameof(Count));
         for (int k = kinds.Length - 1; k >= 0; k--)
         {
             int store = at[k] + 1;

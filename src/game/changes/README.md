@@ -165,7 +165,7 @@ gives both the same bytes with a zero after them.
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
-| [`OrbitCloudShadowRefresh`](#orbitcloudshadowrefresh) | Orbit Cloud Shadow Refresh | refreshes the cloud volumes less often in orbit, not at all deep in the night |
+| [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -290,10 +290,10 @@ when the march's steps or the density's tests changed. The specialization consta
 904), which no setting changes, set to 0 with the driver's `spec` gives the game's march in the same pipeline, for a
 captured march replayed both ways.
 
-### `OrbitCloudShadowRefresh`
+### `OrbitCloudShadows`
 
-**Row:** Orbit Cloud Shadow Refresh (`orbit_cloud_shadow_refresh`) · **File:**
-[`OrbitCloudShadowRefresh.cs`](optimizations/OrbitCloudShadowRefresh.cs)
+**Row:** Lighter Orbit Cloud Shadows (`lighter_orbit_cloud_shadows`) · **File:**
+[`OrbitCloudShadows.cs`](optimizations/OrbitCloudShadows.cs)
 
 Below 1,500 km the game refreshes its cloud volumes every frame, as near the ground: 24 of each layer's 256 shadow
 volume slices, 8 of its ambient volume's and 4 of the cloud lighting volume's 128 (`CloudShadowVolume`). What they
@@ -633,8 +633,8 @@ blends with the weight four calls in a row would add up to, which keeps the 10 s
 
 The lighting volumes' pass goes from 0.44-0.60 ms a frame to 0.10-0.15 ms (KSA 5901, Mixed at the game's defaults: the
 frame 2 % faster in the kitten and cockpit views). Both volumes converge to the same image; the shadows take about 4
-times longer to follow moving clouds and the sun. In orbit, Orbit Cloud Shadow Refresh decides the refresh instead
-([`OrbitCloudShadowRefresh`](#orbitcloudshadowrefresh)).
+times longer to follow moving clouds and the sun. In orbit, Lighter Orbit Cloud Shadows decides the refresh instead
+([`OrbitCloudShadows`](#orbitcloudshadows)).
 
 ### `DebrisSettle`
 
