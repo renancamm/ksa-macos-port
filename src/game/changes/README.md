@@ -181,6 +181,7 @@ gives both the same bytes with a zero after them.
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
 | [`opaque-ocean.edits`](#opaque-oceanedits) | the ocean's refraction only where light comes through the water: the same image |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
+| [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
@@ -498,6 +499,16 @@ off views over the sea and of the rocket's liftoff.
 The second skips that noise deep inside a cloud, where the step that carves the cloud's edges with it gives its largest
 value whatever the noise is; the samples the clouds' lighting takes towards the sun often lie there. It takes another
 4-7 % off the same views.
+
+### `far-terrain.edits`
+
+**Row:** none (always on) · **File:** [`far-terrain.edits`](optimizations/far-terrain.edits)
+
+The terrain blends up to four materials a pixel from their textures, a height and three maps each read on two planes,
+and fades that detail in with the camera's distance: on Earth it is gone from 3,000 km out. There each material's
+colour is the planet's colour map and its normal and maps go in times zero, yet every texture was still read. The edit
+skips the reads where the detail is gone and adds the colour map at each material's weight, with the same image. On
+an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views unchanged.
 
 ### `opaque-ocean.edits`
 
