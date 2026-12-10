@@ -87,6 +87,8 @@ skip_unused_overlays | bool | true | | restart | hooks:OverlaySkip | | | | Skip 
 skip_unused_ocean_blending | bool | true | | restart | hooks:OceanBlendingSkip | | | | Skip Unused Ocean Blending | Below 9 km, skips a step of drawing the ocean that only views from higher up need.
 skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShadowsSkip | | | | Skip Godray Terrain Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. A little faster with godrays in view.
 skip_empty_cloud_space | bool | true | | restart | hooks:EmptyCloudSpaceSkip | | | | Skip Empty Cloud Space | Clouds skip the empty air around them, from a map of where cloud can be. Faster in views across open sky.
+lighter_orbit_cloud_shadows | bool | true | | restart | hooks:OrbitCloudShadows | | | | Lighter Orbit Cloud Shadows | In orbit, refreshes the clouds' shadows and light less often, and not at all deep in the night. Faster in orbit.
+skip_unlit_clouds | bool | true | | restart | hooks:UnlitCloudsSkip | | | | Skip Unlit Clouds | Skips drawing clouds over the deep night side, where they show black. Faster in orbit at night.
 skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | Skip Hidden Crew Portraits | Draws the crew panel's portraits only while the panel is open.
 shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.

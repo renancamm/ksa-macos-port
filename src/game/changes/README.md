@@ -165,6 +165,8 @@ gives both the same bytes with a zero after them.
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
+| [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
+| [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds over the deep night side |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -180,6 +182,7 @@ gives both the same bytes with a zero after them.
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
+| [`unlit-clouds.edits`](optimizations/unlit-clouds.edits) | Skip Unlit Clouds: the march skips a pixel whose ray lies deep in the night, past the bound `UnlitCloudsSkip` writes |
 | [`unlit-shadows.edits`](#unlit-shadowsedits) | Skip Shadows on Unlit Sides and Shared Shadow Samples, which the driver turns off with `skip_shadows_on_unlit_sides` and `shared_shadow_samples` |
 
 ### `TerrainCache`
@@ -288,6 +291,58 @@ the view inside cloud unchanged; the Mixed Test the same image and no change sho
 when the march's steps or the density's tests changed. The specialization constant `PORT_SKIP_EMPTY_CLOUD_SPACE` (id
 904), which no setting changes, set to 0 with the driver's `spec` gives the game's march in the same pipeline, for a
 captured march replayed both ways.
+
+### `OrbitCloudShadows`
+
+**Row:** Lighter Orbit Cloud Shadows (`lighter_orbit_cloud_shadows`) · **File:**
+[`OrbitCloudShadows.cs`](optimizations/OrbitCloudShadows.cs)
+
+Below 1,500 km the game refreshes its cloud volumes every frame, as near the ground: 24 of each layer's 256 shadow
+volume slices, 8 of its ambient volume's and 4 of the cloud lighting volume's 128 (`CloudShadowVolume`). What they
+hold follows the clouds and the sun, not the camera: the volumes turn with the clouds and are resampled only once the
+camera has moved a fifth of their reach (`MoveVolume`, about once a minute in low orbit), and from orbit a texel is
+kilometres wide.
+
+With the camera more than 100 km up and warp at most x10, the hook refreshes 2 and 1 slices a frame and the lighting
+volume's 4 slices once in 16 calls, its blend weight standing for 16 (as `CloudShadows` does for 4). While the whole
+region the volumes cover, out to the camera's horizon and the clouds' beyond it, is so deep in the night that neither
+the sun nor a sunlit sky reaches it, only a full rebuild is: the volumes hold no light there. After a resample or a
+rebuild asked for in orbit (`WarpCloudShadows` may skip it), and on coming into orbit from the night, from lower down
+or from faster warp, the game's own counts come back for one sweep of each volume, so a region newly covered fills as
+fast as the game fills it; a full rebuild ends the sweep. While it leads, `CloudShadows` leaves the counts and the
+lighting calls to it.
+
+### `UnlitCloudsSkip`
+
+**Row:** Skip Unlit Clouds (`skip_unlit_clouds`) · **File:** [`UnlitCloudsSkip.cs`](optimizations/UnlitCloudsSkip.cs)
+
+Below the clouds' orbit transition (Earth's 1,500 km) the clouds' march (`RaymarchCloud.comp`) and their upscaling
+run whatever the light, also over the night side, where the clouds come out black: the sun's light reaches no cloud past the planet's shadow line, and deep
+in the night neither the sky around a cloud nor the air between it and the eye is lit. What a cloud there hides is
+the night side, as dark, but for the stars beyond the planet's edge, which the clouds along it dim, and what glows
+under them: the game's lights (a vessel's lights, an engine's plume and the light it casts, an explosion) and vessels'
+own glowing parts (windows, status lights).
+
+While the camera is above the clouds and every light of the view, with its range, and every vessel stays 10 km
+above the cloud tops (seen from there the game draws the aurora and the airglow after the clouds), the hook hands the
+march a bound past the shadow line: the highest cloud's or the atmosphere top's horizon and twice the atmosphere's,
+with 5 degrees to spare, beyond which neither the sun nor a sunlit sky reaches the air, the ground or the clouds
+(`CloudNight`, which `OrbitCloudShadows` shares). It writes the bound into the layer's per-frame data (`padding0`,
+which the game leaves at 0; 0 is none), and the port's shader edit
+([`unlit-clouds.edits`](optimizations/unlit-clouds.edits)) skips the march for each pixel whose ray, from where it
+enters the atmosphere to the ground, lies past it, but not within four upscaling blocks of the planet's edge, which
+the upscaler builds the pixels beyond it from. When the whole view is past the bound (the rays through the view's
+four corners meet the planet and the whole cap within the camera's horizon is past it), the hook skips the layers' march
+(`CloudRenderer.RenderCloudLayers`) itself: the game's own path for a frame without clouds, which skips their
+upscaling and their place on the screen too. Their data moves on each frame, and the upscaler's history starts again
+on the first frame drawn. Neither while rocket smoke is drawn, which shares the clouds' upscaler. The edits are skipped
+when the clouds' light or outputs changed.
+
+On an M5 at Quality under the sun's antipode, 4 sessions a side: 2.2 ms (23 %) a frame looking down from 400 km,
+2.3 ms at 40 km just above the clouds; GPU energy down as much; the same image, bit for bit. With the planet's edge in
+view, 0.4 ms (3 %) deep in the night, where the clouds along the edge are most of the march, and 1.5 ms (12 %) at
+135 degrees from the sun; the pixels along the edge differ only as much as from run to run. The terminator
+unchanged.
 
 ### `SrbFlames`
 
@@ -612,7 +667,8 @@ blends with the weight four calls in a row would add up to, which keeps the 10 s
 
 The lighting volumes' pass goes from 0.44-0.60 ms a frame to 0.10-0.15 ms (KSA 5901, Mixed at the game's defaults: the
 frame 2 % faster in the kitten and cockpit views). Both volumes converge to the same image; the shadows take about 4
-times longer to follow moving clouds and the sun.
+times longer to follow moving clouds and the sun. In orbit, Lighter Orbit Cloud Shadows decides the refresh instead
+([`OrbitCloudShadows`](#orbitcloudshadows)).
 
 ### `DebrisSettle`
 
