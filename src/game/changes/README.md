@@ -167,6 +167,7 @@ gives both the same bytes with a zero after them.
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds over the deep night side |
+| [`UnseenSunBloomSkip`](#unseensunbloomskip) | Skip Unseen Sun Bloom | skips the sun's glow and lens flare with the sun behind the camera |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -344,6 +345,22 @@ On an M5 at Quality under the sun's antipode, 4 sessions a side: 2.2 ms (23 %) a
 view, 0.4 ms (3 %) deep in the night, where the clouds along the edge are most of the march, and 1.5 ms (12 %) at
 135 degrees from the sun; the pixels along the edge differ only as much as from run to run. The terminator
 unchanged.
+
+### `UnseenSunBloomSkip`
+
+**Row:** Skip Unseen Sun Bloom (`skip_unseen_sun_bloom`) · **File:**
+[`UnseenSunBloomSkip.cs`](optimizations/UnseenSunBloomSkip.cs)
+
+The sun bloom draws the sun's glow, its spokes and the lens flare's orbs over each view in four passes, three of them
+over the whole screen, wherever the sun is. Every colour they add is a multiple of how much the camera looks toward the
+sun (the flare data's `SunDot`, a cosine clamped at 0), so with the sun 90 degrees or more from where the camera looks
+they add zeros. The hook skips the passes then, reading `SunDot` where the GPU reads it. Nothing else reads what they
+write, and with the sun ahead of the camera, even off the screen, the game's glow and orbs are drawn as before. Only
+with the game's own blur option (the others are a debug window's); the hook skips when the shader lines the
+equivalence rests on changed.
+
+On an M5 at Quality, 5 sessions a side: 0.6-0.8 ms (3-8 %) a frame in every orbit view with the sun behind the camera,
+the same image; the views with the sun ahead unchanged.
 
 ### `SrbFlames`
 
