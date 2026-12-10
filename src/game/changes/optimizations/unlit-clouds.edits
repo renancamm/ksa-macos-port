@@ -1,0 +1,78 @@
+# For Skip Unlit Clouds (the hooks' UnlitCloudsSkip.cs). Deep in the night a cloud comes out black: no sunlight
+# reaches it past the planet's shadow line, and no air it or the eye can see is lit. Seen from above the clouds, a
+# pixel whose ray goes on to the ground there shows the night side, as dark, with or without the cloud, and the march
+# skips it as it skips a pixel without cloud. The hooks write the bound into the layer's per-frame padding0: minus the
+# sine of the angle past the shadow line beyond which no light reaches the air, the ground or the clouds (0, the
+# game's, skips nothing), only while the camera is above the clouds and no light or vessel is near them. The ray's
+# whole stretch in the air, from where it enters the atmosphere to the ground, must be past it: the night past a bound
+# is a cone from the planet's centre, so a stretch whose ends are in it is too. Not within four upscaling blocks of
+# the planet's edge, where the upscaler builds the pixels beyond it, before the stars, from these; not with rocket
+# smoke drawn (it shares the clouds' targets). The checks hold the clouds' light to the sun, the sky and the air the
+# bound counts: a KSA version that lit them otherwise keeps the game's march.
+
+@@ check unlit-clouds-light Clouds/RaymarchCloud.comp
+@@ what the clouds' light from the sun, the sky and the air, which the skip of unlit clouds counts on
+@@ contains
+        cloudColor.rgb = GetCloudLight(cloudColor.rgb, cloudSkyLitComponent, sunToCloudTransmittance, skyAmbientInscatter);
+
+        // Apply the sun's color
+        cloudColor.rgb *= global.lighting.sunColor.rgb;
+@@ contains
+        cloudColor.rgb = cloudColor.rgb * eyeToCloudTransmittance + inscatter * atmosphereInscatterWeight;
+@@ counts imageStore=8
+@@ contains Clouds/CloudData.glsl
+    float padding0;
+    float padding1;
+
+} uboCloudLayerDynamicData;
+
+@@ edit unlit-clouds-test Clouds/RaymarchCloud.comp
+@@ what declared the test for a pixel whose clouds are unlit
+@@ needs unlit-clouds-light
+@@ done-if PortUnlitClouds(
+@@ find
+void main()
+{
+    ivec2 dim = GetLowResolutionDimensions();
+@@ replace
+// macOS port: Skip Unlit Clouds. Whether this ray's stretch in the air, from where it enters the atmosphere to the
+// ground, lies past the night's bound (the layer's padding0, written by the hooks: minus the sine of the angle past the
+// shadow line beyond which no light reaches the air, the ground or the clouds; 0 for none), without rocket smoke: there
+// the clouds are black before a black ground, and the pixel shows the same without them. Not within four upscaling
+// blocks of the planet's edge, where the upscaler builds pixels beyond it, before the stars, from these
+bool PortUnlitClouds(vec3 worldViewDir, float groundDistance, vec2 uv)
+{
+    float bound = uboCloudLayerDynamicData.padding0;
+    if (bound >= 0.0 || groundDistance < 0.0 || uboCloudUpscaling.volumetricTrailsRendered > 0)
+        return false;
+    vec3 planetPosition = atmosphereDataUbo.planetPositionAndPackedScreenStartCoords.xyz;
+    vec2 blocks = 4.0 * uboCloudUpscaling.upscalingMultipliers * uboCloudUpscaling.invScreenResolution;
+    vec3 aside = normalize(getWorldPosition(uv + vec2(0.0, blocks.y), 0.5, global.camera.inverseProjection,
+        global.camera.inverseView));
+    float edge = asin(min(atmosphereDataUbo.atmosphereData.bottomRadius / length(planetPosition), 1.0));
+    if (acos(clamp(dot(worldViewDir, normalize(planetPosition)), -1.0, 1.0))
+        + acos(clamp(dot(worldViewDir, aside), -1.0, 1.0)) >= edge)
+        return false;
+    vec3 toSun = normalize(global.lighting.sunPosition.xyz - planetPosition);
+    float entryDistance = max(RaySphereIntersection(planetPosition, atmosphereDataUbo.atmosphereData.topRadius,
+        vec3(0.0), worldViewDir).x, 0.0);
+    vec3 entry = entryDistance * worldViewDir - planetPosition;
+    vec3 ground = groundDistance * worldViewDir - planetPosition;
+    return dot(entry, toSun) < bound * length(entry) && dot(ground, toSun) < bound * length(ground);
+}
+
+void main()
+{
+    ivec2 dim = GetLowResolutionDimensions();
+
+@@ edit unlit-clouds-skip Clouds/RaymarchCloud.comp
+@@ what skipped the march where a pixel's clouds are unlit
+@@ needs unlit-clouds-test
+@@ done-if-line || PortUnlitClouds(
+@@ find
+    if (!viewRayIntersectsCloudLayer || terrainDistance < startDistance
+        || previousLayerBlocksCloud
+@@ replace
+    if (!viewRayIntersectsCloudLayer || terrainDistance < startDistance
+        || previousLayerBlocksCloud
+        || PortUnlitClouds(worldViewDir, planetIntersections.x, fullResolutionUV)  // macOS port: Skip Unlit Clouds
