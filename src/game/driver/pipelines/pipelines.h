@@ -61,6 +61,7 @@ struct KPipeline {
     id<MTLComputePipelineState> compute = nil;
     MTLSize workgroup = MTLSizeMake(1, 1, 1);
     bool computeUsesDrawId = false;
+    bool dispatchBase = false;  // created with VK_PIPELINE_CREATE_DISPATCH_BASE_BIT: every dispatch sets its base
     // Asynchronous creation: render / compute are set by a worker; binding the pipeline waits for it, and once it is
     // done every later bind sees that without the lock
     struct Pending {
@@ -107,7 +108,7 @@ void kmtlReportPipelineTimes();  // compile.mm: the pipelines' creation cost, wi
 // the compute pipeline a ray tracing pipeline runs as (pipelines.mm)
 uint32_t kmtlRtGroupHandleSize();
 KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, const VkPipelineShaderStageCreateInfo* stage,
-                                      bool rtLaunch);
+                                      bool rtLaunch, bool dispatchBase = false);
 
 // The end every vkCreate*Pipelines call shares (pipelines.mm): failed pipelines, KSA_MTL_STRICT_PIPELINES
 VkResult kmtlFinishPipelines(uint32_t n, VkPipeline* out);

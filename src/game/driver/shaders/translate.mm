@@ -174,6 +174,9 @@ static CompilerMSL::Options mslOptions(const KStageOptions& so) {
     // instance count multiplied), and the layer assignment is the view index itself (kmtlMslViewLayer)
     mo.multiview = so.viewMask != 0;
     mo.multiview_layered_rendering = true;
+    // vkCmdDispatchBase: the base workgroup comes in as [[grid_origin]], which the driver sets with the encoder's
+    // stage-in region (draws.mm), and is added to the workgroup and global invocation ids
+    mo.dispatch_base = so.dispatchBase;
     // Tessellation (Metal has no hull stage): vertex and control stages run as compute kernels writing buffers,
     // the evaluation stage is a post-tessellation vertex function reading them
     switch (so.tess) {
@@ -399,6 +402,7 @@ uint64_t kmtlTranslationKey(KShaderModule* mod, const char* entry, spv::Executio
     for (uint32_t id : switchesOff())
         if (hasSpecId(mod, id)) k.push_back(id);
     if (so.multisample && hasSpecId(mod, kSingleSampleConstant)) k.push_back(kSingleSampleConstant);
+    if (so.dispatchBase) k.push_back(0xDB000000u);
     for (const char* c = entry; *c; c++) k.push_back((uint8_t)*c);
     if (layout) {
         for (KSetLayout* sl : layout->sets) {

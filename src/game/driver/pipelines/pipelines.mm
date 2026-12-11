@@ -728,11 +728,13 @@ VKFN(VkResult) vkCreateGraphicsPipelines(VkDevice device, VkPipelineCache, uint3
 // ---------------------------------------------------------------------------------------------------------------
 // Compute pipelines
 
-KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, const VkPipelineShaderStageCreateInfo* stage, bool rtLaunch) {
+KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, const VkPipelineShaderStageCreateInfo* stage, bool rtLaunch,
+                                      bool dispatchBase) {
     KTranslated tr;
     KStageOptions cso;
     cso.fragMask = 0;
     cso.rtLaunch = rtLaunch;
+    cso.dispatchBase = dispatchBase;
     std::string name;
     if (!kmtlPrepareStage(stage, spv::ExecutionModelGLCompute, layout, cso, &tr, &name)) return nullptr;
     uint64_t csHash = ((KShaderModule*)stage->module)->hash;
@@ -775,6 +777,7 @@ KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, con
     }
     p->workgroup = tr.workgroup;
     p->computeUsesDrawId = tr.usesDrawId;
+    p->dispatchBase = dispatchBase;
     {
         char nm[40];
         snprintf(nm, sizeof(nm), "c%016llx", (unsigned long long)((KShaderModule*)stage->module)->hash);
@@ -786,7 +789,8 @@ KPipeline* kmtlCreateComputeFromStage(KDevice* dev, KPipelineLayout* layout, con
 }
 
 static KPipeline* createComputePipeline(KDevice* dev, const VkComputePipelineCreateInfo* ci) {
-    return kmtlCreateComputeFromStage(dev, (KPipelineLayout*)ci->layout, &ci->stage, false);
+    return kmtlCreateComputeFromStage(dev, (KPipelineLayout*)ci->layout, &ci->stage, false,
+                                      (ci->flags & VK_PIPELINE_CREATE_DISPATCH_BASE_BIT) != 0);
 }
 
 VKFN(VkResult) vkCreateComputePipelines(VkDevice device, VkPipelineCache, uint32_t n, const VkComputePipelineCreateInfo* cis,

@@ -306,8 +306,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 
 KSA doesn't use these, so the driver doesn't implement them:
 
-- render passes with more than one subpass, `vkCmdClearAttachments`, `vkCmdResolveImage`, and `vkCmdDispatchBase` with
-  a base;
+- render passes with more than one subpass, `vkCmdClearAttachments` and `vkCmdResolveImage`;
 - secondary command buffers, and a command buffer submitted again without recording it again;
 - indexed triangle fans, 8-bit indices, non-indexed indirect tessellated draws, indirect draws that read their count
   from a buffer (`drawIndirectCount`), and culling both faces;

@@ -20,6 +20,7 @@ struct KStageOptions {
     uint32_t tessControlPoints = 0;
     bool tessQuads = false;
     bool rtLaunch = false;  // ray tracing kernel: launch size uniform at set 15 -> kRtLaunchBufferIndex
+    bool dispatchBase = false;  // VK_PIPELINE_CREATE_DISPATCH_BASE_BIT: the workgroup ids start at the grid origin
 };
 
 // Everything that shapes a stage's translation, hashed: translations with the same key are the same

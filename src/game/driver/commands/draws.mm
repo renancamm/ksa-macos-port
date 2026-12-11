@@ -369,17 +369,34 @@ static void dispatched(KCommandBuffer* cb) {
     cb->counts.dispatches++;
 }
 
-VKFN(void) vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y, uint32_t z) {
-    KTRACE_FIRST();
+// A pipeline made for vkCmdDispatchBase reads its base workgroup from [[grid_origin]] (translate.mm), the origin of
+// the encoder's stage-in region, which stays set across dispatches: every dispatch with such a pipeline sets it,
+// 0 when it has no base
+static void dispatchBase(KCommandBuffer* cb, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
+    if (cb->bound.computePipeline->dispatchBase) [cb->compute setStageInRegion:MTLRegionMake3D(bx, by, bz, x, y, z)];
+}
+
+static void dispatch(VkCommandBuffer commandBuffer, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
     auto* cb = (KCommandBuffer*)commandBuffer;
     if (throttled(cb->bound.computePipeline)) return;
     if (!x || !y || !z || !kmtlFlushCompute(cb)) return;
     // dispatch_capture: what it reads copied before it (in encoders of their own, the compute encoder open again
     // after them), its result after it
     void* capture = kmtlDispatchCaptureRecording() ? kmtlDispatchCaptureBefore(cb, nullptr, 0) : nullptr;
+    dispatchBase(cb, bx, by, bz, x, y, z);
     [cb->compute dispatchThreadgroups:MTLSizeMake(x, y, z) threadsPerThreadgroup:cb->bound.computePipeline->workgroup];
     if (capture) kmtlDispatchCaptureAfter(cb, capture, MTLSizeMake(x, y, z));
     dispatched(cb);
+}
+
+VKFN(void) vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y, uint32_t z) {
+    KTRACE_FIRST();
+    dispatch(commandBuffer, 0, 0, 0, x, y, z);
+}
+
+VKFN(void) vkCmdDispatchBase(VkCommandBuffer commandBuffer, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
+    KTRACE_FIRST();
+    dispatch(commandBuffer, bx, by, bz, x, y, z);
 }
 
 VKFN(void) vkCmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset) {
@@ -389,6 +406,7 @@ VKFN(void) vkCmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer,
     if (!kmtlFlushCompute(cb)) return;
     auto* buf = (KBuffer*)buffer;
     void* capture = kmtlDispatchCaptureRecording() ? kmtlDispatchCaptureBefore(cb, buf, offset) : nullptr;
+    dispatchBase(cb, 0, 0, 0, 1, 1, 1);
     [cb->compute dispatchThreadgroupsWithIndirectBuffer:buf->mtl indirectBufferOffset:buf->offset + offset
                                   threadsPerThreadgroup:cb->bound.computePipeline->workgroup];
     if (capture) kmtlDispatchCaptureAfter(cb, capture, MTLSizeMake(0, 0, 0));
@@ -409,11 +427,6 @@ VKFN(void) vkCmdTraceRaysKHR(VkCommandBuffer commandBuffer, const VkStridedDevic
     [cb->compute dispatchThreadgroups:MTLSizeMake((w + wg.width - 1) / wg.width, (h + wg.height - 1) / wg.height, d)
                 threadsPerThreadgroup:wg];
     dispatched(cb);
-}
-
-VKFN(void) vkCmdDispatchBase(VkCommandBuffer commandBuffer, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
-    if (bx || by || bz) KUNIMPL();
-    vkCmdDispatch(commandBuffer, x, y, z);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
