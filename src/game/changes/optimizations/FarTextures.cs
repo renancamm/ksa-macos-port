@@ -316,7 +316,7 @@ internal static class FarTextures
             {
                 if (Landed.Contains(body))
                     continue;
-                double radius = body.MeanRadius + body.MaxTerrainHeightApprox * 1.25;
+                double radius = body.MeanRadius + body.Terrain.MaxTerrainHeightApprox * 1.25;
                 foreach (var child in body.Children)
                     if (child is Vehicle vehicle && vehicle.GetPositionCce().LengthSquared() <= radius * radius)
                     {

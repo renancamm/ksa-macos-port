@@ -19,8 +19,8 @@ namespace KsaMetal.Hooks.Optimizations;
 // Where that stays above the highest terrain the shadow is 1, lit, and the edits (godray-terrain-shadows.edits) skip
 // the lookup, within the shadow map's depth range (beyond it the game's comparison fails): the same image. The
 // terrain's top is the body's mean radius plus 1.5 times the higher of the game's own estimate
-// (Celestial.MaxTerrainHeightApprox, 16384 samples, which can miss a narrow peak; the game pads it 1.25 times for the
-// ground clutter) and the height map's maximum, plus 5 km. The bound is that total, which must cover the height map's
+// (CelestialTerrain.MaxTerrainHeightApprox, 4096 samples and a search around the highest, which can still miss a
+// narrow peak) and the height map's maximum, plus 5 km. The bound is that total, which must cover the height map's
 // maximum and every modifier stacked on it, as it does for KSA 5949's bodies with an atmosphere: Earth's 8.6 + 6.8 km
 // against a top 17.9 km above the mean radius, Mars' 26 km against 37; bodies without a height map have no modifiers, a
 // sphere. The modifiers have no maximum the game keeps (they come from its biome maps), so a new body is checked by
@@ -62,7 +62,7 @@ internal static class GodrayTerrainShadowsSkip
         // The body whose centre the shader's march is relative to
         Celestial body = planetInstance.AtmosphericBody ?? planetInstance.Celestial;
         double heightMap = body.BodyTemplate.HeightReference?.Value?.Maximum.InMeters() ?? 0.0;
-        double top = body.MeanRadius + Pad * Math.Max(Math.Max(body.MaxTerrainHeightApprox, heightMap), 0.0)
+        double top = body.MeanRadius + Pad * Math.Max(Math.Max(body.Terrain.MaxTerrainHeightApprox, heightMap), 0.0)
             + Margin;
         ref GodrayReprojectionData data = ref _memory!(__instance)
             .Offset(frameIndex * AtmosphereRenderer.GodrayReprojectionDataStride).As<GodrayReprojectionData>();
