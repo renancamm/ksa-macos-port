@@ -460,6 +460,28 @@ static void nameGraphicsPipeline(KPipeline* p, const VkPipelineShaderStageCreate
     p->throttle = throttleFor(p->profName);
 }
 
+// The descriptor for a state without the stencil format, kept when the stencil format is the combined depth format
+// (KPipeline::noStencilDesc)
+static void keepNoStencil(KPipeline* p, MTLRenderPipelineDescriptor* d) {
+    if (d.stencilAttachmentPixelFormat == MTLPixelFormatInvalid || d.stencilAttachmentPixelFormat != d.depthAttachmentPixelFormat)
+        return;
+    MTLRenderPipelineDescriptor* c = [d copy];
+    c.stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
+    p->noStencilDesc = c;
+    p->noStencilOnce = std::make_shared<std::once_flag>();
+}
+
+id<MTLRenderPipelineState> KPipeline::withoutStencil() {
+    std::call_once(*noStencilOnce, [this] {
+        NSError* err = nil;
+        renderNoStencil = [render.device newRenderPipelineStateWithDescriptor:noStencilDesc error:&err];
+        if (!renderNoStencil) KERR("render pipeline state without stencil failed: %s (%s)", err.description.UTF8String,
+                                   profName.c_str());
+        else KLOG(1, "pipeline %s: a state without stencil, for a pass without a stencil attachment", profName.c_str());
+    });
+    return renderNoStencil ? renderNoStencil : render;
+}
+
 // The rasterizer's state
 static void setRaster(KPipeline* p, const VkPipelineRasterizationStateCreateInfo* rs) {
     p->cull = rs->cullMode == VK_CULL_MODE_FRONT_BIT ? MTLCullModeFront
@@ -489,6 +511,13 @@ static void setDepthStencil(KDevice* dev, KPipeline* p, const VkPipelineDepthSte
         p->stencilRef[1] = ds->back.reference;
     }
     p->depthStencil = [dev->mtl newDepthStencilStateWithDescriptor:dsd];
+    // Without a stencil attachment Vulkan neither tests nor writes stencil, while Metal would test against 0: such a
+    // pass binds the same depth test without stencil (KPipeline::noStencilDesc)
+    if (ds && af.stencil != MTLPixelFormatInvalid && ds->stencilTestEnable) {
+        dsd.frontFaceStencil = nil;
+        dsd.backFaceStencil = nil;
+        p->depthStencilNoStencil = [dev->mtl newDepthStencilStateWithDescriptor:dsd];
+    }
 }
 
 // The state set by commands instead (dynamic), and the viewports and scissors that aren't
@@ -606,6 +635,7 @@ static KPipeline* createGraphicsPipeline(KDevice* dev, const VkGraphicsPipelineC
                  kmtlMslStoresOnlySelection(ftr.msl);
     auto* p = new KPipeline();
     p->render = ps;
+    if (!async && ps) keepNoStencil(p, d);
     if (!async && early) {
         if (id<MTLFunction> fe = kmtlCompileStage(dev, ftr, fname, false, true)) {
             d.fragmentFunction = fe;
@@ -628,6 +658,7 @@ static KPipeline* createGraphicsPipeline(KDevice* dev, const VkGraphicsPipelineC
                 d.vertexFunction = v;
                 d.fragmentFunction = f;
                 state = makeState(d);
+                if (state) keepNoStencil(p, d);  // before the done flag below publishes it
                 id<MTLFunction> fe = state && early ? kmtlCompileStage(dev, ft, fn, false, true) : nil;
                 if (fe) {
                     d.fragmentFunction = fe;

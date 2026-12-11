@@ -147,8 +147,13 @@ VKFN(void) vkCmdSetStencilReference(VkCommandBuffer commandBuffer, VkStencilFace
 
 // A newly bound pipeline's state, and its static state (what it declares dynamic comes from the command buffer)
 static void encodePipeline(KCommandBuffer* cb, id<MTLRenderCommandEncoder> enc, KPipeline* p) {
-    [enc setRenderPipelineState:p->renderEarly && kmtlEarlyFragmentTests() ? p->renderEarly : p->render];
-    [enc setDepthStencilState:p->depthStencil];
+    if (p->noStencilDesc && !cb->pass.stencil) {
+        [enc setRenderPipelineState:p->withoutStencil()];
+        [enc setDepthStencilState:p->depthStencilNoStencil ? p->depthStencilNoStencil : p->depthStencil];
+    } else {
+        [enc setRenderPipelineState:p->renderEarly && kmtlEarlyFragmentTests() ? p->renderEarly : p->render];
+        [enc setDepthStencilState:p->depthStencil];
+    }
     [enc setCullMode:p->cull];
     [enc setFrontFacingWinding:p->winding];
     [enc setTriangleFillMode:p->fill];

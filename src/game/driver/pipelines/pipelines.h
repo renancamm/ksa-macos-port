@@ -32,6 +32,7 @@ struct KPipeline {
     // Graphics
     id<MTLRenderPipelineState> render = nil;
     id<MTLDepthStencilState> depthStencil = nil;
+    id<MTLDepthStencilState> depthStencilNoStencil = nil;  // the same without the stencil test, made when it has one
     MTLPrimitiveType primitive = MTLPrimitiveTypeTriangle;
     bool triangleFan = false;  // emulated with a generated index buffer
     // Tessellation: the vertex and control stages as compute kernels
@@ -73,6 +74,15 @@ struct KPipeline {
         std::unique_lock<std::mutex> lock(pending->m);
         pending->cv.wait(lock, [&] { return pending->done.load(std::memory_order_acquire); });
     }
+    // A pipeline whose stencil format is its combined depth-stencil format, bound in a pass that gives that depth but
+    // no stencil attachment (KSA 2026.12.7's glass, PartModelGlass: outside Vulkan's rules without
+    // dynamicRenderingUnusedAttachments, yet drawn by its drivers). Metal wants the pass's and the pipeline's stencil
+    // to match, so such a pass draws with a state made without the stencil format, made at its first use there, and
+    // with depthStencilNoStencil: as Vulkan does without a stencil attachment, no stencil test
+    MTLRenderPipelineDescriptor* noStencilDesc = nil;
+    std::shared_ptr<std::once_flag> noStencilOnce;
+    id<MTLRenderPipelineState> renderNoStencil = nil;
+    id<MTLRenderPipelineState> withoutStencil();
     // The pipeline's name, from its shader modules' hashes (encoder labels, pass dumps, the throttle)
     uint64_t profId = 0;
     std::string profName;
