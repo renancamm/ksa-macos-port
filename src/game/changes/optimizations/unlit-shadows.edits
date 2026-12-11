@@ -9,13 +9,18 @@
 # the grass's glow from behind), and the planets' shadow on the ocean's colour (cloud shadows). The buildings' and the
 # clutter's terrain shadow takes derivatives, so it is skipped only where a whole 2x2 quad of pixels has no light
 # (quad operations, which the driver supports); the clouds' (a screen image on the buildings and the clutter, an
-# explicit level on the ocean) and the trails' per pixel. The terrain looks its own shadows up in the game's shadow
-# pre-pass, which these edits leave alone; where the terrain is in the planet's own shadow with no forward lights
-# (vessels' lamps), every term of its colour is zero: such quads are drawn black without their textures or the
-# pre-pass's value. The godrays' march, which the clouds' raymarch runs too, multiplies the light reaching each step
-# by the terrain's, the trails' and the clouds' shadows: they are looked up only where that light isn't zero, and the
-# clouds' only where the others let some through. The cockpit's ray tracing traces a shadow ray towards each light
-# that casts shadows, also from surfaces turned away from it: only where the light isn't zero.
+# explicit level on the ocean) and the trails' per pixel. Where the terrain is in the planet's own shadow with no
+# forward lights (vessels' lamps), every term of its colour is zero: such quads are drawn black without their textures
+# or the shadow pre-pass's value. The game looks the terrain's and the deferred materials' (the g-buffer's) shadows up
+# in pre-passes whose value only multiplies the sun's direct light: with one sample a pixel (no MSAA), they skip the
+# terrain where the planet's own shadow is zero (per quad, with a margin) and the materials where they face away from
+# the sun; at any sample count, the materials' other shadows where the planets' shadow is zero. Multisampled, the
+# resolve averages a pixel's samples, so a skipped sample would change its lit neighbours: the driver sets
+# PORT_SINGLE_SAMPLE (id 905) to false in a multisampled pipeline. The godrays' march, which the clouds' raymarch runs
+# too, multiplies the light reaching each step by the terrain's, the trails' and the clouds' shadows: they are looked
+# up only where that light isn't zero, and the clouds' only where the others let some through. The cockpit's ray
+# tracing traces a shadow ray towards each light that casts shadows, also from surfaces turned away from it: only
+# where the light isn't zero.
 #
 # The edits read PORT_SKIP_UNLIT_SHADOWS, a specialization constant (id 900) that the driver sets to false when
 # KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES is 0. Each shader that uses it declares it first (switch-*), behind a guard, as
@@ -318,6 +323,255 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ replace
     float selfShadowFactor = portSelfShadow;  // macOS port: worked out above
 
+@@ check prepass-uses Planet/PlanetShadowPrePass.frag
+@@ what the terrain's shadow pre-pass where the planet's own shadow lets no sunlight through
+@@ needs terrain-uses switch-cascaded
+@@ contains
+void main()
+{
+    // Points out from the planet center
+    vec3 sphereVector = inWorldPosition.xyz - inCelestialPosition.xyz;
+    vec3 sphereWorldNormal = normalize(sphereVector);
+    vec3 sphereTextureNormal = normalize(inTexturePosition.xyz);
+
+    vec4 sunPosition = global.lighting.sunPosition;
+@@ contains
+    vec4 sampledNormalMap = texture(samplerCube(globalTextureCubes[uboPlanet.normalMapId], linearRepeatSampler), sphereTextureNormal).rgba;
+@@ contains
+    vec3 worldNormal = normalize(TBN * sampledNormal);
+
+    vec3 directionToSun = normalize(sunPosition.xyz - inWorldPosition.xyz);
+    float dotNL = clamp(dot(worldNormal, directionToSun), 0.0, 1.0);
+    float cascadeShadowFactor = GetCascadedShadow(inWorldPosition.xyz, worldNormal, dotNL, -(global.camera.view * inWorldPosition).z);
+@@ contains
+    float cloudShadows = GetScreenCloudShadows(gl_FragCoord);
+    float trailShadows = GetTrailShadowTransmittance(inWorldPosition.xyz);
+    float combinedShadowFactor = sunShadowFactor * cloudShadows * cascadeShadowFactor * trailShadows;
+
+    outColor = vec4(combinedShadowFactor, 0.0, 0.0, 1.0);
+}
+@@ counts discard=0 sunShadowFactor=2 combinedShadowFactor=2
+@@ contains Planet/Planet.frag
+    vec3 sphereVector = inWorldPosition.xyz - inCelestialPosition.xyz;
+    vec3 sphereWorldNormal = normalize(sphereVector);
+@@ contains Planet/Planet.frag
+        combinedShadowFactor = texture(sampler2D(globalTextures[global.lighting.shadowPrePassHandle], linearRepeatSampler), textureCoord).r;
+@@ contains Common/CelestialShadows.glsl
+    float shadowFactor = 1.0;
+    if (myCelestialIndex < 0 || myCelestialIndex >= global.celestial.bodyCount)
+        return getCelestialShadow(worldPosition, sunPosition);
+    
+    vec3 bodyPos    = global.celestial.bodies[myCelestialIndex].xyz;
+    float bodyRadius = global.celestial.bodies[myCelestialIndex].w;
+
+    vec3 fragToBody   = bodyPos - worldPosition;
+    vec3 bodyToSunVec = sunPosition.xyz - bodyPos;
+
+    float dotVal       = dot(bodyToSunVec, fragToBody);
+    float fragToBodySq = dot(fragToBody, fragToBody);
+    float bodyToSunSq  = dot(bodyToSunVec, bodyToSunVec);
+
+    if (fragToBodySq < bodyToSunSq)
+    {
+        // Compute sun direction relative to the body's center
+        vec3 sunDir = normalize(sunPosition.xyz - bodyPos);
+        float NdotL = dot(inNormal, sunDir)+ 0.2; // add a small offset to avoid self-shadowing at grazing angles
+
+        // A smoothstep that yields 0 for NdotL <= 0 and ramps to 1 over a small gradient range.
+        float gradientThreshold = 0.2; // adjust as needed
+        float selfShadow = smoothstep(0.0, gradientThreshold, NdotL);
+        shadowFactor *= selfShadow;
+    }
+
+@@ edit quad-prepass Planet/PlanetShadowPrePass.frag
+@@ what enabled the quad operations for the shadows' skip
+@@ needs prepass-uses
+@@ find
+#version 450
+@@ replace
+#version 450
+#extension GL_KHR_shader_subgroup_quad : require  // macOS port: the shadows' skip below decides per 2x2 quad
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+
+@@ edit prepass Planet/PlanetShadowPrePass.frag
+@@ what skipped the terrain's shadow pre-pass where the planet's own shadow lets no sunlight through
+@@ needs quad-prepass terrain-black-reuse
+@@ find
+    vec4 sunPosition = global.lighting.sunPosition;
+
+    vec4 sampledNormalMap
+@@ replace
+    vec4 sunPosition = global.lighting.sunPosition;
+
+    // macOS port: the terrain multiplies this pass's value only by its sun light times the planet's own shadow, which
+    // is zero where the ground faces away from the sun by 0.2 or more (getSelfCelestialShadow): no lookups there, with
+    // a margin, per 2x2 quad (the terrain shadow's filter takes derivatives; every lane swaps). Only with one sample a
+    // pixel: multisampled, the resolve averages the value into lit neighbours
+    uint portDark = 0u;
+    int portBody = uboPlanet.celestialIndex;
+    if (PORT_SKIP_UNLIT_SHADOWS && PORT_SINGLE_SAMPLE && portBody >= 0 && portBody < global.celestial.bodyCount)
+    {
+        vec3 portBodyPos = global.celestial.bodies[portBody].xyz;
+        vec3 portToBody = portBodyPos - inWorldPosition.xyz, portBodyToSun = sunPosition.xyz - portBodyPos;
+        if (dot(portToBody, portToBody) < 0.99 * dot(portBodyToSun, portBodyToSun) &&
+            dot(sphereWorldNormal, normalize(portBodyToSun)) + 0.2 < -1e-3)
+            portDark = 1u;
+    }
+    portDark &= subgroupQuadSwapHorizontal(portDark);
+    portDark &= subgroupQuadSwapVertical(portDark);
+    if (portDark != 0u)
+    {
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    vec4 sampledNormalMap
+
+@@ check material-prepass-uses PbrMaterialShadowPrePass.frag
+@@ what the materials' shadow pre-pass where there is no sunlight
+@@ needs switch-cascaded
+@@ contains
+    vec3 sampledNormal = DecodeNormal(GBUFFER_FETCH(global.lighting.gbufferNormalHandle));
+
+    vec3 worldNormal = sampledNormal;
+
+    vec4 sunPosition = sunPos();
+    vec3 N = normalize(worldNormal);
+    vec3 L = normalize(sunPosition.xyz - worldPos);
+    float dotNL = clamp(dot(N, L), 0.0, 1.0);
+
+    float shadowColor = 1.0f;
+@@ contains
+        // Shadows — reconstruct view depth from world position (eliminates one interpolated varying)
+        float viewDepth = -(global.camera.view * vec4(worldPos, 1.0)).z;
+@@ contains
+    }
+
+    outColor = vec4(shadowColor, 0.0, 0.0, 1.0);
+}
+@@ counts shadowColor=5,7 outColor=2 discard=0
+@@ contains PbrMaterial.frag
+    vec3 sampledNormal = DecodeNormal(GBUFFER_FETCH(global.lighting.gbufferNormalHandle));
+@@ contains PbrMaterial.frag
+    vec3 worldNormal = sampledNormal;
+
+    // Precompute shared PBR terms once
+    vec4 sunPosition = sunPos();
+    vec3 N = normalize(worldNormal);
+    vec3 V = normalize(-worldPos);
+    vec3 L = normalize(sunPosition.xyz - worldPos);
+    float dotNV = clamp(dot(N, V), 0.0, 1.0);
+    float dotNL = clamp(dot(N, L), 0.0, 1.0);
+@@ contains PbrMaterial.frag
+    vec3 lightColor = vec3(0.0f);
+    
+    if (SHOW_SUN != 0u)
+    {
+        float shadow = 1.0;
+        if (global.lighting.shadowPrePassHandle != -1)
+        {
+            shadow = texelFetch(sampler2D(globalTextures[global.lighting.shadowPrePassHandle], samplers[globalConstants.repeatSamplerHandle]), ivec2(gl_FragCoord.xy), 0).r;
+        }
+
+        vec3 sunColor = global.lighting.sunColor.rgb;
+        if (celestialShadow)
+        {
+            sunColor *= global.lighting.occlusionColor.rgb;
+        }
+
+        // Compute main light (Sun)
+        lightColor += getPBRLightingDirect(sunPosition.xyz, sunColor, 1.0, worldPos, N, V, L, dotNV, dotNL, F0,
+                                           sampledColor, metallic, rough);
+
+        // Shadows
+        lightColor *= shadow;
+@@ counts PbrMaterial.frag shadow=3
+@@ contains Common/Lighting.glsl
+vec3 getPBRLightingDirect(
+    vec3 lightPos,
+    vec3 lightColor,
+    float lightAttenuation,
+    vec3 worldPos,
+    vec3 N,
+    vec3 V, 
+    vec3 L,
+    float dotNV,
+    float dotNL,
+    vec3 F0,
+    vec3 albedo,
+    float metallic,
+    float roughness
+)
+{
+    vec3 H = normalize(V + L);
+    float dotNH = clamp(dot(N, H), 0.0, 1.0);
+    float dotHV = clamp(dot(H, V), 0.0, 1.0);
+
+    float D = D_GGX(dotNH, roughness);
+    float G = G_SchlicksmithGGX(dotNL, dotNV, roughness);
+    vec3 F = F_Schlick(dotHV, F0);
+    vec3 spec = D * F * G / (4.0 * dotNL * dotNV + 0.001);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+
+    vec3 radiance = lightColor * lightAttenuation;
+    vec3 diffuse = kD * albedo / PI;
+    return (diffuse + spec) * dotNL * radiance;
+}
+
+@@ edit single-sample-material PbrMaterialShadowPrePass.frag
+@@ what declared the switch for one sample a pixel
+@@ needs material-prepass-uses
+@@ find
+#version 450
+@@ replace
+#version 450
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+
+@@ edit material-prepass PbrMaterialShadowPrePass.frag
+@@ what looked the materials' shadows up only where there is sunlight
+@@ needs single-sample-material
+@@ find
+    float shadowColor = 1.0f;
+    
+    if (SHOW_SUN != 0u)
+    {
+@@ replace
+    float shadowColor = 1.0f;
+    
+    // macOS port: the materials multiply only the sun's direct light by this pass's value, which is zero where the
+    // surface faces away from the sun: no lookups there, with a margin. Only with one sample a pixel: multisampled,
+    // the resolve averages the value into lit neighbours
+    if (PORT_SKIP_UNLIT_SHADOWS && PORT_SINGLE_SAMPLE && dot(N, L) < -1e-4)
+        shadowColor = 0.0;
+    else if (SHOW_SUN != 0u)
+    {
+
+@@ edit material-prepass-planets PbrMaterialShadowPrePass.frag
+@@ what looked the materials' other shadows up only where the planets' shadow lets sunlight through
+@@ needs material-prepass
+@@ find
+        shadowColor *= GetCascadedShadow(worldPos, N, dotNL, viewDepth);
+
+        if (celestialShadow) {
+            shadowColor *= GetScreenCloudShadows(vec4(gl_FragCoord.xy, depth, gl_FragCoord.w));
+            shadowColor *= getCelestialShadow(worldPos, sunPosition);
+        }
+@@ replace
+        // macOS port: the planets' shadow first: where it is zero, so is the product (the other shadows are at most
+        // 1), at any sample count, without their lookups
+        float portCelestial = celestialShadow ? getCelestialShadow(worldPos, sunPosition) : 1.0;
+        if (!PORT_SKIP_UNLIT_SHADOWS || portCelestial != 0.0)
+        {
+            shadowColor *= GetCascadedShadow(worldPos, N, dotNL, viewDepth);
+
+            if (celestialShadow) {
+                shadowColor *= GetScreenCloudShadows(vec4(gl_FragCoord.xy, depth, gl_FragCoord.w));
+                shadowColor *= portCelestial;
+            }
+        }
+        else
+            shadowColor = 0.0;
+
 @@ check grass-uses Planet/GroundClutter/Solid.frag
 @@ what the grass's shadows where there is no sunlight
 @@ needs switch-cascaded
@@ -549,13 +803,13 @@ mix(cloudShadow, 1.0, 0.5));
         if(lightData.color.w > 0.5 && (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(light, vec3(0.0))))){  // macOS port: no shadow ray where there is no light
 
 @@ # Shared Shadow Samples (the tab's Optimizations), which the driver turns off with KSA_MTL_SHARED_SHADOW_SAMPLES=0: the
-@@ # terrain's sun shadow map is filtered with 16 to 32 taps (PCSS) or the PCF kernel for every pixel of the ground
-@@ # clutter, though its texels are metres wide. The pixels of a 2x2 quad share them: each takes every fourth tap and
-@@ # the quad sums (copies of the game's filters in SunShadows.glsl, which a check holds to the game's). They run inside
-@@ # the quad-uniform branch the grass edit above made. The terrain's own lookups run in the game's shadow pre-pass,
-@@ # which these edits leave alone. PORT_SHARED_SHADOW_TAPS is specialization constant 901. The shared wording replaces
-@@ # a line of grass's replacement, which its done-if line accepts: when it changes, its earlier text must be the
-@@ # wording as it reads after these edits.
+@@ # terrain's sun shadow map is filtered with 16 to 32 taps (PCSS) or the PCF kernel for every pixel of the terrain
+@@ # (in the game's shadow pre-pass) and the ground clutter, though its texels are metres wide. The pixels of a 2x2 quad
+@@ # share them: each takes every fourth tap and the quad sums (copies of the game's filters in SunShadows.glsl, which a
+@@ # check holds to the game's). They run inside the quad-uniform branch the grass edit above made, and in the
+@@ # pre-pass outside any branch, after only the skip's return of whole quads. PORT_SHARED_SHADOW_TAPS is
+@@ # specialization constant 901. The shared wording replaces a line of grass's replacement, which its done-if line
+@@ # accepts: when it changes, its earlier text must be the wording as it reads after these edits.
 
 @@ check shared-taps-uses Lighting/SunShadows.glsl
 @@ what neighbouring pixels sharing the terrain shadow's samples
@@ -937,3 +1191,22 @@ float portSunShadowShared(ShadowUBO shadowUbo, vec3 worldPos, vec3 worldNormal)
             sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port: the quad shares the samples (Shared Shadow Samples)
                 ? portSunShadowShared(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal)
                 : getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal);
+
+@@ edit shared-taps-prepass-define Planet/PlanetShadowPrePass.frag
+@@ what let the terrain's shadow pre-pass share its terrain shadow's samples between neighbouring pixels
+@@ needs shared-taps quad-prepass
+@@ find
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+@@ replace
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+#define PORT_SHARED_SHADOW_TAPS_HERE  // macOS port: Shared Shadow Samples, before any include of SunShadows.glsl
+
+@@ edit shared-taps-prepass Planet/PlanetShadowPrePass.frag
+@@ what made neighbouring pixels of the terrain's shadow pre-pass share its terrain shadow's samples
+@@ needs shared-taps-prepass-define
+@@ find
+    float sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal);
+@@ replace
+    float sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port: the quad shares the samples (Shared Shadow Samples)
+        ? portSunShadowShared(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal)
+        : getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal);

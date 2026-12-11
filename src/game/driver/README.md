@@ -55,7 +55,9 @@ declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SH
 to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
 without porting the game again. The edit that reads the light under clouds with one trilinear lookup
 ([`../changes/`](../changes/README.md#light-under-cloudsedits)) tests `PORT_SIMPLER_LIGHT_UNDER_CLOUDS` (id 902)
-likewise, false unless `simpler_light_under_clouds` is on. Two more ids are the port's and the driver leaves them alone:
+likewise, false unless `simpler_light_under_clouds` is on. The shadow edits' pre-passes also test `PORT_SINGLE_SAMPLE`
+(id 905), which the driver sets to false in a multisampled pipeline: there the resolve averages a pixel's samples, so a
+value the pass skips would change its lit neighbours. Two more ids are the port's and the driver leaves them alone:
 `PORT_SMOKE_SHADING` (id 903), which the hooks' Simpler Smoke Shading sets in the pipelines it builds, and
 `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, whose hook switches the skip through the layer's own data.
 

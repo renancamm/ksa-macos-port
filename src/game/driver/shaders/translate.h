@@ -12,6 +12,7 @@ enum class KTessRole { None, VertexKernel, ControlKernel, Evaluation };
 struct KStageOptions {
     uint32_t fragMask = 0xffffffff;
     bool sampleRate = false;
+    bool multisample = false;  // more than one sample a pixel: PORT_SINGLE_SAMPLE false (translate.mm)
     uint32_t viewMask = 0;
     KTessRole tess = KTessRole::None;
     KIndexType indexType = KIndexType::None;

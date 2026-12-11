@@ -102,9 +102,11 @@ static ParsedIR sizeRuntimeArrays(const std::vector<uint32_t>& spirv, KPipelineL
 
 // PORT_SKIP_UNLIT_SHADOWS and PORT_SHARED_SHADOW_TAPS, the specialization constants of the shadow edits
 // (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_LIGHT_UNDER_CLOUDS
-// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is
+// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is.
+// PORT_SINGLE_SAMPLE (the shadow edits' pre-passes): true in the source; false in a multisampled pipeline, whose
+// resolve averages a pixel's samples
 static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901,
-                      kSimplerLightUnderCloudsConstant = 902;
+                      kSimplerLightUnderCloudsConstant = 902, kSingleSampleConstant = 905;
 
 // The edits' constants this configuration turns off
 static std::vector<uint32_t> switchesOff() {
@@ -268,7 +270,7 @@ static void bindResources(CompilerMSL& c, spv::ExecutionModel model, KPipelineLa
 }
 
 // The specialization constants' values: the game's, then KSA_MTL_SPEC's presets, then the shader edits' switches
-static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecializationInfo* spec) {
+static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecializationInfo* spec, bool multisample) {
     // Specialization: overwrite the default values in the IR (SPIRV-Cross's function-constant fallbacks use them)
     if (spec) {
         for (auto& sc : c.get_specialization_constants()) {
@@ -305,6 +307,9 @@ static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecial
     for (uint32_t id : switchesOff())
         for (auto& sc : c.get_specialization_constants())
             if (sc.constant_id == id) c.get_constant(sc.id).m.c[0].r[0].u32 = 0;
+    if (multisample)
+        for (auto& sc : c.get_specialization_constants())
+            if (sc.constant_id == kSingleSampleConstant) c.get_constant(sc.id).m.c[0].r[0].u32 = 0;
 }
 
 // A compute stage's workgroup size: its execution mode's, or its specialization constants'
@@ -364,7 +369,7 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
 
         bindResources(c, model, layout, so);
 
-        specialize(c, mod, spec);
+        specialize(c, mod, spec, so.multisample);
 
         out->msl = c.compile();
         if (so.viewMask) out->msl = kmtlMslViewLayer(out->msl);
@@ -393,6 +398,7 @@ uint64_t kmtlTranslationKey(KShaderModule* mod, const char* entry, spv::Executio
     if (const char* presets = kmtlConfig().spec) k.push_back((uint32_t)kmtlHash(presets, strlen(presets)));
     for (uint32_t id : switchesOff())
         if (hasSpecId(mod, id)) k.push_back(id);
+    if (so.multisample && hasSpecId(mod, kSingleSampleConstant)) k.push_back(kSingleSampleConstant);
     for (const char* c = entry; *c; c++) k.push_back((uint8_t)*c);
     if (layout) {
         for (KSetLayout* sl : layout->sets) {

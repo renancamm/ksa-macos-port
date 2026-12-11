@@ -454,15 +454,18 @@ copy without decoding. A sound whose copy can't be used loads as the game loads 
 **Rows:** Skip Shadows on Unlit Sides (`skip_shadows_on_unlit_sides`), Shared Shadow Samples (`shared_shadow_samples`)
 · **File:** [`unlit-shadows.edits`](optimizations/unlit-shadows.edits)
 
-**Shadows skipped where there is no light.** The vessels' and the kitten's shaders multiply the sun's light by its
-soft shadows (32 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the
-sun; the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass
-and the buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the
-grass's soft shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain
-lies in the planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without its
-textures or its shadows. The godrays' march through the air, which the clouds run too, looks up the terrain's, the
-trails' and the clouds' shadows at every step, also where no sunlight reaches it. The terrain looks up its own shadows
-in a pass of their own, which these edits leave alone.
+**Shadows skipped where there is no light.** The vessels' and the kitten's shaders multiply the sun's light by its soft
+shadows (32 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the sun;
+the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass and the
+buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the grass's soft
+shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain lies in the
+planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without its textures or its
+shadows. The godrays' march through the air, which the clouds run too, looks up the terrain's, the trails' and the
+clouds' shadows at every step, also where no sunlight reaches it. The terrain and the vessels look up their shadows in
+passes of their own, whose value only dims the sun's direct light: on the terrain's night side and on a vessel's side
+turned from the sun it counts for nothing, and on a vessel also in a planet's shadow. The night and turned-away sides
+are skipped only with one sample a pixel (the game's Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it
+off): multisampled, the game averages a pixel's samples, so a skipped one would change the lit pixels next to it.
 
 Each edit looks the shadow up only where there is light, with the same image. The terrain shadow's lookups and the
 terrain's textures take derivatives, so they are skipped only where a whole 2x2 quad of pixels is unlit; the other
@@ -476,14 +479,18 @@ moved the terrain's shadows into their own pass):
 - the grass's and the buildings' other shadows at night: a view of grass from 26.5 ms to 24.9, one of the launch pad
   from 23.3 ms to 22.4.
 
+On KSA 2026.12.7, with one sample a pixel, all of them together take a view of Earth's night side from 400 km from
+17.3 ms to 13.1.
+
 All of them test a specialization constant the edits declare, `PORT_SKIP_UNLIT_SHADOWS`, which the driver sets to
 false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#shaders)).
 
 **Shared shadow samples.** The terrain's sun shadow map is filtered with 16 to 32 samples (PCSS) or a PCF kernel for
-every pixel of the grass, though its texels are metres wide. With the edits' shared samples, the pixels of a 2x2 quad
-share them: each takes every fourth and the quad sums (copies of the game's filters, held to the game's by a check), a
-2-pixel blur of a shadow metres wide. Its constant is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples`
-off.
+every pixel of the terrain and the grass, though its texels are metres wide. With the edits' shared samples, the pixels
+of a 2x2 quad share them: each takes every fourth and the quad sums (copies of the game's filters, held to the game's
+by a check), a 2-pixel blur of a shadow metres wide. On an M5 low over the Moon (the Tour's moon2) at the game's own
+settings, the terrain's shadow pass takes 5.8 ms instead of 10.5, the frame 19.8 ms of GPU time instead of 24.6. Its
+constant is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
 
 ### `cloud-noise.edits`
 

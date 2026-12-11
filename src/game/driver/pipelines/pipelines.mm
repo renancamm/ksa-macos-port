@@ -564,6 +564,7 @@ static KPipeline* createGraphicsPipeline(KDevice* dev, const VkGraphicsPipelineC
         KStageOptions fso;
         fso.fragMask = fragMask;
         fso.sampleRate = sampleRate;
+        fso.multisample = ms && ms->rasterizationSamples > VK_SAMPLE_COUNT_1_BIT;
         fso.viewMask = af.viewMask;
         if (!kmtlPrepareStage(fs, spv::ExecutionModelFragment, layout, fso, &ftr, &fname)) return nullptr;
         if (!async && !(ffn = kmtlCompileStage(dev, ftr, fname))) return nullptr;
