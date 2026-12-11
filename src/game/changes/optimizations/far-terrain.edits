@@ -1,0 +1,82 @@
+# The same image, faster: the terrain's materials skipped where their detail has faded out.
+#
+# Planet.frag blends up to four materials a pixel from their textures (a displacement, then a colour, a normal and an
+# ao-roughness-metal map each, read on two planes) and fades that detail in with detailStrength, which the vertex shader
+# takes to 0 from where the planet's detail starts fading in (Earth's 3,000 km) out. Where the three vertices are all
+# that far it is 0, and each material's colour is the colour map, the blended normal is mixed in times 0 and the
+# roughness, metal and ao are the constants they fade to: the colour is the colour map times the materials' weights,
+# renormalised to 1. The edit skips the reads there and adds the colour map and the mesh normal (finite, as mixed in
+# times 0) at each material's weight. The weights come out of the height blend without the displacements: only their
+# sum, 1, reaches the colour, within float rounding (the three sampled are renormalised to 1). The check holds what the
+# detail weight decides, the renormalisation and the mesh normal to the lines here: a KSA version that changed them
+# keeps the game's code. It counts the words after the shadow edits (unlit-shadows.edits) mark the file, so it needs
+# them; the counts then allow this edit's own words in the game's file too.
+
+@@ check far-terrain-uses Planet/Planet.frag
+@@ what the terrain's materials where their detail has faded out
+@@ needs terrain-cascades
+@@ contains
+    vec3 meshTextureNormal = normalize(inTextureNormal.xyz);
+@@ contains
+    float sampledWeightSum = 0.0;
+    for (int i = 0; i < TOP_K_SAMPLE; i++)
+        sampledWeightSum += topMaterialWeights[i];
+
+    topMaterialWeights *= (sampledWeightSum > EPSILON) ? (1.0 / sampledWeightSum) : 0.0;
+@@ contains
+    colorMap = mix(colorMap.rgb, color.rgb, color.a * detailStrength);
+@@ contains
+        vec3 rawDiffuse = (materialDiffuse.rgb * 2.0 - 1.0) * material.diffuseScale;
+        vec3 detailColor = (rawDiffuse * detailStrength + 1.0) * colorMap.rgb;
+        vec3 absoluteColor = mix(colorMap.rgb, (rawDiffuse * 0.5 + 0.5) / averageLuminosity, detailStrength);
+        vec3 resultColor = mix(absoluteColor, detailColor, materialDiffuse.a);
+
+        blendedDiffuse += weight * resultColor;
+@@ contains
+    vec3 detailWorldNormal = normalize(blendedNormal * mat3(pushConsts.textureMatrix));
+@@ contains
+    worldNormal = mix(worldNormal, detailWorldNormal, detailStrength);
+@@ contains
+    float roughness = blendedAoRoughMetal.g;
+    float metallic = blendedAoRoughMetal.b;
+    float ao  = blendedAoRoughMetal.r;
+@@ contains
+    roughness = mix(0.95f, roughness, detailStrength);
+    metallic = mix(0.04f, metallic, detailStrength);
+    ao = mix(1.0f, ao, detailStrength);
+@@ contains
+    vec3 surfaceColor = blendedDiffuse.xyz;
+@@ counts detailStrength=8,10 blendedDiffuse=4,5 blendedNormal=3,4 blendedAoRoughMetal=5 displacements=4
+
+@@ edit far-terrain-displacements Planet/Planet.frag
+@@ what skipped the terrain's material heights where their detail has faded out
+@@ needs far-terrain-uses
+@@ find
+        if (topMaterialWeights[i] <= EPSILON)
+        {
+            displacements[i] = 0.0;
+            continue;
+        }
+@@ replace
+        if (topMaterialWeights[i] <= EPSILON || detailStrength <= 0.0)  // macOS port: no detail, no heights
+        {
+            displacements[i] = 0.0;
+            continue;
+        }
+
+@@ edit far-terrain-materials Planet/Planet.frag
+@@ what skipped the terrain's material textures where their detail has faded out
+@@ needs far-terrain-uses
+@@ find
+        uint materialId = topMaterialIds[i];
+        float weight = topMaterialWeights[i];
+@@ replace
+        // macOS port: with no detail a material's colour is the colour map, and its normal and maps go in times 0
+        if (detailStrength <= 0.0)
+        {
+            blendedDiffuse += topMaterialWeights[i] * colorMap.rgb;
+            blendedNormal += topMaterialWeights[i] * meshTextureNormal.xyz;
+            continue;
+        }
+        uint materialId = topMaterialIds[i];
+        float weight = topMaterialWeights[i];

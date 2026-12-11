@@ -75,6 +75,7 @@ debris_settles_in_warp | bool | false | | restart | hooks:DebrisSettle | true,tr
 fewer_cloud_light_samples | bool | false | | restart | hooks:CloudLightSamples | true,false,false | | | Fewer Cloud Light Samples | Works out the sunlight inside clouds from fewer points. Faster with clouds in view; their shading is a little softer.
 simpler_light_under_clouds | bool | false | | restart | driver | true,false,false | | | Simpler Light Under Clouds | Lights the ground, sea and vessels under clouds more simply. Faster with clouds in view; that light is a little less smooth.
 simpler_smoke_shading | bool | false | | restart | hooks:SmokeShading | true,false,false | | | Simpler Smoke Shading | Works out the shadow rocket smoke casts on itself more coarsely. Faster in big plumes and explosions; their shading is a little smoother.
+no_orbit_ambient_occlusion | bool | false | | restart | hooks:OrbitAmbientOcclusion | true,false,false | | | No Orbit Ambient Occlusion | Leaves out Ambient Occlusion (Graphics) in orbit with the camera over 5 km from every vessel, yours too. Faster there; the ground looks slightly flatter.
 crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,false,false | | | Crew Portraits at 15 FPS | Draws the crew panel's portraits at 15 FPS. The faces move less smoothly.
 
 [optimizations] Optimizations | Faster, with no visible change.
@@ -89,6 +90,7 @@ skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShado
 skip_empty_cloud_space | bool | true | | restart | hooks:EmptyCloudSpaceSkip | | | | Skip Empty Cloud Space | Clouds skip the empty air around them, from a map of where cloud can be. Faster in views across open sky.
 lighter_orbit_cloud_shadows | bool | true | | restart | hooks:OrbitCloudShadows | | | | Lighter Orbit Cloud Shadows | In orbit, refreshes the clouds' shadows and light less often, and not at all deep in the night. Faster in orbit.
 skip_unlit_clouds | bool | true | | restart | hooks:UnlitCloudsSkip | | | | Skip Unlit Clouds | Skips drawing clouds over the deep night side, where they show black. Faster in orbit at night.
+skip_unseen_sun_bloom | bool | true | | restart | hooks:UnseenSunBloomSkip | | | | Skip Unseen Sun Bloom | Skips the sun's glow and lens flare while the sun is behind the camera. A little faster with the sun at your back.
 skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | Skip Hidden Crew Portraits | Draws the crew panel's portraits only while the panel is open.
 shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.

@@ -167,6 +167,7 @@ gives both the same bytes with a zero after them.
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds over the deep night side |
+| [`UnseenSunBloomSkip`](#unseensunbloomskip) | Skip Unseen Sun Bloom | skips the sun's glow and lens flare with the sun behind the camera |
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
@@ -178,7 +179,9 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
+| [`opaque-ocean.edits`](#opaque-oceanedits) | the ocean's refraction only where light comes through the water: the same image |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
+| [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
@@ -344,6 +347,22 @@ view, 0.4 ms (3 %) deep in the night, where the clouds along the edge are most o
 135 degrees from the sun; the pixels along the edge differ only as much as from run to run. The terminator
 unchanged.
 
+### `UnseenSunBloomSkip`
+
+**Row:** Skip Unseen Sun Bloom (`skip_unseen_sun_bloom`) · **File:**
+[`UnseenSunBloomSkip.cs`](optimizations/UnseenSunBloomSkip.cs)
+
+The sun bloom draws the sun's glow, its spokes and the lens flare's orbs over each view in four passes, three of them
+over the whole screen, wherever the sun is. Every colour they add is a multiple of how much the camera looks toward the
+sun (the flare data's `SunDot`, a cosine clamped at 0), so with the sun 90 degrees or more from where the camera looks
+they add zeros. The hook skips the passes then, reading `SunDot` where the GPU reads it. Nothing else reads what they
+write, and with the sun ahead of the camera, even off the screen, the game's glow and orbs are drawn as before. Only
+with the game's own blur option (the others are a debug window's); the hook skips when the shader lines the
+equivalence rests on changed.
+
+On an M5 at Quality, 5 sessions a side: 0.6-0.8 ms (3-8 %) a frame in every orbit view with the sun behind the camera,
+the same image; the views with the sun ahead unchanged.
+
 ### `SrbFlames`
 
 **Row:** Smoother SRB Flames (`smoother_srb_flames`) · **File:** [`SrbFlames.cs`](optimizations/SrbFlames.cs)
@@ -481,6 +500,27 @@ The second skips that noise deep inside a cloud, where the step that carves the 
 value whatever the noise is; the samples the clouds' lighting takes towards the sun often lie there. It takes another
 4-7 % off the same views.
 
+### `far-terrain.edits`
+
+**Row:** none (always on) · **File:** [`far-terrain.edits`](optimizations/far-terrain.edits)
+
+The terrain blends up to four materials a pixel from their textures, a height and three maps each read on two planes,
+and fades that detail in with the camera's distance: on Earth it is gone from 3,000 km out. There each material's
+colour is the planet's colour map and its normal and maps go in times zero, yet every texture was still read. The edit
+skips the reads where the detail is gone and adds the colour map at each material's weight, with the same image. On
+an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views unchanged.
+
+### `opaque-ocean.edits`
+
+**Row:** none (always on) · **File:** [`opaque-ocean.edits`](optimizations/opaque-ocean.edits)
+
+The ocean adds what lies behind the water times its transmittance, which its depth sets and which the shore filter
+takes to 0 from 10 to 20 km up, where the depth is unreliable. The refraction still read the scene's depth five or six
+times and the colour behind once wherever the transmittance is 0: every pixel of the ocean seen from 20 km or higher,
+and deep water from anywhere. The edit makes the search and the read only where some light comes through, with the
+same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame wherever the sea is in view from 200 to
+36,000 km, 0.6 ms (3 %) over the open sea from 1 km and from 15 km.
+
 ## Features
 
 | Hook | Tab row | What it does |
@@ -492,6 +532,7 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 | [`CloudLightSamples`](#cloudlightsamples) | Fewer Cloud Light Samples | takes one light sample at each cloud step |
 | [`SmokeSteps`](#smokesteps) | Fewer Smoke Steps | takes larger steps through smoke and explosion gas |
 | [`SmokeShading`](#smokeshading) | Simpler Smoke Shading | works out the smoke's self-shadow once a cell of a coarse grid |
+| [`OrbitAmbientOcclusion`](#orbitambientocclusion) | No Orbit Ambient Occlusion | leaves out ambient occlusion in orbit with no vessel close by |
 | [`CloudShadows`](#cloudshadows) | Fewer Cloud Shadow Updates | refreshes a quarter of the cloud shadow slices a frame |
 | [`DebrisSettle`](#debrissettle) | Debris Settles in Warp | settles pieces nobody flies, which hold warp back |
 | [`SkyLighting`](#skylighting) | Fewer Sky Lighting Updates | filters the sky's light every fourth frame |
@@ -652,6 +693,22 @@ at 30 s 0.3 ms; the young plume at 15 s up to 0.9 ms (3 %) slower, the extra lig
 glow are the game's; its shading is a little smoother (the billows' fine self-shadow). Filmed at 1:1, the explosion and
 the plume change from frame to frame as much as the game's own films do, the ground cloud's light 0-11 % more over its
 stretches.
+
+### `OrbitAmbientOcclusion`
+
+**Row:** No Orbit Ambient Occlusion (`no_orbit_ambient_occlusion`) · **File:**
+[`OrbitAmbientOcclusion.cs`](features/OrbitAmbientOcclusion.cs)
+
+The game's ambient occlusion (FidelityFX CACAO, five passes over the screen) runs wherever the camera is, also from
+orbit, where all it reaches is terrain hundreds of kilometres below. With the camera between 100 km and 80,000 km
+above the body it is near (past that the game names no nearby body) and no vessel within 5 km of it, the hook takes
+the game's own path for a frame without ambient occlusion (its orthographic case): the output marked invalid, so the
+shaders read the neutral texture, and no passes. A vessel close by keeps its shading.
+
+On an M5 at Quality, 5 sessions a side: 0.8-1.0 ms (4-11 %) a frame from 400 km to 36,000 km, the GPU's energy a frame
+14-15 % lower from 10,000 km out; at 200 km, where the cloud volumes take the frame, no change measured. The image
+changes very little: 0.05-0.1 % of the pixels at 400 km, small creases in the land a little lighter, and none to see
+from 2,000 km out.
 
 ### `CloudShadows`
 

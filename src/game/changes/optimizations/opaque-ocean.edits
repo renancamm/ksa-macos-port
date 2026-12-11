@@ -1,0 +1,46 @@
+# The same image, faster: the ocean's refraction only where light comes through the water.
+#
+# Ocean.frag adds what lies behind the water times its transmittance: one minus its opacity, which its depth gives and
+# which the shore filter takes to 1 from 10 to 20 km up (the depth is unreliable from there). The refraction still
+# reads the depth copy five or six times and the colour copy once where the transmittance is 0: every pixel of the ocean
+# seen from 20 km or higher, and deep water from anywhere, where it adds the background times 0. The edit makes the
+# search and the read only where the transmittance isn't 0. The image is the same wherever the background is finite.
+# The check holds the transmittance to the water's opacity and the background to that one use: a KSA version that
+# changed them keeps the game's code. It counts the words after the shadow edits (unlit-shadows.edits) mark the file,
+# so it needs them.
+
+@@ check opaque-ocean-uses Water/Ocean.frag
+@@ what the ocean's refraction where the water lets no light through
+@@ needs switch-ocean
+@@ contains
+    outColor = vec4(oceanColor + (1.0 - fresnel) * transmittance * backGroundColor.rgb, 0.0);
+@@ contains
+    GetWaterScatteringAndTransmittance(terrainDistance, oceanDistance, uboStaticOceanData.transparencyDepth,
+                                        scatteredColor, transmittance, shoreFilterFadeIn);
+@@ counts transmittance=3,4 backGroundColor=2,3 refractionUV=2
+@@ contains Water/OceanFunctions.glsl
+    float opacity = saturate(waterDepth / transparencyDepth);
+
+    // At long distances depth is unreliable
+    opacity = mix(opacity, 1.0, shoreFilterFadeIn);
+
+    scatteredColor = unpackRGBA(uboStaticOceanData.color).rgb * opacity;
+    transmittance = 1.0 - opacity;
+
+@@ edit opaque-ocean-refraction Water/Ocean.frag
+@@ what skipped the ocean's refraction where the water lets no light through
+@@ needs opaque-ocean-uses
+@@ find
+    vec2 refractionUV = GetRefractionUV(screenUV, worldViewDir, inOceanWorldPosition.xyz, oceanNormal.xy,
+        worldOceanNormal, screenPos.z);
+    vec4 backGroundColor = textureLod(sceneColor, refractionUV, 0);
+@@ replace
+    // macOS port: the background only where light comes through the water; elsewhere (all of it from 20 km up, deep
+    // water from anywhere) it is added times 0
+    vec4 backGroundColor = vec4(0.0);
+    if (transmittance > 0.0)
+    {
+        vec2 refractionUV = GetRefractionUV(screenUV, worldViewDir, inOceanWorldPosition.xyz, oceanNormal.xy,
+            worldOceanNormal, screenPos.z);
+        backGroundColor = textureLod(sceneColor, refractionUV, 0);
+    }
