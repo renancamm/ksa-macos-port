@@ -28,12 +28,13 @@ set(driver_sources
 # sources and setup/aliases.txt, written only when it differs
 port_dotnet_tool(ENTRIES_GENERATOR
     "${PROJECT_SOURCE_DIR}/src/build-tools/entries-generator/KsaPort.Tools.EntriesGenerator.csproj")
+port_sources_listing(entries_listing driver ${driver_sources})
 add_custom_command(OUTPUT "${KSA_GENERATED_DIR}/entries.stamp"
     BYPRODUCTS "${KSA_GENERATED_DIR}/entries.inc"
     COMMAND "${DOTNET}" "${ENTRIES_GENERATOR}" "${vulkan_headers_SOURCE_DIR}/registry/vk.xml"
         "${CMAKE_CURRENT_SOURCE_DIR}" "${KSA_GENERATED_DIR}/entries.inc"
     COMMAND "${CMAKE_COMMAND}" -E touch "${KSA_GENERATED_DIR}/entries.stamp"
-    DEPENDS "${vulkan_headers_SOURCE_DIR}/registry/vk.xml" ${driver_sources}
+    DEPENDS "${vulkan_headers_SOURCE_DIR}/registry/vk.xml" ${driver_sources} "${entries_listing}"
         "${CMAKE_CURRENT_SOURCE_DIR}/setup/aliases.txt" "${ENTRIES_GENERATOR}"
     JOB_POOL dotnet
     COMMENT "Making KSA Metal's entry table" VERBATIM)
