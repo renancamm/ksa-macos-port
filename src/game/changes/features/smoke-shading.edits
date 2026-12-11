@@ -75,6 +75,7 @@ readonly buffer SegmentBuffer { Segment segments[]; };
     mat4 viewProjection;
     mat4 view;
     mat4 projection;
+@@ contains Common/Global.glsl
     mat4 inverseView;
     mat4 inverseProjection;
 @@ contains Common/Global.glsl
