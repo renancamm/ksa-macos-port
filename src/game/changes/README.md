@@ -206,11 +206,12 @@ draw their translucent meshes in between. Same image; with MSAA x2 about 0.2-0.5
 **Row:** Skip Hidden Vessel Parts (`skip_hidden_vessel_parts`) · **File:**
 [`HiddenPartsSkip.cs`](optimizations/HiddenPartsSkip.cs)
 
-The vessels' shaders mark selected parts in the selection outline's mask, a store from the fragment shader, so they run
-before the depth test and shade every hidden fragment too. The driver keeps a second state of such pipelines that tests
-depth first ([Shaders](../driver/README.md#shaders)); the hook has each frame drawn with it while no part is selected,
-when the stores never run. Same image; on an M5 at the game's own settings the cockpit takes about 11 % less GPU time a
-frame.
+With IVA Ray Tracing on, the cockpit view draws its parts with a shader that marks selected parts in the selection
+outline's mask, a store from the fragment shader, so it runs before the depth test and shades every hidden fragment
+too. The driver keeps a second state of such pipelines that tests depth first ([Shaders](../driver/README.md#shaders));
+the hook has each frame drawn with it while no part is selected, when the stores never run. Same image; on an M5 with
+the Balanced preset the Mixed Test's cockpit takes about 2 % less GPU time a frame. Elsewhere only the outline's own
+mask pass stores, drawn only for selected parts, and the hook changes nothing.
 
 ### `OceanBlendingSkip`
 

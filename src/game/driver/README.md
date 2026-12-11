@@ -42,11 +42,12 @@ called with a local struct) is compiled as translated.
 
 **Early fragment tests.** A fragment shader that stores to an image runs before the depth test, as Vulkan and Metal
 require for its stores, so every hidden fragment of its draws is shaded and the GPU's hidden surface removal can't skip
-it. The vessels' shaders store only for selected parts, into the mask the selection outline is drawn from. The driver
-gives each pipeline whose fragment shader stores only to that mask (and doesn't discard or write depth) a second state
-that tests depth first, and draws with it while `ksaMtlEarlyFragmentTests` says so: the hooks do while no part is
-selected, when the stores never run, so the image is the same. On an M5 at the game's own settings it takes the
-cockpit's GPU time from 23.9 ms to 21.2.
+it. With IVA Ray Tracing on, the cockpit view's shader stores only for selected parts, into the mask the selection
+outline is drawn from; the outline's own mask pass stores too, drawn only for selected parts. The driver gives each
+pipeline whose fragment shader stores only to that mask (and doesn't discard or write depth) a second state that tests
+depth first, and draws with it while `ksaMtlEarlyFragmentTests` says so: the hooks do while no part is selected, when
+the stores never run, so the image is the same. On an M5 with the Balanced preset the Mixed Test's cockpit takes about
+2 % less GPU time a frame.
 
 **The port's shader edits.** The port's program also edits the game's GLSL when it makes the app
 ([`../changes/`](../changes/README.md#unlit-shadowsedits)). The edits that skip shadows where there is no light, and
