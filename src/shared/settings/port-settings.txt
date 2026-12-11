@@ -75,7 +75,7 @@ debris_settles_in_warp | bool | false | | restart | hooks:DebrisSettle | true,tr
 fewer_cloud_light_samples | bool | false | | restart | hooks:CloudLightSamples | true,false,false | | | Fewer Cloud Light Samples | Works out the sunlight inside clouds from fewer points. Faster with clouds in view; their shading is a little softer.
 simpler_light_under_clouds | bool | false | | restart | driver | true,false,false | | | Simpler Light Under Clouds | Lights the ground, sea and vessels under clouds more simply. Faster with clouds in view; that light is a little less smooth.
 simpler_smoke_shading | bool | false | | restart | hooks:SmokeShading | true,false,false | | | Simpler Smoke Shading | Works out the shadow rocket smoke casts on itself more coarsely. Faster in big plumes and explosions; their shading is a little smoother.
-no_orbit_ambient_occlusion | bool | false | | restart | hooks:OrbitAmbientOcclusion | true,false,false | | | No Orbit Ambient Occlusion | Leaves out Ambient Occlusion (Graphics) in orbit with the camera over 5 km from every vessel, yours too. Faster there; the ground looks slightly flatter.
+no_orbit_ambient_occlusion | bool | false | | restart | hooks:OrbitAmbientOcclusion | true,false,false | | | No Orbit Ambient Occlusion | Leaves out ambient occlusion in orbit while the camera is away from vessels. Faster in those views; the ground looks slightly flatter.
 crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,false,false | | | Crew Portraits at 15 FPS | Draws the crew panel's portraits at 15 FPS. The faces move less smoothly.
 
 [optimizations] Optimizations | Faster, with no visible change.
