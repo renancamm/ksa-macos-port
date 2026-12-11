@@ -300,7 +300,8 @@ captured march replayed both ways.
 **Row:** Lighter Orbit Cloud Shadows (`lighter_orbit_cloud_shadows`) · **File:**
 [`OrbitCloudShadows.cs`](optimizations/OrbitCloudShadows.cs)
 
-Below 1,500 km the game refreshes its cloud volumes every frame, as near the ground: 24 of each layer's 256 shadow
+Below 1,500 km (700 with [Flat Clouds in High Orbit](#flatclouds)) the game refreshes its cloud volumes every frame,
+as near the ground: 24 of each layer's 256 shadow
 volume slices, 8 of its ambient volume's and 4 of the cloud lighting volume's 128 (`CloudShadowVolume`). What they
 hold follows the clouds and the sun, not the camera: the volumes turn with the clouds and are resampled only once the
 camera has moved a fifth of their reach (`MoveVolume`, about once a minute in low orbit), and from orbit a texel is
@@ -319,7 +320,7 @@ lighting calls to it.
 
 **Row:** Skip Unlit Clouds (`skip_unlit_clouds`) · **File:** [`UnlitCloudsSkip.cs`](optimizations/UnlitCloudsSkip.cs)
 
-Below the clouds' orbit transition (Earth's 1,500 km) the clouds' march (`RaymarchCloud.comp`) and their upscaling
+Below the clouds' orbit transition (Earth's 1,500 km, 700 with [Flat Clouds in High Orbit](#flatclouds)) the clouds' march (`RaymarchCloud.comp`) and their upscaling
 run whatever the light, also over the night side, where the clouds come out black: the sun's light reaches no cloud past the planet's shadow line, and deep
 in the night neither the sky around a cloud nor the air between it and the eye is lit. What a cloud there hides is
 the night side, as dark, but for the stars beyond the planet's edge, which the clouds along it dim, and what glows
@@ -530,6 +531,7 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 | [`TumblingPhysics`](#tumblingphysics) | Lighter Tumbling Physics | takes longer physics steps for spinning vehicles |
 | [`CloudSteps`](#cloudsteps) | Fewer Cloud Steps | takes 1.5 times larger steps through nearby clouds |
 | [`CloudLightSamples`](#cloudlightsamples) | Fewer Cloud Light Samples | takes one light sample at each cloud step |
+| [`FlatClouds`](#flatclouds) | Flat Clouds in High Orbit | draws Earth's clouds flat from 700 km up |
 | [`SmokeSteps`](#smokesteps) | Fewer Smoke Steps | takes larger steps through smoke and explosion gas |
 | [`SmokeShading`](#smokeshading) | Simpler Smoke Shading | works out the smoke's self-shadow once a cell of a coarse grid |
 | [`OrbitAmbientOcclusion`](#orbitambientocclusion) | No Orbit Ambient Occlusion | leaves out ambient occlusion in orbit with no vessel close by |
@@ -656,6 +658,21 @@ no added flicker or grain.
 It acts only on layers whose light step is at most 5 km (Earth's 300 and 700 m, Venus' and Titan's 350 m, Mars' dust 3.3
 km): Mars' views kept their look, Venus and Titan were not looked at. Jupiter's step is 20 km: with one sample the
 sunlit sides of its cloud towers went dark.
+
+### `FlatClouds`
+
+**Row:** Flat Clouds in High Orbit (`flat_clouds_in_high_orbit`) · **File:** [`FlatClouds.cs`](features/FlatClouds.cs)
+
+Seen from orbit, a world's clouds change from the volumetric march to a flat 2D layer across a band of altitudes set in
+its data, with both drawn inside it. Earth's band is 500-1,500 km, so the frame pays for both from 500 km up and is at
+its slowest there. The hook gives Earth the band 600-700 km: below 500 km the clouds are as they were, from 500 to
+600 km the volumetric clouds alone (without the part of the 2D layer the game blends in there), from 700 km the 2D
+layer alone. The 2D layer was looked at from 400 to 800 km: from 400-500 km it is visibly blurred, loses the small
+clouds and shows seams. Other worlds keep their bands.
+
+On an M5 at Quality, 5 sessions a side: 6-8 ms (28-33 %) a frame from 700 to 800 km, about 1 ms (4-5 %) at 600 km,
+nothing below 500 km. From 700 km the clouds are softer and wispier, with a little more cover, than the volumetric
+ones, and the shadows they cast on the ground and sea lose their fine detail, as the game's do from 1,500 km.
 
 ### `SmokeSteps`
 
