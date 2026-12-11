@@ -127,6 +127,26 @@ static bool hasSpecId(const KShaderModule* mod, uint32_t specId) {
     return false;
 }
 
+// The fragment outputs SPIRV-Cross keeps: those with a colour attachment (mask, a bit a location). It masks an output
+// array by its first element's location, so an array partly past the attachments (the game's mesh shaders write the
+// g-buffer's four targets, some of their passes have two) kept its last elements without a colour slot, which Metal
+// refuses. An array with any element on an attachment keeps all of them: Metal drops a write to a slot without one.
+static uint32_t fragOutputMask(const CompilerMSL& c, uint32_t mask) {
+    uint32_t kept = mask;
+    for (const auto& r : c.get_shader_resources().stage_outputs) {
+        if (!c.has_decoration(r.id, spv::DecorationLocation)) continue;
+        const SPIRType& t = c.get_type(r.type_id);
+        uint64_t n = 1;
+        for (size_t i = 0; i < t.array.size(); i++) n *= t.array_size_literal[i] ? t.array[i] : 0;
+        uint32_t first = c.get_decoration(r.id, spv::DecorationLocation);
+        if (t.array.empty() || n == 0 || first >= 32) continue;
+        uint32_t last = (uint32_t)std::min<uint64_t>(first + n, 32);
+        uint32_t range = (uint32_t)(((1ull << last) - 1) & ~((1ull << first) - 1));
+        if (mask & range) kept |= range;
+    }
+    return kept;
+}
+
 // SPIRV-Cross's MSL options for a stage: argument buffers, the driver's buffer indices, multiview, tessellation's roles
 static CompilerMSL::Options mslOptions(const KStageOptions& so) {
     CompilerMSL::Options mo;
@@ -332,7 +352,9 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
             if (so.tessControlPoints) c.set_execution_mode(spv::ExecutionModeOutputVertices, so.tessControlPoints);
         }
 
-        c.set_msl_options(mslOptions(so));
+        CompilerMSL::Options mo = mslOptions(so);
+        if (model == spv::ExecutionModelFragment) mo.enable_frag_output_mask = fragOutputMask(c, so.fragMask);
+        c.set_msl_options(mo);
 
         // Y is flipped in the last stage before rasterization
         CompilerGLSL::Options co = c.get_common_options();
@@ -364,7 +386,7 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
 // specialization data, and the translator version. Bump kTranslatorVersion when kmtlTranslate() or its MSL patches change
 uint64_t kmtlTranslationKey(KShaderModule* mod, const char* entry, spv::ExecutionModel model, KPipelineLayout* layout,
                             const VkSpecializationInfo* spec, const KStageOptions& so) {
-    static const uint32_t kTranslatorVersion = 6;
+    static const uint32_t kTranslatorVersion = 7;
     std::vector<uint32_t> k = {kTranslatorVersion, 0x300681bbu /* SPIRV-Cross pin */, (uint32_t)model, so.fragMask,
         so.sampleRate, so.viewMask, (uint32_t)so.tess, (uint32_t)so.indexType, so.tessControlPoints, so.tessQuads,
         (uint32_t)mod->hash, (uint32_t)(mod->hash >> 32), so.rtLaunch, (uint32_t)kmtlConfig().shaderConstantMemory};
