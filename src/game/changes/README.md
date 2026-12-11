@@ -147,7 +147,6 @@ gives both the same bytes with a zero after them.
 | Hook | Tab row | What it does |
 |---|---|---|
 | [`TerrainCache`](#terraincache) | Terrain Cache | skips the terrain's height passes while nothing changed |
-| [`OutlineSkip`](#outlineskip) | Skip Unused Outlines | skips the outline pass while no part is selected |
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
@@ -189,14 +188,6 @@ The hook skips the prepare and modifier passes while the frame slot's height buf
 inputs, and then the normals pass too while the mesh's rotation has turned less than 1e-4 rad; every 2 s the passes run
 anyway, a safety net. The finalize pass always runs, on a skip as a build that leaves the modifiers' vertex colours as
 they are ([`terrain-cache.edits`](optimizations/terrain-cache.edits)); without that edit the hook fails. Same image.
-
-### `OutlineSkip`
-
-**Row:** Skip Unused Outlines (`skip_unused_outlines`) · **File:** [`OutlineSkip.cs`](optimizations/OutlineSkip.cs)
-
-`PartSelectedRenderer.Run` draws the outline around selected parts, a compute pass over the whole view (0.5 to 1 ms),
-every frame, also when nothing is selected. Only selected parts mark the image it outlines, so the hook runs it only
-while a part is selected. Same image.
 
 ### `OverlaySkip`
 

@@ -56,7 +56,6 @@ Some of its lines:
 [hooks] IdleThreadSleep: on, 0.25 ms
 [hooks] LoadingScreenCap: on
 [hooks] OceanBlendingSkip: on
-[hooks] OutlineSkip: on
 [hooks] OverlaySkip: on
 [hooks] PcssShadows: off
 [hooks] RenderScale: skipped, the game's code changed (the sun's radius not found)
@@ -193,7 +192,7 @@ setting; those of the hooks:
 | `dynamic_resolution`, `dynamic_level` | on, or a level: with MetalFX, the game's own sizes for the main view follow the driver's level each frame (none drawn if one of them can't) |
 | `fewer_cloud_steps`, `fewer_cloud_light_samples`, `flat_clouds_in_high_orbit`, `fewer_smoke_steps`, `fewer_cloud_shadow_updates`, `fewer_sky_lighting_updates`, `lighter_warp_cloud_shadows`, `lighter_plume_shadows`, `simpler_pcss_shadows`, `simpler_smoke_shading`, `no_orbit_ambient_occlusion`, `baked_milky_way`, `crew_portraits_at_15_fps`, `lighter_tumbling_physics`, `debris_settles_in_warp` | on: the Extra Performance rows |
 | `skip_hidden_crew_portraits`, `fit_hud_to_display`, `fit_below_the_notch` | off: the game's own crew portraits, flight HUD and window beside the camera notch; they change while the game runs |
-| `terrain_cache`, `skip_unused_outlines`, `skip_unused_overlays`, `skip_hidden_vessel_parts`, `skip_unused_ocean_blending`, `skip_godray_terrain_shadows`, `skip_empty_cloud_space`, `lighter_orbit_cloud_shadows`, `skip_unlit_clouds`, `skip_unseen_sun_bloom`, `idle_thread_sleep`, `loading_screen_fps_cap`, `smoother_srb_flames` | off: leave out that patch |
+| `terrain_cache`, `skip_unused_overlays`, `skip_hidden_vessel_parts`, `skip_unused_ocean_blending`, `skip_godray_terrain_shadows`, `skip_empty_cloud_space`, `lighter_orbit_cloud_shadows`, `skip_unlit_clouds`, `skip_unseen_sun_bloom`, `idle_thread_sleep`, `loading_screen_fps_cap`, `smoother_srb_flames` | off: leave out that patch |
 | `load_textures_once`, `unload_far_textures`, `release_freed_memory`, `sounds_kept_on_disk` | on: that patch; off, the default: the game's own ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving) sets them) |
 | `cache_dir` | a folder: KSA Metal's cache, where Sounds Kept on Disk keeps its copies in `sounds/` (default: `~/Library/Caches/Kitten Space Agency`) |
 | `idle_thread_sleep_ms` | milliseconds: how long an idle job worker spins before it sleeps (0.25) |
