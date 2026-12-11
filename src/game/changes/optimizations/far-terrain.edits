@@ -14,7 +14,7 @@
 
 @@ check far-terrain-uses Planet/Planet.frag
 @@ what the terrain's materials where their detail has faded out
-@@ needs terrain-cascades
+@@ needs terrain-black
 @@ contains
     vec3 meshTextureNormal = normalize(inTextureNormal.xyz);
 @@ contains
