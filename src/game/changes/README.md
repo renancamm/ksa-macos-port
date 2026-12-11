@@ -31,7 +31,6 @@ Always on: no fix has a row in the Mac Port tab.
 
 | Hook | What it fixes |
 |---|---|
-| [`EngineGlow`](#engineglow) | engines without tanks glowing white-hot |
 | [`DescriptorRefresh`](#descriptorrefresh) | every other frame white, about 1 start in 10 |
 | [`CascadeCount`](#cascadecount) | the shadow cascade count lost at every Apply |
 | [`Restart`](#restart) | Restart starting the game outside the app, without its mod loader |
@@ -48,16 +47,6 @@ Always on: no fix has a row in the Mac Port tab.
 | [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
 | [`ocean-refraction.edits`](fixes/ocean-refraction.edits) | the ocean's refraction accepts a place where nothing was drawn, and there the image it copies before drawing holds the starfield: shallow water shows a dark band of "deep" sea with stair-stepped edges, and notches beside a vessel |
-
-### `EngineGlow`
-
-**File:** [`EngineGlow.cs`](fixes/EngineGlow.cs)
-
-A game bug since KSA 5801: the service modules' service bay (`<Habitat Key="ServiceBay" />` without a storage volume)
-holds Food and LiOH moles in containers of no volume, whose `Mole.FilledFraction` is 0/0. `FxTemperature.UpdateModules`
-averages every mole's fill for the engines without tanks of their own, and their temperature turns NaN for good: no heat
-glow or frost on any platform, and white-hot engines on Apple GPUs, which pass a NaN from the vertex to the fragment
-stage as a large positive number. The hook has the update read a container of no volume as empty.
 
 ### `DescriptorRefresh`
 
