@@ -102,24 +102,6 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
         if (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(sunlight, vec3(0.0))))  // macOS port: no shadow where there is no light
             sunlight *= GetCascadedShadow(inWorldPosition, N, dotNL, viewDepth);
 
-@@ edit mesh-indirect Mesh/MeshIndirect.frag
-@@ what looked the shadows up only where there is sunlight
-@@ needs switch-cascaded
-@@ find
-        lightColor *= GetCascadedShadow(inWorldPosition, N, dotNL, viewDepth);
-@@ replace
-        if (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(lightColor, vec3(0.0))))  // macOS port: no shadow where there is no light
-            lightColor *= GetCascadedShadow(inWorldPosition, N, dotNL, viewDepth);
-
-@@ edit spline Spline.frag
-@@ what looked the shadows up only where there is sunlight
-@@ needs switch-cascaded
-@@ find
-        lightColor *= GetCascadedShadow(inWorldPosition, N, dotNL, viewDepth);
-@@ replace
-        if (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(lightColor, vec3(0.0))))  // macOS port: no shadow where there is no light
-            lightColor *= GetCascadedShadow(inWorldPosition, N, dotNL, viewDepth);
-
 @@ edit quad-buildings Mesh/StaticObject.frag
 @@ what enabled the quad operations for the shadows' skip
 @@ needs switch-cascaded
