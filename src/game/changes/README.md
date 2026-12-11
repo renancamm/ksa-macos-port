@@ -9,7 +9,7 @@ sources when it makes the app, or both: a hook and the edit it needs sit side by
 
 | Folder | Holds | Without them |
 |---|---|---|
-| [`fixes/`](fixes/) | what the game needs on the port: bugs fixed, and the port's part of the game (Restart, the documents folder, HDR, windows and UI coordinates); no row in the Mac Port tab | the game breaks: GPU hangs, crashes, clutter corrupted or striped, ring rocks missing, windows and panels misplaced |
+| [`fixes/`](fixes/) | what the game needs on the port: bugs fixed, and the port's part of the game (Restart, the documents folder, HDR, windows and UI coordinates); no row in the Mac Port tab | the game breaks: GPU hangs, crashes, clutter striped, windows and panels misplaced |
 | [`optimizations/`](optimizations/) | faster or in less memory, and the SRB flames' smoother image at the same GPU time: most rows of the tab's Optimizations and Memory, the Memory rows tagged trade-off at a cost | the game's own code and shaders: slower, and the SRB flames grainier in motion |
 | [`features/`](features/) | a player's choice: the rows of Upscaling and Extra Performance, most of Frame Rate and Interface, one of Optimizations (the hidden crew portraits), the file's Experiments, the Resolution list | the game's own behaviour; with its row off, a feature's edit changes nothing |
 
@@ -45,10 +45,9 @@ Always on: no fix has a row in the Mac Port tab.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-edges.edits`](fixes/cloud-edges.edits) | the clouds' upscaler counts a pixel's history only when its last place lies between the outermost pixels' centres: with the camera moving, those pixels start again each frame, a pixel's line flickering along the screen's edges over clouds |
-| [`ground-clutter.edits`](fixes/ground-clutter.edits) | two bugs in the ground clutter's shaders: its ecotype block misses a member (corrupted clutter, GPU hangs), and its depth pre-pass and colour pass need `invariant` positions (black stripes) |
+| [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
 | [`ocean-refraction.edits`](fixes/ocean-refraction.edits) | the ocean's refraction accepts a place where nothing was drawn, and there the image it copies before drawing holds the starfield: shallow water shows a dark band of "deep" sea with stair-stepped edges, and notches beside a vessel |
-| [`ring-draw-args.edits`](fixes/ring-draw-args.edits) | the ring rocks' indirect draws never get their first index and vertex offset written: where their buffer's memory held something before, Saturn's rocks are drawn out of range and vanish |
 
 ### `EngineGlow`
 
