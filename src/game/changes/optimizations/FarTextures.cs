@@ -453,7 +453,10 @@ internal static class FarTextures
 
     private static void Release(Image image)
     {
-        var empty = image.Cube ? TextureReference.EmptyCubemap : TextureReference.EmptyWhite;
+        // A biome ID map as the game binds a missing one: all zero, as an ID read from the white cubemap indexes past
+        // the biomes' material buffer (the clutter's colliders read it near a vessel)
+        var empty = !image.Cube ? TextureReference.EmptyWhite
+            : image.Biomes.Exists(b => b.Index == 5) ? TextureReference.EmptyZeroCubemap : TextureReference.EmptyCubemap;
         Point(image, empty.Texture, empty.ImageView);
         foreach (var r in image.Refs)
             LetGo.Add(r);
