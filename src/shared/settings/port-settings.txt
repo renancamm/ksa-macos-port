@@ -119,7 +119,7 @@ metal_performance_hud | bool | false | | restart | metal:MTL_HUD_ENABLED | | | |
 tessellation | bool | true | | restart | driver | | | | Tessellation | Lets the game tessellate terrain and ocean. Its Tessellation setting (Graphics, Terrain) still decides.
 ray_queries | bool | true | | restart | driver | | | | Ray Queries | Lets the game place ground clutter with ray queries, and use ray tracing.
 ray_tracing | bool | true | ray_queries | restart | driver | | | | Ray Tracing | Lets the game use ray tracing in the cockpit. Its IVA Ray Tracing setting (Graphics) still decides.
-hdr_output | bool | true | | restart | driver | | | | HDR Output | Lets the game show HDR on a display that has it. Its HDR (Experimental) setting (Display) still decides.
+hdr_output | bool | true | | restart | driver | | | | HDR Output | Lets the game show HDR on a display that has it. Its HDR setting (Display) still decides.
 
 [benchmark] Benchmark | Test your settings and get a report. Esc to stop.
 report_detail | choice:standard=Standard/profile=Profile/memory=Memory | standard | | live | tab | | | | Report Detail | What a test's report holds besides its frame rate.

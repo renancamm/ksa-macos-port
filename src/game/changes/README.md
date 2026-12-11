@@ -407,7 +407,9 @@ materials and clutter materials while it is a view's nearby body, its volumetric
 The hook lets go of these images for every body but the home body when the system loads (about 0.25 GB in the solar
 system). It makes an image again on a worker thread when one of its bodies comes within 200,000 km of a view's camera,
 and lets it go when all have been farther than 300,000 km for 5 s. After a jump to within 100,000 km, the frame waits
-for the images before the views are prepared. A texture also used by particles, frost or a far-seen layer stays.
+for the images before the views are prepared. A body keeps its images, wherever the cameras are, while the game checks
+a vessel near its ground for collisions with its clutter. A texture also used by particles, frost or a far-seen layer
+stays.
 
 ### `FreedMemory`
 
