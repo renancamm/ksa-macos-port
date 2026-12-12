@@ -175,11 +175,12 @@ bool kmtlPrepareStage(const VkPipelineShaderStageCreateInfo* st, spv::ExecutionM
 
 // Early fragment tests (KSA_MTL_EARLY_FRAGMENT_TESTS, on by default). A fragment shader that stores to an image runs
 // before the depth test, as Vulkan and Metal require for its stores, so every hidden fragment of its draws is shaded and
-// the GPU's hidden surface removal can't skip them. KSA's vessel shaders store only for selected parts, into the mask
-// the selection outline is drawn from (selectedMap). Such a pipeline also gets a state whose fragment function tests
-// depth first, which draws bind while the hooks say no part is selected; with nothing selected the stores never run, so
-// the image is the same. Only for shaders whose every store is to that mask, without atomics, writable buffers,
-// discard or outputs besides colour (depth, sample mask, stencil); the pipeline checks alpha to coverage.
+// the GPU's hidden surface removal can't skip them. KSA's ray-traced cockpit shader and the outline's mask pass store
+// only for selected parts, into the mask the selection outline is drawn from (selectedMap). Such a pipeline also gets
+// a state whose fragment function tests depth first, which draws bind while the hooks say no part is selected; with
+// nothing selected the stores never run, so the image is the same. Only for shaders whose every store is to that
+// mask, without atomics, writable buffers, discard or outputs besides colour (depth, sample mask, stencil); the
+// pipeline checks alpha to coverage.
 KMTL_EXPORT void ksaMtlEarlyFragmentTests(bool on) {
     KTRACE_FIRST_PLAIN();
     g_compile.earlyFragmentTests.store(on, std::memory_order_relaxed);

@@ -98,6 +98,7 @@ file(GLOB_RECURSE dotnet_sources RELATIVE "${PROJECT_SOURCE_DIR}/src" CONFIGURE_
     "src/*.cs" "src/*.csproj" "src/*.props" "src/*.edits")
 list(FILTER dotnet_sources EXCLUDE REGEX "(^|/)(bin|obj)/")
 list(TRANSFORM dotnet_sources PREPEND "${PROJECT_SOURCE_DIR}/src/")
+port_sources_listing(dotnet_listing solution ${dotnet_sources})
 set(bin "${KSA_ASSEMBLIES_DIR}/bin")
 set(solution_stamp "${KSA_ASSEMBLIES_DIR}/solution.stamp")
 add_custom_command(OUTPUT "${solution_stamp}"
@@ -109,7 +110,7 @@ add_custom_command(OUTPUT "${solution_stamp}"
     COMMAND ${PORT_DOTNET} build "${PROJECT_SOURCE_DIR}/ksa-macos-port.slnx" ${PORT_DOTNET_BUILD} "-p:KsaDir=${KSA_DIR}"
         "-p:HarmonyDll=${harmony}"
     COMMAND "${CMAKE_COMMAND}" -E touch "${solution_stamp}"
-    DEPENDS ${dotnet_sources} "${settings_table}" "${PROJECT_SOURCE_DIR}/ksa-macos-port.slnx"
+    DEPENDS ${dotnet_sources} "${dotnet_listing}" "${settings_table}" "${PROJECT_SOURCE_DIR}/ksa-macos-port.slnx"
         "${PROJECT_SOURCE_DIR}/global.json" "${harmony}" "${ksa_input}"
     JOB_POOL dotnet
     COMMENT "Building the .NET projects against KSA ${KSA_VERSION}" VERBATIM)

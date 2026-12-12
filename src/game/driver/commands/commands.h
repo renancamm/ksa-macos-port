@@ -93,6 +93,7 @@ struct KCommandBuffer : KDispatchable {
         MTLRenderPassDescriptor* desc = nil;
         MTLStoreAction colorStores[8] = {}, depthStore = MTLStoreActionStore, stencilStore = MTLStoreActionStore;
         bool deferredStores = false, suspending = false;
+        bool stencil = false;  // the open encoder has a stencil attachment (KPipeline::noStencilDesc)
     } pass;
 
     // Bound state

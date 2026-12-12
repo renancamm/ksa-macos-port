@@ -337,6 +337,7 @@ void KCommandBuffer::beginRender(MTLRenderPassDescriptor* rp, uint32_t w, uint32
         if (rp.stencilAttachment.texture) rp.stencilAttachment.storeAction = MTLStoreActionUnknown;
         pass.desc = rp;
     }
+    pass.stencil = rp.stencilAttachment.texture != nil;
     render = [mtl renderCommandEncoderWithDescriptor:rp];
     if (!render) {
         KERR_LIMIT(10, "render encoder creation failed (%ux%u)", w, h);

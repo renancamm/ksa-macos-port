@@ -93,6 +93,15 @@ set(PORT_DOTNET "${CMAKE_COMMAND}" -E env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_N
 # No PDB: the port folder doesn't ship them, and a DLL built with one records its path
 set(PORT_DOTNET_BUILD -c Release -nologo -v quiet "-p:PortBuildDir=${KSA_ASSEMBLIES_DIR}" -p:DebugType=none
     -nodeReuse:false)
+# port_sources_listing(<variable> <name> <source>...): a file naming the sources, in the build tree, rewritten only when
+# they change; sets <variable> to it. A build that depends on its sources alone misses one deleted, which leaves nothing
+# newer than its output: depending on the listing too, it runs again
+function(port_sources_listing variable name)
+    set(listing "${CMAKE_BINARY_DIR}/sources/${name}.txt")
+    string(REPLACE ";" "\n" text "${ARGN}")
+    file(CONFIGURE OUTPUT "${listing}" CONTENT "${text}\n" @ONLY)
+    set(${variable} "${listing}" PARENT_SCOPE)
+endfunction()
 # port_dotnet_tool(<variable> <project> [<referenced project or source>...]): builds a .NET program the build runs
 # when its sources or those of the projects it references change, and sets <variable> to its assembly
 function(port_dotnet_tool variable project)
@@ -107,11 +116,12 @@ function(port_dotnet_tool variable project)
         list(TRANSFORM found PREPEND "${folder}/")
         list(APPEND sources "${each}" ${found})
     endforeach()
+    port_sources_listing(listing "${name}" ${sources})
     add_custom_command(OUTPUT "${assembly}"
         COMMAND ${PORT_DOTNET} build "${project}" ${PORT_DOTNET_BUILD}
         # MSBuild leaves an assembly whose code is the same as it was: dated now, it marks the tool as built
         COMMAND "${CMAKE_COMMAND}" -E touch "${assembly}"
-        DEPENDS ${sources}
+        DEPENDS ${sources} "${listing}"
         JOB_POOL dotnet
         COMMENT "Building ${name}" VERBATIM)
     set(${variable} "${assembly}" PARENT_SCOPE)

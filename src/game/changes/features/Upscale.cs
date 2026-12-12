@@ -337,6 +337,9 @@ internal static class Upscale
         data.Projection = p;
         data.ViewProjection = viewProjection;
         data.InverseProjection = inverseProjection;
+        // Read wherever a shader rebuilds a position from the depth (the deferred lighting, the clouds, the ocean, ...):
+        // the jittered depth with the jittered inverse, in the game's order (Program.UpdateShaderData)
+        data.InverseViewProjection = inverseProjection * data.InverseView;
         // The inverse in double: the depth range is 0.1 m to 1 AU
         double4x4.Invert(ToDouble(in viewProjection), out var egoFromClip);
         _egoFromClip = float4x4.Pack(in egoFromClip);

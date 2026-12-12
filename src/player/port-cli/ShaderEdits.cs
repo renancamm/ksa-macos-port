@@ -37,8 +37,9 @@ public static class ShaderEdits
     // The groups, in the order they are made
     public static readonly string[] Groups = ["fixes", "features", "optimizations"];
 
-    // A file holds the port's shadow edits once it holds this: the checks' counts then allow the later numbers
-    private const string ShadowEditMarker = "!PORT_SKIP_UNLIT_SHADOWS";
+    // A file holds the port's shadow edits once it reads their switch (the declaration alone doesn't count): the checks'
+    // counts then allow the later numbers
+    private static readonly string[] ShadowEditMarkers = ["!PORT_SKIP_UNLIT_SHADOWS", "(PORT_SKIP_UNLIT_SHADOWS &&"];
 
     // The steps of every .edits file in <folder>, group by group; in a group each file comes after the files whose
     // steps it needs, else by name
@@ -306,7 +307,8 @@ public static class ShaderEdits
             var t = Text(p);
             if (t == null)
                 return false;
-            var allowed = t.Contains(ShadowEditMarker, StringComparison.Ordinal) ? counts : counts[..1];
+            var edited = Array.Exists(ShadowEditMarkers, m => t.Contains(m, StringComparison.Ordinal));
+            var allowed = edited ? counts : counts[..1];
             if (!allowed.Contains(Regex.Matches(t, $@"\b{Regex.Escape(word)}\b", RegexOptions.ECMAScript).Count))
                 return false;
         }

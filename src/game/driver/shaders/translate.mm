@@ -102,9 +102,11 @@ static ParsedIR sizeRuntimeArrays(const std::vector<uint32_t>& spirv, KPipelineL
 
 // PORT_SKIP_UNLIT_SHADOWS and PORT_SHARED_SHADOW_TAPS, the specialization constants of the shadow edits
 // (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_LIGHT_UNDER_CLOUDS
-// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is
+// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is.
+// PORT_SINGLE_SAMPLE (the shadow edits' pre-passes): true in the source; false in a multisampled pipeline, whose
+// resolve averages a pixel's samples
 static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901,
-                      kSimplerLightUnderCloudsConstant = 902;
+                      kSimplerLightUnderCloudsConstant = 902, kSingleSampleConstant = 905;
 
 // The edits' constants this configuration turns off
 static std::vector<uint32_t> switchesOff() {
@@ -125,6 +127,26 @@ static bool hasSpecId(const KShaderModule* mod, uint32_t specId) {
             return true;
     }
     return false;
+}
+
+// The fragment outputs SPIRV-Cross keeps: those with a colour attachment (mask, a bit a location). It masks an output
+// array by its first element's location, so an array partly past the attachments (the game's mesh shaders write the
+// g-buffer's four targets, some of their passes have two) kept its last elements without a colour slot, which Metal
+// refuses. An array with any element on an attachment keeps all of them: Metal drops a write to a slot without one.
+static uint32_t fragOutputMask(const CompilerMSL& c, uint32_t mask) {
+    uint32_t kept = mask;
+    for (const auto& r : c.get_shader_resources().stage_outputs) {
+        if (!c.has_decoration(r.id, spv::DecorationLocation)) continue;
+        const SPIRType& t = c.get_type(r.type_id);
+        uint64_t n = 1;
+        for (size_t i = 0; i < t.array.size(); i++) n *= t.array_size_literal[i] ? t.array[i] : 0;
+        uint32_t first = c.get_decoration(r.id, spv::DecorationLocation);
+        if (t.array.empty() || n == 0 || first >= 32) continue;
+        uint32_t last = (uint32_t)std::min<uint64_t>(first + n, 32);
+        uint32_t range = (uint32_t)(((1ull << last) - 1) & ~((1ull << first) - 1));
+        if (mask & range) kept |= range;
+    }
+    return kept;
 }
 
 // SPIRV-Cross's MSL options for a stage: argument buffers, the driver's buffer indices, multiview, tessellation's roles
@@ -152,6 +174,9 @@ static CompilerMSL::Options mslOptions(const KStageOptions& so) {
     // instance count multiplied), and the layer assignment is the view index itself (kmtlMslViewLayer)
     mo.multiview = so.viewMask != 0;
     mo.multiview_layered_rendering = true;
+    // vkCmdDispatchBase: the base workgroup comes in as [[grid_origin]], which the driver sets with the encoder's
+    // stage-in region (draws.mm), and is added to the workgroup and global invocation ids
+    mo.dispatch_base = so.dispatchBase;
     // Tessellation (Metal has no hull stage): vertex and control stages run as compute kernels writing buffers,
     // the evaluation stage is a post-tessellation vertex function reading them
     switch (so.tess) {
@@ -248,7 +273,7 @@ static void bindResources(CompilerMSL& c, spv::ExecutionModel model, KPipelineLa
 }
 
 // The specialization constants' values: the game's, then KSA_MTL_SPEC's presets, then the shader edits' switches
-static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecializationInfo* spec) {
+static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecializationInfo* spec, bool multisample) {
     // Specialization: overwrite the default values in the IR (SPIRV-Cross's function-constant fallbacks use them)
     if (spec) {
         for (auto& sc : c.get_specialization_constants()) {
@@ -285,6 +310,9 @@ static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecial
     for (uint32_t id : switchesOff())
         for (auto& sc : c.get_specialization_constants())
             if (sc.constant_id == id) c.get_constant(sc.id).m.c[0].r[0].u32 = 0;
+    if (multisample)
+        for (auto& sc : c.get_specialization_constants())
+            if (sc.constant_id == kSingleSampleConstant) c.get_constant(sc.id).m.c[0].r[0].u32 = 0;
 }
 
 // A compute stage's workgroup size: its execution mode's, or its specialization constants'
@@ -332,7 +360,9 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
             if (so.tessControlPoints) c.set_execution_mode(spv::ExecutionModeOutputVertices, so.tessControlPoints);
         }
 
-        c.set_msl_options(mslOptions(so));
+        CompilerMSL::Options mo = mslOptions(so);
+        if (model == spv::ExecutionModelFragment) mo.enable_frag_output_mask = fragOutputMask(c, so.fragMask);
+        c.set_msl_options(mo);
 
         // Y is flipped in the last stage before rasterization
         CompilerGLSL::Options co = c.get_common_options();
@@ -342,7 +372,7 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
 
         bindResources(c, model, layout, so);
 
-        specialize(c, mod, spec);
+        specialize(c, mod, spec, so.multisample);
 
         out->msl = c.compile();
         if (so.viewMask) out->msl = kmtlMslViewLayer(out->msl);
@@ -364,13 +394,15 @@ bool kmtlTranslate(KShaderModule* mod, const char* entryName, spv::ExecutionMode
 // specialization data, and the translator version. Bump kTranslatorVersion when kmtlTranslate() or its MSL patches change
 uint64_t kmtlTranslationKey(KShaderModule* mod, const char* entry, spv::ExecutionModel model, KPipelineLayout* layout,
                             const VkSpecializationInfo* spec, const KStageOptions& so) {
-    static const uint32_t kTranslatorVersion = 6;
+    static const uint32_t kTranslatorVersion = 7;
     std::vector<uint32_t> k = {kTranslatorVersion, 0x300681bbu /* SPIRV-Cross pin */, (uint32_t)model, so.fragMask,
         so.sampleRate, so.viewMask, (uint32_t)so.tess, (uint32_t)so.indexType, so.tessControlPoints, so.tessQuads,
         (uint32_t)mod->hash, (uint32_t)(mod->hash >> 32), so.rtLaunch, (uint32_t)kmtlConfig().shaderConstantMemory};
     if (const char* presets = kmtlConfig().spec) k.push_back((uint32_t)kmtlHash(presets, strlen(presets)));
     for (uint32_t id : switchesOff())
         if (hasSpecId(mod, id)) k.push_back(id);
+    if (so.multisample && hasSpecId(mod, kSingleSampleConstant)) k.push_back(kSingleSampleConstant);
+    if (so.dispatchBase) k.push_back(0xDB000000u);
     for (const char* c = entry; *c; c++) k.push_back((uint8_t)*c);
     if (layout) {
         for (KSetLayout* sl : layout->sets) {

@@ -243,7 +243,7 @@ internal static class Tests
 
     private static void Problems()
     {
-        var dir = Run("problems", facts: [new("Hooks", "TerrainCache: skipped (KSA's code moved); OutlineSkip: on; HudFit: failed (NullReferenceException)")],
+        var dir = Run("problems", facts: [new("Hooks", "TerrainCache: skipped (KSA's code moved); OverlaySkip: on; HudFit: failed (NullReferenceException)")],
             ending: "hung, stopped", done: false);
         var events = new EventLog(dir, 1);
         events.Add("error", "earth", text: "12.0 s: '@launch Rocket at Pad' failed");
@@ -263,7 +263,7 @@ internal static class Tests
         Contains(problems, "earth: 12.0 s: '@launch Rocket at Pad' failed", "a step that failed");
         Contains(problems, "the hooks' TerrainCache: skipped (KSA's code moved)", "a skipped hook");
         Contains(problems, "the hooks' HudFit: failed (NullReferenceException)", "a failed hook");
-        Check(!problems.Any(p => p.Contains("OutlineSkip", StringComparison.Ordinal)), "a hook that is on is no problem");
+        Check(!problems.Any(p => p.Contains("OverlaySkip", StringComparison.Ordinal)), "a hook that is on is no problem");
         Contains(problems, "game.log: [ksa-metal ERROR] pipeline: no function (3 times)", "the driver's errors, counted");
         Contains(problems, "game.log: ERROR Something broke", "the game's own error, without its colours");
         Contains(problems, "the GPU hung or faulted", "a GPU reset");
@@ -353,11 +353,11 @@ internal static class Tests
         new RunPlan { Play = new() { Test = "mixed", Mode = "views" } }.Write(dir);
         Session(dir, new EventLog(dir), 1, 10, null, Kind.Views);
         File.WriteAllLines(Path.Combine(data, "game.log"),
-            ["==> port settings: render_scale=0.75", "[hooks] TerrainCache: skipped (KSA's code moved)", "[hooks] OutlineSkip: on"]);
+            ["==> port settings: render_scale=0.75", "[hooks] TerrainCache: skipped (KSA's code moved)", "[hooks] OverlaySkip: on"]);
         var record = Finished(dir);
         Equal(Status.Failed, record.Status, "a skipped hook fails the run");
         Equal("render_scale=0.75", record.Fact("port settings"), "the port settings, from the log");
-        Equal("TerrainCache: skipped (KSA's code moved); OutlineSkip: on", record.Fact("Hooks"), "the hooks, from the log");
+        Equal("TerrainCache: skipped (KSA's code moved); OverlaySkip: on", record.Fact("Hooks"), "the hooks, from the log");
         Contains(Problems(record), "the hooks' TerrainCache: skipped", "the skipped hook");
         Contains(Notes(record), "port settings were changed (render_scale=0.75)", "the port settings");
         // On top the page and the zip, everything else in data/

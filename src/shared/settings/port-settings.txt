@@ -83,8 +83,7 @@ crew_portraits_at_15_fps | bool | false | | live | hooks:CrewPortraits | true,fa
 terrain_cache | bool | true | | restart | hooks:TerrainCache | | | | Terrain Cache | Recalculates the terrain only when it changes, not every frame.
 skip_shadows_on_unlit_sides | bool | true | | restart | driver | | | | Skip Shadows on Unlit Sides | Skips shadow work where no light reaches. Much faster in the cockpit.
 skip_gpu_texture_compression | bool | true | | restart | driver | | | | Skip GPU Texture Compression | Skips the GPU's compression for textures such as terrain, clouds and sea, which slows drawing. Faster, with the same memory.
-skip_hidden_vessel_parts | bool | true | | restart | hooks:HiddenPartsSkip | | | | Skip Hidden Vessel Parts | Skips shading the parts of a vessel hidden behind something else. Faster, most in the cockpit.
-skip_unused_outlines | bool | true | | restart | hooks:OutlineSkip | | | | Skip Unused Outlines | Draws the outline around parts only while a part is selected.
+skip_hidden_vessel_parts | bool | true | | restart | hooks:HiddenPartsSkip | | | | Skip Hidden Vessel Parts | Skips shading the parts of a vessel hidden behind something else. Faster in the cockpit with IVA Ray Tracing (Graphics) on.
 skip_unused_overlays | bool | true | | restart | hooks:OverlaySkip | | | | Skip Unused Overlays | Draws gizmos and orbit lines only on frames that have some.
 skip_unused_ocean_blending | bool | true | | restart | hooks:OceanBlendingSkip | | | | Skip Unused Ocean Blending | Below 9 km, skips a step of drawing the ocean that only views from higher up need.
 skip_godray_terrain_shadows | bool | true | | restart | hooks:GodrayTerrainShadowsSkip | | | | Skip Godray Terrain Shadows | Godrays skip the terrain's shadow high in the air, where no mountain can cast one. A little faster with godrays in view.
@@ -120,7 +119,7 @@ metal_performance_hud | bool | false | | restart | metal:MTL_HUD_ENABLED | | | |
 tessellation | bool | true | | restart | driver | | | | Tessellation | Lets the game tessellate terrain and ocean. Its Tessellation setting (Graphics, Terrain) still decides.
 ray_queries | bool | true | | restart | driver | | | | Ray Queries | Lets the game place ground clutter with ray queries, and use ray tracing.
 ray_tracing | bool | true | ray_queries | restart | driver | | | | Ray Tracing | Lets the game use ray tracing in the cockpit. Its IVA Ray Tracing setting (Graphics) still decides.
-hdr_output | bool | true | | restart | driver | | | | HDR Output | Lets the game show HDR on a display that has it. Its HDR (Experimental) setting (Display) still decides.
+hdr_output | bool | true | | restart | driver | | | | HDR Output | Lets the game show HDR on a display that has it. Its HDR setting (Display) still decides.
 
 [benchmark] Benchmark | Test your settings and get a report. Esc to stop.
 report_detail | choice:standard=Standard/profile=Profile/memory=Memory | standard | | live | tab | | | | Report Detail | What a test's report holds besides its frame rate.

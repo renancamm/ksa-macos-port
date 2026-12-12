@@ -177,6 +177,8 @@ struct UpscaleState {
     // The game's image and the output's formats, which the scalers are made for (KSA 2026.11.10 draws its main view in
     // RG11B10Float; a scaler reads a texture of another format as noise)
     MTLPixelFormat colorFormat = MTLPixelFormatInvalid, outFormat = MTLPixelFormatInvalid;
+    // The depth's (KSA 2026.12.7 draws it in D32S8, the stencil holding the deferred lighting's material)
+    MTLPixelFormat depthFormat = MTLPixelFormatInvalid;
     bool spatialMode = false;
     float minContent = 1;  // dynamic resolution: the least share of the input the content may be
     bool scalerFailed = false;  // MetalFX made no scaler for these sizes and mode: not tried again until they change
@@ -204,7 +206,8 @@ static id<MTLFXSpatialScaler> spatialFor(id<MTLDevice> d, uint32_t cw, uint32_t 
 
 // The scalers for these sizes and formats, and with dynamic resolution for its levels (g_up.m held)
 static bool prepare(KDevice* dev, uint32_t inW, uint32_t inH, uint32_t outW, uint32_t outH, bool spatial,
-                    MTLPixelFormat colorFormat, MTLPixelFormat outFormat, const KFrameRateLevels& levels) {
+                    MTLPixelFormat colorFormat, MTLPixelFormat outFormat, MTLPixelFormat depthFormat,
+                    const KFrameRateLevels& levels) {
     float minContent = levels.leastShare();
     if (g_up.failed) return false;
     id<MTLDevice> d = dev->mtl;
@@ -221,11 +224,12 @@ static bool prepare(KDevice* dev, uint32_t inW, uint32_t inH, uint32_t outW, uin
         }
     }
     if (g_up.inW == inW && g_up.inH == inH && g_up.outW == outW && g_up.outH == outH && g_up.spatialMode == spatial &&
-        g_up.colorFormat == colorFormat && g_up.outFormat == outFormat && g_up.minContent == minContent)
+        g_up.colorFormat == colorFormat && g_up.outFormat == outFormat && g_up.depthFormat == depthFormat &&
+        g_up.minContent == minContent)
         return !g_up.scalerFailed;
     g_up.inW = inW; g_up.inH = inH; g_up.outW = outW; g_up.outH = outH;
     g_up.minContent = minContent;
-    g_up.colorFormat = colorFormat; g_up.outFormat = outFormat;
+    g_up.colorFormat = colorFormat; g_up.outFormat = outFormat; g_up.depthFormat = depthFormat;
     g_up.spatialMode = spatial;
     g_up.scalerFailed = false;
     g_up.temporal = nil;
@@ -254,7 +258,7 @@ static bool prepare(KDevice* dev, uint32_t inW, uint32_t inH, uint32_t outW, uin
         uint32_t midH = std::min(outH, std::max(inH, kmtlUpscaleReach((uint32_t)std::round(inH * minContent), most)));
         bool rest = midW != outW || midH != outH;
         td.colorTextureFormat = colorFormat;
-        td.depthTextureFormat = MTLPixelFormatDepth32Float;
+        td.depthTextureFormat = depthFormat;
         td.motionTextureFormat = MTLPixelFormatRG16Float;
         // Past its largest scale, into an RGBA16Float image the spatial scaler takes the rest of the way
         td.outputTextureFormat = rest ? MTLPixelFormatRGBA16Float : outFormat;
@@ -527,7 +531,7 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
     uint32_t cw, ch;
     contentSize(info, color, depth, spatial, &cw, &ch);
     bool ready = prepare(cb->device, info->inputWidth, info->inputHeight, outW, outH, spatial, color->mtl.pixelFormat,
-                         out->mtl.pixelFormat, levels);
+                         out->mtl.pixelFormat, depth ? depth->mtl.pixelFormat : MTLPixelFormatInvalid, levels);
     id<MTLFXSpatialScaler> spatialScaler = ready && spatial ? spatialFor(cb->device->mtl, cw, ch) : nil;
     // A level's scaler takes a texture of its size only (a level whose texture wasn't placed keeps the full one): else
     // the stretch, which reads the content as it is

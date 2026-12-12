@@ -32,11 +32,14 @@ public static partial class Program
             File.Copy(Path.Combine(Yours, "settings.toml"), _settings);
             // The game starts straight into a new game of the chosen system, without its system menu, update popup,
             // changelog or name labels, with the camera on the game's test vessel in orbit (a testing start, the one that
-            // keeps the system's vehicles), with the game's rules of a new game: radiation and life support on
+            // keeps the system's vehicles), with the game's rules of a new game: radiation, life support and the need of a
+            // signal on, and time warp stopping at every warning
             var start = new List<string> { "selectSystemOnStart=false", $"lastSystemId=\"{SystemId}\"", "startGameType=\"Testing\"",
                 "startVehicle=\"Rocket\"", "startParent=\"Earth\"", "startSituation=\"RocketStartingSituation\"", "checkForUpdates=false",
                 "displayChangelogOnChange=false", "celestialNames=false", "locationNames=false", "system.startRadiation=true",
-                "system.startLifeSupport=true" };
+                "system.startLifeSupport=true", "system.startRequireSignal=true", "simulation.warpStopProbePowerLow=true",
+                "simulation.warpStopProbeControlLost=true", "simulation.warpStopLifeSupportLow=true",
+                "simulation.warpStopKittenCondition=true", "simulation.warpStopNearLethalRadiation=true" };
             if (Uncapped)
                 start.Add("vsync=false");
             if (_preset.Length > 0)
@@ -228,7 +231,7 @@ public static partial class Program
         };
 
         // One line of settings.toml (keys are unique across its sections). As <section>.<key>, the key in that section,
-        // added when the file lacks it (one a newer KSA added; the section must be there)
+        // added when the file lacks it (one a newer KSA added), with the section too when that is missing
         private void SetSetting(string name, string value)
         {
             int dot = name.LastIndexOf('.');
@@ -262,10 +265,11 @@ public static partial class Program
                 }
                 else
                 {
-                    if (header < 0)
-                        Die($"settings.toml has no [{section}] section.");
                     Output.Info($"settings.toml has no {key} in [{section}]: added");
-                    lines.Insert(header + 1, line);
+                    if (header < 0)
+                        lines.AddRange([$"[{section}]", line]);
+                    else
+                        lines.Insert(header + 1, line);
                 }
             }
             File.WriteAllText(_settings, string.Join('\n', lines) + "\n");

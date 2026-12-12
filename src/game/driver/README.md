@@ -42,11 +42,12 @@ called with a local struct) is compiled as translated.
 
 **Early fragment tests.** A fragment shader that stores to an image runs before the depth test, as Vulkan and Metal
 require for its stores, so every hidden fragment of its draws is shaded and the GPU's hidden surface removal can't skip
-it. The vessels' shaders store only for selected parts, into the mask the selection outline is drawn from. The driver
-gives each pipeline whose fragment shader stores only to that mask (and doesn't discard or write depth) a second state
-that tests depth first, and draws with it while `ksaMtlEarlyFragmentTests` says so: the hooks do while no part is
-selected, when the stores never run, so the image is the same. On an M5 at the game's own settings it takes the
-cockpit's GPU time from 23.9 ms to 21.2.
+it. With IVA Ray Tracing on, the cockpit view's shader stores only for selected parts, into the mask the selection
+outline is drawn from; the outline's own mask pass stores too, drawn only for selected parts. The driver gives each
+pipeline whose fragment shader stores only to that mask (and doesn't discard or write depth) a second state that tests
+depth first, and draws with it while `ksaMtlEarlyFragmentTests` says so: the hooks do while no part is selected, when
+the stores never run, so the image is the same. On an M5 with the Balanced preset the Mixed Test's cockpit takes about
+2 % less GPU time a frame.
 
 **The port's shader edits.** The port's program also edits the game's GLSL when it makes the app
 ([`../changes/`](../changes/README.md#unlit-shadowsedits)). The edits that skip shadows where there is no light, and
@@ -55,7 +56,9 @@ declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SH
 to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
 without porting the game again. The edit that reads the light under clouds with one trilinear lookup
 ([`../changes/`](../changes/README.md#light-under-cloudsedits)) tests `PORT_SIMPLER_LIGHT_UNDER_CLOUDS` (id 902)
-likewise, false unless `simpler_light_under_clouds` is on. Two more ids are the port's and the driver leaves them alone:
+likewise, false unless `simpler_light_under_clouds` is on. The shadow edits' pre-passes also test `PORT_SINGLE_SAMPLE`
+(id 905), which the driver sets to false in a multisampled pipeline: there the resolve averages a pixel's samples, so a
+value the pass skips would change its lit neighbours. Two more ids are the port's and the driver leaves them alone:
 `PORT_SMOKE_SHADING` (id 903), which the hooks' Simpler Smoke Shading sets in the pipelines it builds, and
 `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, whose hook switches the skip through the layer's own data.
 
@@ -303,8 +306,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 
 KSA doesn't use these, so the driver doesn't implement them:
 
-- render passes with more than one subpass, `vkCmdClearAttachments`, `vkCmdResolveImage`, and `vkCmdDispatchBase` with
-  a base;
+- render passes with more than one subpass, `vkCmdClearAttachments` and `vkCmdResolveImage`;
 - secondary command buffers, and a command buffer submitted again without recording it again;
 - indexed triangle fans, 8-bit indices, non-indexed indirect tessellated draws, indirect draws that read their count
   from a buffer (`drawIndirectCount`), and culling both faces;

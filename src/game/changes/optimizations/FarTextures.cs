@@ -305,25 +305,37 @@ internal static class FarTextures
     }
 
     // The views' cameras (those without terrain too, and behind a map its flight camera), and the bodies with a vessel
-    // near their surface: GroundClutterRenderer.OnFrameViewport places the clutter it collides with (biome maps,
-    // placement maps) wherever the cameras are, within the radius it uses
+    // near their surface: GroundClutterRenderer.OnFrameViewport places the clutter a vessel can collide with (biome
+    // maps, placement maps) around each vessel the game's ConsiderForCollision picks, wherever the cameras are. This asks
+    // it with the inputs the game gives it, this frame's lookahead too (the game's call later in the frame stores the
+    // same value); a body without clutter collisions gets a range of 0
     private static void CollectCameras()
     {
         Views.Cameras(Cameras);
         Landed.Clear();
+        var physical = Program.GetPlanetRenderer()?.GroundClutterRenderer?.PlanetPhysicalData;
+        double lookahead = ClutterEcotypePhysicalData.GetCollisionLookaheadSeconds(Program.GetRenderer().MaxFramesInFlight);
         foreach (var image in Images)
             foreach (var body in image.Bodies)
             {
                 if (Landed.Contains(body))
                     continue;
-                double radius = body.MeanRadius + body.MaxTerrainHeightApprox * 1.25;
+                double range = physical != null && physical.TryGetValue(body.Hash, out var ecotypes)
+                    ? ClutterEcotypePhysicalData.GetMaxCollisionRange(ecotypes) : 0;
                 foreach (var child in body.Children)
-                    if (child is Vehicle vehicle && vehicle.GetPositionCce().LengthSquared() <= radius * radius)
+                    if (child is Vehicle vehicle && Near(body, vehicle, range, lookahead))
                     {
                         Landed.Add(body);
                         break;
                     }
             }
+    }
+
+    private static bool Near(Celestial body, Vehicle vehicle, double range, double lookahead)
+    {
+        return ClutterEcotypePhysicalData.ConsiderForCollision(body, vehicle.GetPositionCce().Length(),
+            vehicle.BoundingSphereRadiusBody, in vehicle.PhysicsEnvironment, range, vehicle.GetSurfaceVelocityCci().Length(),
+            vehicle.GetSurfaceVerticalSpeed(), lookahead);
     }
 
     // The surface distance from the nearest camera to the nearest of the image's bodies, none with a vessel on it
@@ -453,7 +465,10 @@ internal static class FarTextures
 
     private static void Release(Image image)
     {
-        var empty = image.Cube ? TextureReference.EmptyCubemap : TextureReference.EmptyWhite;
+        // A biome ID map as the game binds a missing one: all zero, as an ID read from the white cubemap indexes past
+        // the biomes' material buffer (the clutter's colliders read it near a vessel)
+        var empty = !image.Cube ? TextureReference.EmptyWhite
+            : image.Biomes.Exists(b => b.Index == 5) ? TextureReference.EmptyZeroCubemap : TextureReference.EmptyCubemap;
         Point(image, empty.Texture, empty.ImageView);
         foreach (var r in image.Refs)
             LetGo.Add(r);

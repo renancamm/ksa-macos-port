@@ -9,7 +9,7 @@ sources when it makes the app, or both: a hook and the edit it needs sit side by
 
 | Folder | Holds | Without them |
 |---|---|---|
-| [`fixes/`](fixes/) | what the game needs on the port: bugs fixed, and the port's part of the game (Restart, the documents folder, HDR, windows and UI coordinates); no row in the Mac Port tab | the game breaks: GPU hangs, crashes, clutter corrupted or striped, ring rocks missing, windows and panels misplaced |
+| [`fixes/`](fixes/) | what the game needs on the port: bugs fixed, and the port's part of the game (Restart, the documents folder, HDR, windows and UI coordinates); no row in the Mac Port tab | the game breaks: GPU hangs, crashes, clutter striped, windows and panels misplaced |
 | [`optimizations/`](optimizations/) | faster or in less memory, and the SRB flames' smoother image at the same GPU time: most rows of the tab's Optimizations and Memory, the Memory rows tagged trade-off at a cost | the game's own code and shaders: slower, and the SRB flames grainier in motion |
 | [`features/`](features/) | a player's choice: the rows of Upscaling and Extra Performance, most of Frame Rate and Interface, one of Optimizations (the hidden crew portraits), the file's Experiments, the Resolution list | the game's own behaviour; with its row off, a feature's edit changes nothing |
 
@@ -31,7 +31,6 @@ Always on: no fix has a row in the Mac Port tab.
 
 | Hook | What it fixes |
 |---|---|
-| [`EngineGlow`](#engineglow) | engines without tanks glowing white-hot |
 | [`DescriptorRefresh`](#descriptorrefresh) | every other frame white, about 1 start in 10 |
 | [`CascadeCount`](#cascadecount) | the shadow cascade count lost at every Apply |
 | [`Restart`](#restart) | Restart starting the game outside the app, without its mod loader |
@@ -45,20 +44,9 @@ Always on: no fix has a row in the Mac Port tab.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-edges.edits`](fixes/cloud-edges.edits) | the clouds' upscaler counts a pixel's history only when its last place lies between the outermost pixels' centres: with the camera moving, those pixels start again each frame, a pixel's line flickering along the screen's edges over clouds |
-| [`ground-clutter.edits`](fixes/ground-clutter.edits) | two bugs in the ground clutter's shaders: its ecotype block misses a member (corrupted clutter, GPU hangs), and its depth pre-pass and colour pass need `invariant` positions (black stripes) |
+| [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
 | [`ocean-refraction.edits`](fixes/ocean-refraction.edits) | the ocean's refraction accepts a place where nothing was drawn, and there the image it copies before drawing holds the starfield: shallow water shows a dark band of "deep" sea with stair-stepped edges, and notches beside a vessel |
-| [`ring-draw-args.edits`](fixes/ring-draw-args.edits) | the ring rocks' indirect draws never get their first index and vertex offset written: where their buffer's memory held something before, Saturn's rocks are drawn out of range and vanish |
-
-### `EngineGlow`
-
-**File:** [`EngineGlow.cs`](fixes/EngineGlow.cs)
-
-A game bug since KSA 5801: the service modules' service bay (`<Habitat Key="ServiceBay" />` without a storage volume)
-holds Food and LiOH moles in containers of no volume, whose `Mole.FilledFraction` is 0/0. `FxTemperature.UpdateModules`
-averages every mole's fill for the engines without tanks of their own, and their temperature turns NaN for good: no heat
-glow or frost on any platform, and white-hot engines on Apple GPUs, which pass a NaN from the vertex to the fragment
-stage as a large positive number. The hook has the update read a container of no volume as empty.
 
 ### `DescriptorRefresh`
 
@@ -159,7 +147,6 @@ gives both the same bytes with a zero after them.
 | Hook | Tab row | What it does |
 |---|---|---|
 | [`TerrainCache`](#terraincache) | Terrain Cache | skips the terrain's height passes while nothing changed |
-| [`OutlineSkip`](#outlineskip) | Skip Unused Outlines | skips the outline pass while no part is selected |
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
@@ -202,14 +189,6 @@ inputs, and then the normals pass too while the mesh's rotation has turned less 
 anyway, a safety net. The finalize pass always runs, on a skip as a build that leaves the modifiers' vertex colours as
 they are ([`terrain-cache.edits`](optimizations/terrain-cache.edits)); without that edit the hook fails. Same image.
 
-### `OutlineSkip`
-
-**Row:** Skip Unused Outlines (`skip_unused_outlines`) · **File:** [`OutlineSkip.cs`](optimizations/OutlineSkip.cs)
-
-`PartSelectedRenderer.Run` draws the outline around selected parts, a compute pass over the whole view (0.5 to 1 ms),
-every frame, also when nothing is selected. Only selected parts mark the image it outlines, so the hook runs it only
-while a part is selected. Same image.
-
 ### `OverlaySkip`
 
 **Row:** Skip Unused Overlays (`skip_unused_overlays`) · **File:** [`OverlaySkip.cs`](optimizations/OverlaySkip.cs)
@@ -227,11 +206,12 @@ draw their translucent meshes in between. Same image; with MSAA x2 about 0.2-0.5
 **Row:** Skip Hidden Vessel Parts (`skip_hidden_vessel_parts`) · **File:**
 [`HiddenPartsSkip.cs`](optimizations/HiddenPartsSkip.cs)
 
-The vessels' shaders mark selected parts in the selection outline's mask, a store from the fragment shader, so they run
-before the depth test and shade every hidden fragment too. The driver keeps a second state of such pipelines that tests
-depth first ([Shaders](../driver/README.md#shaders)); the hook has each frame drawn with it while no part is selected,
-when the stores never run. Same image; on an M5 at the game's own settings the cockpit takes about 11 % less GPU time a
-frame.
+With IVA Ray Tracing on, the cockpit view draws its parts with a shader that marks selected parts in the selection
+outline's mask, a store from the fragment shader, so it runs before the depth test and shades every hidden fragment
+too. The driver keeps a second state of such pipelines that tests depth first ([Shaders](../driver/README.md#shaders));
+the hook has each frame drawn with it while no part is selected, when the stores never run. Same image; on an M5 with
+the Balanced preset the Mixed Test's cockpit takes about 2 % less GPU time a frame. Elsewhere only the outline's own
+mask pass stores, drawn only for selected parts, and the hook changes nothing.
 
 ### `OceanBlendingSkip`
 
@@ -427,7 +407,9 @@ materials and clutter materials while it is a view's nearby body, its volumetric
 The hook lets go of these images for every body but the home body when the system loads (about 0.25 GB in the solar
 system). It makes an image again on a worker thread when one of its bodies comes within 200,000 km of a view's camera,
 and lets it go when all have been farther than 300,000 km for 5 s. After a jump to within 100,000 km, the frame waits
-for the images before the views are prepared. A texture also used by particles, frost or a far-seen layer stays.
+for the images before the views are prepared. A body keeps its images, wherever the cameras are, while the game checks
+a vessel near its ground for collisions with its clutter. A texture also used by particles, frost or a far-seen layer
+stays.
 
 ### `FreedMemory`
 
@@ -455,27 +437,33 @@ copy without decoding. A sound whose copy can't be used loads as the game loads 
 **Rows:** Skip Shadows on Unlit Sides (`skip_shadows_on_unlit_sides`), Shared Shadow Samples (`shared_shadow_samples`)
 · **File:** [`unlit-shadows.edits`](optimizations/unlit-shadows.edits)
 
-**Shadows skipped where there is no light.** The terrain's, the vessels' and the kitten's shaders multiply the sun's
-light by its soft shadows (32 shadow-map taps a pixel) also where that light is already zero, on every surface turned
-away from the sun; the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't
-light. The grass and the buildings multiply all their shadows with the planet's own, so at night they count for
-nothing, and the grass's soft shadows also in a mountain's shadow. The terrain also looks up its own sun shadow, the
-clouds' and the trails' shadows where its light is zero, and the ocean its cloud shadows at night; and where the
-terrain lies in the planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without
-its textures. The godrays' march through the air, which the clouds run too, looks up the terrain's, the trails' and the
-clouds' shadows at every step, also where no sunlight reaches it.
+**Shadows skipped where there is no light.** The vessels' and the kitten's shaders multiply the sun's light by its soft
+shadows (32 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the sun;
+the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass and the
+buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the grass's soft
+shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain lies in the
+planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without its textures or its
+shadows. The godrays' march through the air, which the clouds run too, looks up the terrain's, the trails' and the
+clouds' shadows at every step, also where no sunlight reaches it. The terrain and the vessels look up their shadows in
+passes of their own, whose value only dims the sun's direct light: on the terrain's night side and on a vessel's side
+turned from the sun it counts for nothing, and on a vessel also in a planet's shadow. The night and turned-away sides
+are skipped only with one sample a pixel (the game's Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it
+off): multisampled, the game averages a pixel's samples, so a skipped one would change the lit pixels next to it.
 
-Each edit looks the shadow up only where there is light, with the same image. The terrain's own sun shadow and its
-textures take derivatives, so they are skipped only where a whole 2x2 quad of pixels is unlit; the other shadows per
-pixel. On an M5 at the game's own settings, GPU time a frame:
+Each edit looks the shadow up only where there is light, with the same image. The terrain shadow's lookups and the
+terrain's textures take derivatives, so they are skipped only where a whole 2x2 quad of pixels is unlit; the other
+shadows per pixel. On an M5 at the game's own settings, GPU time a frame (measured on KSA 2026.11.25, before the game
+moved the terrain's shadows into their own pass):
 
 - the soft shadows' edit: the cockpit from 44 ms to 24; the grass's, a view of grass at night from 33.5 ms to 28;
 - the shadow rays' edit, with IVA Ray Tracing on: the cockpit from 36 ms to 34.5;
-- the terrain's, in a view across the terminator, from 22.9 ms to 22.0; the ocean's, at sea at night, from 20.5 ms to
-  19.9; a view of the night side from orbit from 11.9 ms to 10.7;
+- the ocean's, at sea at night, from 20.5 ms to 19.9;
 - the godrays', at sea at night, from 19.9 ms to 18.8;
 - the grass's and the buildings' other shadows at night: a view of grass from 26.5 ms to 24.9, one of the launch pad
   from 23.3 ms to 22.4.
+
+On KSA 2026.12.7, with one sample a pixel, all of them together take a view of Earth's night side from 400 km from
+17.3 ms to 13.1.
 
 All of them test a specialization constant the edits declare, `PORT_SKIP_UNLIT_SHADOWS`, which the driver sets to
 false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#shaders)).
@@ -483,10 +471,9 @@ false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#s
 **Shared shadow samples.** The terrain's sun shadow map is filtered with 16 to 32 samples (PCSS) or a PCF kernel for
 every pixel of the terrain and the grass, though its texels are metres wide. With the edits' shared samples, the pixels
 of a 2x2 quad share them: each takes every fourth and the quad sums (copies of the game's filters, held to the game's
-by a check), a 2-pixel blur of a shadow metres wide. On an M5 near the ground (the Tour's earth6, two games a side) the
-game's own settings take 1.1 ms less of 32.8, the Quality preset 1.1 of 29.8, Balanced 0.5 of 20.6; the Mixed Test's
-shots are the same, and still shots of the Tour's Earth move as between two runs of the game's own. Its constant
-is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
+by a check), a 2-pixel blur of a shadow metres wide. On an M5 low over the Moon (the Tour's moon2) at the game's own
+settings, the terrain's shadow pass takes 5.8 ms instead of 10.5, the frame 19.8 ms of GPU time instead of 24.6. Its
+constant is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
 
 ### `cloud-noise.edits`
 
@@ -969,7 +956,7 @@ break, and one that starts with an empty line starts with one. A comment between
 | `@@ done-if <text>` | edit | the shader holds this already (the game fixed it, or another wording of the edit): `[OK]` |
 | `@@ done-if-line <text>` | edit | as `done-if`, for a line that starts with this text (after its indentation): not in a comment |
 | `@@ contains [<shader>]` | check | text the shader, or another one, must contain |
-| `@@ counts [<shader>] <word>=<n>[,<n>...]...` | check | how often each word may appear: the first number in the game's file, any of them once the file holds the shadow edits (`!PORT_SKIP_UNLIT_SHADOWS`) |
+| `@@ counts [<shader>] <word>=<n>[,<n>...]...` | check | how often each word may appear: the first number in the game's file, any of them once the file reads the shadow edits' switch (`!PORT_SKIP_UNLIT_SHADOWS` or `(PORT_SKIP_UNLIT_SHADOWS &&`) |
 | `@@ text` | file | the whole file |
 
 An edit goes, in this order: its replacement there already is `[OK]`; an earlier version's replacement there once is
