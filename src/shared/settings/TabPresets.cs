@@ -145,6 +145,11 @@ public static class TabPresets
         //
         // Ambient occlusion, the ocean and fur cost little (0-3 %): lower in Performance only
         string small = effects == "Low" ? "Low" : "High";
+        // The aurora at Medium at least (25 % of the render size, Low 10 %): from high orbit the whole oval is a line a
+        // few of its texels wide, where Low loses its shape; close up it fills the view and the levels look alike.
+        // Medium against Low (M5, Performance, the full Retina display): under 0.1 ms at 10,000 km, 0.2-0.4 ms at
+        // 400-900 km
+        string aurora = effects == "Low" ? "Medium" : effects;
         return new Dictionary<string, string>
         {
             ["AntiAliasingMethod"] = antiAliasing,
@@ -168,7 +173,7 @@ public static class TabPresets
             ["ExplosionQuality"] = effects,
             ["ExhaustUpscaling"] = exhausts,
             ["ParticleQuality"] = exhausts,
-            ["AuroraQuality"] = effects,
+            ["AuroraQuality"] = aurora,
             ["AmbientOcclusionQuality"] = small,
             ["OceanSimQuality"] = small,
             ["KittenFurQuality"] = small,
