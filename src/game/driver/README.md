@@ -87,10 +87,11 @@ Vulkan programs say explicitly which work has to finish before other work starts
 is a queue barrier on an *encoder*, the group of commands inside a command buffer: the encoder's work waits for the
 earlier work on the queue in the stages the barrier names. The driver sorts work into a few stage classes (compute,
 transfer, vertex, fragment, acceleration structure builds) and notes the Metal stages each class ran in. An encoder
-opens with a barrier, after the stages of the classes that Vulkan's barriers made it wait for (a render pass with two,
-the second for its fragment stages only). Each class's first encoder in a command buffer waits for all earlier work,
-so command buffers run in the order they were submitted. Work that doesn't depend on each other can still overlap on
-the GPU, for example the vertex work of one render pass with the fragment work of the previous one.
+opens with one barrier, after the stages of the classes that Vulkan's barriers made it wait for (Metal applies an
+encoder's barriers as one, so a second for a render pass's fragment stages alone would change nothing). Each class's
+first encoder in a command buffer waits for all earlier work, so command buffers run in the order they were
+submitted. Work that doesn't depend on each other can still overlap on the GPU, for example compute that no barrier
+ties to a render pass.
 
 Metal's fences can't carry this order. A fence covers the commands an encoder recorded, and a render pass's load,
 store and resolve actions aren't among them: a pass without draws signalled its fence before its clear was written,
@@ -235,7 +236,7 @@ M5). It runs in the driver's own encoder ordering, as a compute pass after a bar
 | Push constants | `set*Bytes` at buffer index 10 |
 | Shader module, pipeline | SPIR-V -> MSL with SPIRV-Cross per pipeline, `newLibraryWithSource`, compiled on worker threads |
 | Command buffer | `MTLCommandBuffer`, encoded while recording |
-| Barriers | a queue barrier per encoder (a render pass a second one for its fragment stages), after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
+| Barriers | a queue barrier per encoder, after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
 | MSAA resolves | store actions, fragment-stage work: covered by the barriers after the fragment stage |
 | Render pass, dynamic rendering | `MTLRenderPassDescriptor` |
 | Multiview | one draw per view |

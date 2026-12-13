@@ -53,7 +53,7 @@ struct KCommandBuffer : KDispatchable {
         MTLStages ranAll = 0;         // every stage any encoder of this command buffer ran in
         uint32_t fresh = 0;           // classes whose next encoder waits for all earlier work on the queue
         uint32_t roles = 0;           // the open encoder's
-        MTLStages waited = 0;         // the stages the open encoder's barriers waited for
+        MTLStages waited = 0;         // the stages the open encoder's barrier waited for
         bool tookFresh = false;       // the open encoder waited for all earlier work
         // The open render encoder's: the draws before it and whether its pass has attachments (settleWaits)
         bool rendering = false;
