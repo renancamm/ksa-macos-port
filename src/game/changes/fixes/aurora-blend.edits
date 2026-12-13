@@ -1,0 +1,60 @@
+# Atmosphere.comp: the aurora is marched into an image at the Aurora Quality's fraction of the render size (10, 25, 50
+# or 100 %: a texel spans 10, 4, 2 or 1 render pixels a side), which GetAuroraAndAirglow blends up to the screen
+# bilinearly. A bilinear blend's slope breaks at every texel edge: where the aurora is a line a texel or two wide (the
+# whole oval seen from high orbit), the screen shows the image's grid as stair steps along the line, which crawl as
+# the aurora moves across the fixed grid. The fix blends with a cubic B-spline, whose slope is smooth across texel
+# edges, in four bilinear reads: the line comes out smooth and a little softer (a line one texel wide keeps its light,
+# its peak at 2/3). At Ultra a texel is a pixel, with no steps to smooth: the game's blend stays.
+#
+# The B-spline reads one texel further out than bilinear. Past the far edges of the atmosphere's box the march
+# and the resolve write enough texels for it; before the near edges, the march writes its half of the checkerboard two
+# texels out, the resolve the other half one texel out (rows always, columns when the box starts at an odd texel), so
+# texels two out can keep what an earlier frame, or the image's first memory, left. The reads stop at the last texel
+# written whole, as at the image's own edge.
+
+@@ edit aurora-blend-sample Atmosphere/Atmosphere.comp
+@@ what added a smooth blend for the aurora
+@@ find
+layout (set = 2, binding = 15) uniform sampler2D auroraEmissionFlop;
+@@ replace
+layout (set = 2, binding = 15) uniform sampler2D auroraEmissionFlop;
+
+// macOS port: the aurora's image blended up with a cubic B-spline, from four bilinear reads: no stair steps at the
+// texel edges where the aurora is a thin line. Its reads stop one texel before the atmosphere's box, the last texel
+// the march and the resolve both write (AuroraTemporal.glsl, GetAuroraCheckerboardTexel). At Ultra (a texel a pixel),
+// the game's bilinear blend
+vec3 SampleAuroraBSpline(sampler2D tex, vec2 uv)
+{
+    vec2 size = vec2(textureSize(tex, 0));
+    vec2 screen = vec2(global.camera.screenWidth, global.camera.screenHeight);
+    if (size.x >= screen.x)
+        return textureLod(tex, uv, 0.0).rgb;
+    vec2 p = uv * size - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 / 6.0) * (1.0 - 3.0 * f + 3.0 * f2 - f3);
+    vec2 w1 = (1.0 / 6.0) * (4.0 - 6.0 * f2 + 3.0 * f3);
+    vec2 w2 = (1.0 / 6.0) * (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3);
+    vec2 w3 = (1.0 / 6.0) * f3;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 startPixel = vec2(UnpackShortsFromFloat(atmosphereDataUbo.planetPositionAndPackedScreenStartCoords.w));
+    vec2 firstWritten = floor(startPixel * (size / screen)) - 1.0;  // as GetAuroraExtentsStartTexel rounds it
+    vec2 h0 = max(i - 0.5 + w1 / g0, firstWritten + 0.5) / size;
+    vec2 h1 = (i + 1.5 + w3 / g1) / size;
+    vec3 row0 = g0.x * textureLod(tex, vec2(h0.x, h0.y), 0.0).rgb + g1.x * textureLod(tex, vec2(h1.x, h0.y), 0.0).rgb;
+    vec3 row1 = g0.x * textureLod(tex, vec2(h0.x, h1.y), 0.0).rgb + g1.x * textureLod(tex, vec2(h1.x, h1.y), 0.0).rgb;
+    return g0.y * row0 + g1.y * row1;
+}
+
+@@ edit aurora-blend Atmosphere/Atmosphere.comp
+@@ what blended the aurora up smoothly, without stair steps
+@@ needs aurora-blend-sample
+@@ find
+        ? textureLod(auroraEmissionFlip, uv, 0.0).rgb
+        : textureLod(auroraEmissionFlop, uv, 0.0).rgb;
+@@ replace
+        ? SampleAuroraBSpline(auroraEmissionFlip, uv)
+        : SampleAuroraBSpline(auroraEmissionFlop, uv);
