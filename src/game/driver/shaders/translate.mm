@@ -101,12 +101,14 @@ static ParsedIR sizeRuntimeArrays(const std::vector<uint32_t>& spirv, KPipelineL
 }
 
 // PORT_SKIP_UNLIT_SHADOWS and PORT_SHARED_SHADOW_TAPS, the specialization constants of the shadow edits
-// (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_LIGHT_UNDER_CLOUDS
-// (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is.
+// (src/game/changes/optimizations/unlit-shadows.edits), PORT_SIMPLER_LIGHT_UNDER_CLOUDS
+// (src/game/changes/features/light-under-clouds.edits) and PORT_SIMPLER_DISTANT_CLUTTER (distant-clutter.edits there):
+// true in the source; off when their setting is.
 // PORT_SINGLE_SAMPLE (the shadow edits' pre-passes): true in the source; false in a multisampled pipeline, whose
 // resolve averages a pixel's samples
 static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901,
-                      kSimplerLightUnderCloudsConstant = 902, kSingleSampleConstant = 905;
+                      kSimplerLightUnderCloudsConstant = 902, kSingleSampleConstant = 905,
+                      kSimplerDistantClutterConstant = 906;
 
 // The edits' constants this configuration turns off
 static std::vector<uint32_t> switchesOff() {
@@ -114,6 +116,7 @@ static std::vector<uint32_t> switchesOff() {
     if (!kmtlConfig().skipShadowsOnUnlitSides) off.push_back(kUnlitShadowSkipConstant);
     if (!kmtlConfig().sharedShadowSamples) off.push_back(kSharedShadowTapsConstant);
     if (!kmtlConfig().simplerLightUnderClouds) off.push_back(kSimplerLightUnderCloudsConstant);
+    if (!kmtlConfig().simplerDistantClutter) off.push_back(kSimplerDistantClutterConstant);
     return off;
 }
 
@@ -305,8 +308,8 @@ static void specialize(CompilerMSL& c, const KShaderModule* mod, const VkSpecial
         }
     }
 
-    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES=0, KSA_MTL_SHARED_SHADOW_SAMPLES=0, KSA_MTL_SIMPLER_LIGHT_UNDER_CLOUDS unset:
-    // the edits read these constants
+    // KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES=0, KSA_MTL_SHARED_SHADOW_SAMPLES=0, KSA_MTL_SIMPLER_LIGHT_UNDER_CLOUDS or
+    // KSA_MTL_SIMPLER_DISTANT_CLUTTER unset: the edits read these constants
     for (uint32_t id : switchesOff())
         for (auto& sc : c.get_specialization_constants())
             if (sc.constant_id == id) c.get_constant(sc.id).m.c[0].r[0].u32 = 0;
