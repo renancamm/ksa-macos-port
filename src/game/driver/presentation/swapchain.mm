@@ -117,15 +117,8 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
             if (kmtlConfig().frameInterpolation && kmtlInterpolating((VkSwapchainKHR)sc)) {
                 id<MTLCommandBuffer> between = [q->mtl commandBuffer];
                 between.label = @"frame between";
-                id<MTLBlitCommandEncoder> w = [between blitCommandEncoder];
-                [w waitForFence:q->chain];
-                [w endEncoding];
+                kmtlBlitAfterAll(q->device, between);  // MetalFX's encoders take no barrier
                 mid = kmtlPresentInterpolate(q->device, between, img->mtl);
-                // After what it waited for, also when nothing was made between
-                id<MTLBlitCommandEncoder> u = [between blitCommandEncoder];
-                [u waitForFence:q->chain];
-                [u updateFence:q->chain];
-                [u endEncoding];
                 VkSwapchainKHR handle = (VkSwapchainKHR)sc;
                 bool made = mid != nil;
                 [between addCompletedHandler:^(id<MTLCommandBuffer> c) {
@@ -137,7 +130,7 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
             id<MTLCommandBuffer> cb = [q->mtl commandBuffer];
             cb.label = @"present";
             id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-            [b waitForFence:q->chain];
+            kmtlBarrierAfterAll(b);
             id<CAMetalDrawable> first = mid ? [sc->surface->layer nextDrawable] : nil;
             if (first) {
                 present(b, mid, first.texture);
@@ -150,7 +143,6 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
                 drawable = [sc->surface->layer nextDrawable];
             }
             if (drawable) present(b, img->mtl, drawable.texture);
-            [b updateFence:q->chain];
             [b endEncoding];
             [cb addCompletedHandler:^(id<MTLCommandBuffer> c) { kmtlNoteGpuTime(c); }];
             uint64_t shotsBefore = kmtlShotsTaken();

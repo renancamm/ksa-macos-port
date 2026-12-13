@@ -7,10 +7,9 @@
 template <typename R> static void copyBuffer(KCommandBuffer* cb, VkBuffer src, VkBuffer dst, uint32_t n, const R* regions) {
     auto* s = (KBuffer*)src;
     auto* d = (KBuffer*)dst;
-    id<MTLBlitCommandEncoder> b = cb->blitEncoder();
     for (uint32_t i = 0; i < n; i++) {
         if (!regions[i].size) continue;
-        [b copyFromBuffer:s->mtl sourceOffset:s->offset + regions[i].srcOffset toBuffer:d->mtl
+        [cb->blitEncoder() copyFromBuffer:s->mtl sourceOffset:s->offset + regions[i].srcOffset toBuffer:d->mtl
         destinationOffset:d->offset + regions[i].dstOffset size:regions[i].size];
     }
 }
@@ -85,7 +84,6 @@ VKFN(void) vkCmdCopyBufferToImage(VkCommandBuffer commandBuffer, VkBuffer src, V
     auto* cb = (KCommandBuffer*)commandBuffer;
     auto* s = (KBuffer*)src;
     auto* img = (KImage*)dst;
-    id<MTLBlitCommandEncoder> b = cb->blitEncoder();
     for (uint32_t i = 0; i < n; i++) {
         const auto& r = regions[i];
         KBufferImageLayout l = bufferImageLayout(img, r);
@@ -94,6 +92,7 @@ VKFN(void) vkCmdCopyBufferToImage(VkCommandBuffer commandBuffer, VkBuffer src, V
         bool is3D = img->info.imageType == VK_IMAGE_TYPE_3D;
         KRegion2D at{r.imageOffset.x, r.imageOffset.y, r.imageExtent.width, r.imageExtent.height};
         if (!atLevel(img, r.imageSubresource.mipLevel, at, false)) continue;
+        id<MTLBlitCommandEncoder> b = cb->blitEncoder();
         for (uint32_t layer = 0; layer < layers; layer++) {
             [b copyFromBuffer:s->mtl sourceOffset:s->offset + r.bufferOffset + layer * l.bytesPerImage * (is3D ? r.imageExtent.depth : 1)
                sourceBytesPerRow:l.bytesPerRow sourceBytesPerImage:(is3D || layers > 1) ? l.bytesPerImage : 0
@@ -112,7 +111,6 @@ VKFN(void) vkCmdCopyImageToBuffer(VkCommandBuffer commandBuffer, VkImage src, Vk
     auto* cb = (KCommandBuffer*)commandBuffer;
     auto* img = (KImage*)src;
     auto* d = (KBuffer*)dst;
-    id<MTLBlitCommandEncoder> b = cb->blitEncoder();
     for (uint32_t i = 0; i < n; i++) {
         const auto& r = regions[i];
         KBufferImageLayout l = bufferImageLayout(img, r);
@@ -121,6 +119,7 @@ VKFN(void) vkCmdCopyImageToBuffer(VkCommandBuffer commandBuffer, VkImage src, Vk
         bool is3D = img->info.imageType == VK_IMAGE_TYPE_3D;
         KRegion2D at{r.imageOffset.x, r.imageOffset.y, r.imageExtent.width, r.imageExtent.height};
         if (!atLevel(img, r.imageSubresource.mipLevel, at, false)) continue;
+        id<MTLBlitCommandEncoder> b = cb->blitEncoder();
         for (uint32_t layer = 0; layer < layers; layer++) {
             [b copyFromTexture:img->mtl sourceSlice:imageSlice(img, r.imageSubresource.baseArrayLayer + layer)
                    sourceLevel:r.imageSubresource.mipLevel
@@ -149,7 +148,6 @@ VKFN(void) vkCmdCopyImage(VkCommandBuffer commandBuffer, VkImage src, VkImageLay
             return;
         }
     }
-    id<MTLBlitCommandEncoder> b = cb->blitEncoder();
     for (uint32_t i = 0; i < n; i++) {
         const auto& r = regions[i];
         uint32_t layers = r.srcSubresource.layerCount;
@@ -160,6 +158,7 @@ VKFN(void) vkCmdCopyImage(VkCommandBuffer commandBuffer, VkImage src, VkImageLay
         KRegion2D to{r.dstOffset.x, r.dstOffset.y, r.extent.width, r.extent.height};
         if (!atLevel(s, r.srcSubresource.mipLevel, from) || !atLevel(d, r.dstSubresource.mipLevel, to)) continue;
         uint32_t cw = std::min(from.w, to.w), ch = std::min(from.h, to.h);
+        id<MTLBlitCommandEncoder> b = cb->blitEncoder();
         for (uint32_t l = 0; l < iters; l++) {
             [b copyFromTexture:srcTex sourceSlice:src3D ? 0 : r.srcSubresource.baseArrayLayer + l sourceLevel:r.srcSubresource.mipLevel
                   sourceOrigin:MTLOriginMake(from.x, from.y, src3D ? r.srcOffset.z + (dst3D ? 0 : l) : 0)
@@ -328,7 +327,6 @@ void kmtlZeroImage(KImage* img) {
     VkImageSubresourceRange r{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
     clearImage(&cb, img, &zero, nullptr, r);
     cb.endEncoder();
-    cb.joinCommands();
     dev->commitResidency();
     [cb.mtl commit];
 }

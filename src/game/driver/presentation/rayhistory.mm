@@ -209,8 +209,6 @@ VKFN(void) vkCmdRayHistoryKSA(VkCommandBuffer commandBuffer, const VkRayHistoryI
     // In the driver's own ordering, as a compute pass after a barrier from everything before (the ray tracing, the
     // game's smoothing, the prepass); the game's barrier after it orders its readers
     cb->barrierClasses(KCommandBuffer::kClassAll, KCommandBuffer::kClassCompute);
-    id<MTLComputeCommandEncoder> e = cb->computeEncoder(KCommandBuffer::kClassCompute);
-    [e setComputePipelineState:g_rh.accumulate];
     for (int i = 0; i < 4; i++) {
         auto* image = (KImage*)info->images[i];
         Slot& s = g_rh.slots[i];
@@ -263,6 +261,8 @@ VKFN(void) vkCmdRayHistoryKSA(VkCommandBuffer commandBuffer, const VkRayHistoryI
         p.overTime = overTime ? 1 : 0;
         p.pad[0] = p.pad[1] = 0;
         p.history = s.valid && !reset ? 1 : 0;
+        id<MTLComputeCommandEncoder> e = cb->computeEncoder(KCommandBuffer::kClassCompute);  // opened at its first dispatch
+        [e setComputePipelineState:g_rh.accumulate];
         [e setTexture:image->mtl atIndex:0];
         [e setTexture:depth->mtl atIndex:1];
         [e setTexture:normals->mtl atIndex:2];
@@ -280,7 +280,6 @@ VKFN(void) vkCmdRayHistoryKSA(VkCommandBuffer commandBuffer, const VkRayHistoryI
         [e setTexture:s.color[next] atIndex:1];
         [e dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
         [e memoryBarrierWithScope:MTLBarrierScopeTextures];
-        [e setComputePipelineState:g_rh.accumulate];
         s.current = next;
         s.valid = true;
         s.lastW = w; s.lastH = h;

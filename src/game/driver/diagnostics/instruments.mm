@@ -301,12 +301,12 @@ static void writeShot(void (^write)(void), void (^done)(void)) {
 }
 
 // The path is taken by value: the completion block keeps its own copy (a captured reference would outlive requests)
-void kmtlSavePNG(id<MTLCommandBuffer> cb, id<MTLTexture> tex, id<MTLFence> after, std::string path, void (^done)(void)) {
+void kmtlSavePNG(id<MTLCommandBuffer> cb, id<MTLTexture> tex, std::string path, void (^done)(void)) {
     NSUInteger w = tex.width, h = tex.height;
     if (tex.pixelFormat == MTLPixelFormatRGB10A2Unorm) {
         id<MTLTexture> copy = kmtlPrivateTexture(tex.device, tex.pixelFormat, w, h, MTLTextureUsageShaderRead);
         id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-        if (after) [b waitForFence:after];
+        kmtlBarrierAfterAll(b);
         [b copyFromTexture:tex toTexture:copy];
         [b endEncoding];
         [cb addCompletedHandler:^(id<MTLCommandBuffer>) {
@@ -317,7 +317,7 @@ void kmtlSavePNG(id<MTLCommandBuffer> cb, id<MTLTexture> tex, id<MTLFence> after
     id<MTLBuffer> buf = [tex.device newBufferWithLength:w * h * 4 options:MTLResourceStorageModeShared];
     bool bgra = tex.pixelFormat == MTLPixelFormatBGRA8Unorm || tex.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
     id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-    if (after) [b waitForFence:after];
+    kmtlBarrierAfterAll(b);
     [b copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
               toBuffer:buf destinationOffset:0 destinationBytesPerRow:w * 4 destinationBytesPerImage:w * h * 4];
     [b endEncoding];
@@ -332,8 +332,8 @@ static void takeShot(KDevice* dev, KImage* image, id<MTLCommandBuffer> cb, const
     g_ins.shotsPending++;
     g_ins.shotsTaken++;
     bool exitAfter = last && kmtlConfig().exitAfterShots;
-    // A second encoder after the present's blit (which updated the chain fence)
-    kmtlSavePNG(cb, image->mtl, dev->queue->chain, path, ^{
+    // A second encoder after the present's blit
+    kmtlSavePNG(cb, image->mtl, path, ^{
         if (--g_ins.shotsPending == 0 && exitAfter) exitSoon("KSA_MTL_EXIT_AFTER_SHOTS");
     });
 }
@@ -373,9 +373,9 @@ void kmtlOnPresent(KDevice* dev, KSwapchain* swapchain, KImage* image, id<MTLCom
         lastTime = now;
     }
     if (g_ins.capturing) captureAtPresent(dev, swapchain);
-    kmtlPassDumpAtPresent(dev->queue, swapchain, cb);
+    kmtlPassDumpAtPresent(swapchain, cb);
     kmtlDispatchCaptureAtPresent(swapchain);
-    kmtlWatchAtPresent(dev->queue, image, cb);
+    kmtlWatchAtPresent(image, cb);
     if (g_ins.frameCsv) {
         fprintf(g_ins.frameCsv, "%llu,%.3f,%u,%u,%u,%u,%lld,%.3f\n", (unsigned long long)presents, ms, g_ins.draws, g_ins.dispatches,
                 g_ins.passes, g_ins.submits, (long long)g_ins.lastFrame.allocatedMb, gpu);

@@ -462,12 +462,12 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
     // Everything before this dispatch done, then the copies, then everything after: the copies see what it reads. The
     // encoder ends without g_cap.m held (ending a render pass may take the pass dump's lock)
     cb->endEncoder();
-    kmtlFxBarrier(cb);
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"dispatch capture";
+    kmtlBarrierAfterAll(b);
     Dispatch* d = record(cb, b, p, hash, msl, entry, indirect, indirectOffset);
     [b endEncoding];
-    kmtlFxBarrier(cb);
+    cb->orderAfterAll();
     kmtlFlushCompute(cb);  // a new encoder for the dispatch (its pipeline checked by the caller)
     return d;
 }
@@ -676,9 +676,9 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     std::string dn = "d" + std::to_string(d->n);
     // The game's result: the storage resources again, after the dispatch and before anything else
     cb->endEncoder();
-    kmtlFxBarrier(cb);
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"dispatch capture: result";
+    kmtlBarrierAfterAll(b);
     std::lock_guard<std::mutex> lock(g_cap.m);
     if (threadgroups.width)
         field(d->json, "threadgroups", "[" + num(threadgroups.width) + ", " + num(threadgroups.height) + ", " +
@@ -699,7 +699,7 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     }
     d->json += "}\n}\n";
     [b endEncoding];
-    kmtlFxBarrier(cb);
+    cb->orderAfterAll();
     std::string dir = g_cap.dir;
     std::shared_ptr<Dispatch> keep(d);
     [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer> completed) {

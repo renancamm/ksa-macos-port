@@ -334,13 +334,14 @@ void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* val
     [cb encodeWaitForEvent:event value:*value];
 }
 
-// Everything before the upscaler finishes before it starts, and it finishes before anything after it: the game's
-// images are untracked, and MetalFX's own encoders can't wait on KSA Metal's fences
-void kmtlFxBarrier(KCommandBuffer* cb) {
+// Everything before MetalFX's own encoders finishes before they start: they take no queue barrier, and the game's
+// images are untracked. An event holds them for the work encoded before it, a tiny blit makes that all earlier work on
+// the queue. The upscaler's own encoders open with a barrier after all earlier work (kmtlBarrierAfterAll), and the game's
+// encoders after the upscaler wait for all of it (orderAfterAll)
+static void fxBarrier(KCommandBuffer* cb) {
     if (!cb->fx.event) cb->fx.event = [cb->device->mtl newEvent];
+    kmtlBlitAfterAll(cb->device, cb->mtl);
     kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);
-    // The encoders around it are MetalFX's own: a timestamp after them waits through its own event (stampTimestamp)
-    cb->ts.last = false;
 }
 
 // This frame's content in the input size the scalers are made for (dynamic resolution: the level's size), within the
@@ -362,6 +363,7 @@ static void encodeStretch(KCommandBuffer* cb, id<MTLTexture> color, id<MTLTextur
     float content[2] = {(float)cw, (float)ch};
     id<MTLComputeCommandEncoder> e = [cb->mtl computeCommandEncoder];
     e.label = @"upscale stretch";
+    kmtlBarrierAfterAll(e);
     [e setComputePipelineState:g_up.stretch];
     [e setTexture:color atIndex:0];
     [e setTexture:out atIndex:1];
@@ -397,6 +399,7 @@ static MotionParams encodeMotion(KCommandBuffer* cb, const VkUpscaleInfoKSA* inf
     p.jitter[0] = info->jitterX; p.jitter[1] = info->jitterY;
     id<MTLComputeCommandEncoder> e = [cb->mtl computeCommandEncoder];
     e.label = @"upscale motion vectors";
+    kmtlBarrierAfterAll(e);
     [e setComputePipelineState:g_up.motion];
     [e setTexture:depth->mtl atIndex:0];
     [e setTexture:g_up.motionTex atIndex:1];
@@ -444,9 +447,9 @@ static void keepLastImage(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<M
     if (!g_up.haveLast) return;
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"upscale last image";
+    kmtlBarrierAfterAll(b);  // after the motion kernel, which read the last frame's
     [b copyFromTexture:color toTexture:g_up.lastColor];
     [b endEncoding];
-    kmtlFxBarrier(cb);
     g_up.lastJitter[0] = info->jitterX; g_up.lastJitter[1] = info->jitterY;
     g_up.lastW = cw; g_up.lastH = ch;
 }
@@ -454,6 +457,7 @@ static void keepLastImage(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<M
 // KSA_MTL_FX_DEBUG=1: the motion vectors and the object mask in the output instead of the image
 static void encodeDebugView(KCommandBuffer* cb, id<MTLTexture> depth, id<MTLTexture> out, const MotionParams& p) {
     id<MTLComputeCommandEncoder> e = [cb->mtl computeCommandEncoder];
+    kmtlBarrierAfterAll(e);
     [e setComputePipelineState:g_up.debugView];
     [e setTexture:depth atIndex:0];
     [e setTexture:g_up.motionTex atIndex:1];
@@ -500,9 +504,10 @@ static void encodeTemporal(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<
     g_up.temporal.reset = (info->flags & kUpscaleReset) != 0;
     g_up.temporal.reactiveMaskTexture = g_up.reactiveTex;
     g_up.temporal.exposureTexture = exposureTexture(cb->device->mtl, info->exposure);
+    fxBarrier(cb);
     [g_up.temporal encodeToCommandBuffer:cb->mtl];
     if (g_up.rest) {
-        kmtlFxBarrier(cb);
+        kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);  // after the temporal scaler (its blit: fxBarrier's)
         g_up.rest.colorTexture = g_up.restTex;
         g_up.rest.outputTexture = out;
         g_up.rest.inputContentWidth = g_up.restTex.width;
@@ -539,25 +544,19 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
         ready = false;
     if (!ready && !g_up.stretch) return;
     cb->endEncoder();
-    cb->waitForAllResolves();
-    kmtlFxBarrier(cb);
     if (!ready) {
         encodeStretch(cb, color->mtl, out->mtl, cw, ch);
     } else if (spatial) {
+        fxBarrier(cb);
         encodeSpatial(cb, spatialScaler, color->mtl, out->mtl, cw, ch);
     } else {
         bool clouds = false;
         MotionParams p = encodeMotion(cb, info, color, depth, cw, ch, haveLast, &clouds);
-        kmtlFxBarrier(cb);
         keepLastImage(cb, info, color->mtl, clouds, cw, ch);
-        if (kmtlConfig().fxDebug && g_up.debugView) {
-            encodeDebugView(cb, depth->mtl, out->mtl, p);
-            kmtlFxBarrier(cb);
-            return;
-        }
-        encodeTemporal(cb, info, color->mtl, depth->mtl, out->mtl, cw, ch);
+        if (kmtlConfig().fxDebug && g_up.debugView) encodeDebugView(cb, depth->mtl, out->mtl, p);
+        else encodeTemporal(cb, info, color->mtl, depth->mtl, out->mtl, cw, ch);
     }
-    kmtlFxBarrier(cb);
+    cb->orderAfterAll();
 }
 
 // stage 0: before the translucent effects, 1: before the bloom, 2: after it
@@ -573,13 +572,12 @@ VKFN(void) vkCmdUpscaleSnapshotKSA(VkCommandBuffer commandBuffer, VkImage image,
         snapshot = kmtlPrivateTexture(cb->device->mtl, src.pixelFormat, src.width, src.height, MTLTextureUsageShaderRead);
     }
     cb->endEncoder();
-    cb->waitForAllResolves();
-    kmtlFxBarrier(cb);
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"upscale snapshot";
+    kmtlBarrierAfterAll(b);
     [b copyFromTexture:src toTexture:snapshot];
     [b endEncoding];
-    kmtlFxBarrier(cb);
+    cb->orderAfterAll();
     cb->fx.snapshots |= 1u << stage;
 }
 

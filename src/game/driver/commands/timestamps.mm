@@ -1,5 +1,5 @@
-// Timestamp queries, the game's GPU profiler's: one counter sample per write, at the end of a tiny blit encoder ordered
-// after everything recorded before it (Apple GPUs sample counters only at encoder stage boundaries). A write inside a
+// Timestamp queries, the game's GPU profiler's: one counter sample per write, at the end of a tiny blit encoder that
+// waits for everything recorded before it (Apple GPUs sample counters only at encoder stage boundaries). A write inside a
 // render pass is taken when the pass ends, or, with zones split, at the pass's next draw, which suspends it for them
 // (stampSplit); with labels, a write is answered at once. How they are answered: diagnostics/zones.mm. The values reach
 // the query pools (resources/queries.mm) as the command buffer completes.
@@ -88,29 +88,19 @@ void KCommandBuffer::stampTimestamp(KQueryPool* pool, uint32_t query) {
         return;
     }
     endEncoder();
-    // It waits for everything before it, MSAA resolves too: its wait clears what later encoders would wait for
-    // (waitForResolves), so they would no longer wait for those
-    waitForAllResolves();
-    // A blit with counter samples doesn't keep the fences' order: work after it can start before the work before it is
-    // done (a split render pass's second half read the first half's stores stale: the cockpit lost its lights in 4 of 9
-    // split game sessions, 0 of 8 with the same blit without its samples, 0 of 5 with no blit between the halves). An
-    // event before it waits for everything recorded so far; timestamps back to back share one
-    if (!ts.last) {
-        if (!ts.event) ts.event = [device->mtl newEvent];
-        [mtl encodeSignalEvent:ts.event value:++ts.signaled];
-        [mtl encodeWaitForEvent:ts.event value:ts.signaled];
-    }
     MTLBlitPassDescriptor* d = [MTLBlitPassDescriptor blitPassDescriptor];
     d.sampleBufferAttachments[0].sampleBuffer = ts.samples;
     d.sampleBufferAttachments[0].startOfEncoderSampleIndex = ts.used;
     d.sampleBufferAttachments[0].endOfEncoderSampleIndex = ts.used + 1;
     id<MTLBlitCommandEncoder> b = [mtl blitCommandEncoderWithDescriptor:d];
-    waitForRoles(b, kClassAll);  // after everything recorded so far
-    [b fillBuffer:device->timestampScratch range:NSMakeRange(0, 4) value:0];
-    [b updateFence:finishFence(kClassAll)];
+    // After everything recorded so far, and every class's next encoder after it (the zones' times). It takes none of
+    // the pending waits: the order runs past it, not through it (with fences, work after a blit with counter samples
+    // started before the work before it was done: the cockpit lost its lights in 4 of 9 split game sessions)
+    [b barrierAfterQueueStages:everythingBefore() beforeStages:MTLStageBlit];
+    [b fillBuffer:device->scratch range:NSMakeRange(0, 4) value:0];
     [b endEncoding];
-    order.roles = 0;
-    ts.last = true;
+    for (int d = 0; d < 5; d++) order.since[d][d] |= MTLStageBlit;  // as each class's own work: its next encoder waits
+    order.ranAll |= MTLStageBlit;
     ts.writes.push_back({pool, query, ts.used + 1});
     ts.used += 2;
 }
@@ -173,7 +163,7 @@ void KCommandBuffer::stampSplit() {
     resumeRender();
 }
 
-// The split's timestamps, the pass suspended (each waits for the first half through stampTimestamp's event)
+// The split's timestamps, the pass suspended (each after the first half: stampTimestamp)
 void KCommandBuffer::takeSplitStamps() {
     if (!ts.split) return;
     ts.split = false;

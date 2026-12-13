@@ -97,10 +97,9 @@ double kmtlShownLateShare(VkSwapchainKHR swapchain);
 // upscale.mm: how far MetalFX's temporal scaler scales on this Mac; its output from a content size, scaled that far
 float kmtlUpscaleMaxScale();
 uint32_t kmtlUpscaleReach(uint32_t content, float most);
-// upscale.mm, for MetalFX's passes: everything encoded before finishes before anything after starts (a signal and a
-// wait on an event); the same around MetalFX's encoders in a command buffer of the game's
+// upscale.mm: everything encoded before in the command buffer finishes before anything after starts (a signal and a wait
+// on an event): before MetalFX's own encoders, which take no queue barrier, and between the frame interpolator's
 void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* value);
-void kmtlFxBarrier(KCommandBuffer* cb);
 
 // Players' frame timing (frametime.mm): a present counted (its number); from completion handlers, a command buffer's
 // GPU busy time (returned, in seconds; frame false: in the GPU's total only, not the frame's: the interpolator's); one

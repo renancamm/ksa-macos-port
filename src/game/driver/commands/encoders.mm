@@ -2,7 +2,7 @@
 // buffers.
 //
 // Commands are encoded straight into an MTLCommandBuffer while recording (KSA re-records its command buffers every
-// frame). Encoders are ordered by fences that follow the Vulkan barriers (see "Encoder ordering").
+// frame). Encoders are ordered by queue barriers that follow the Vulkan barriers (see "Encoder ordering").
 #include "kmtl.h"
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -10,12 +10,18 @@
 //
 // Stage classes: compute, transfer, acceleration-structure build, vertex, fragment. An encoder's roles are the
 // classes of the Vulkan work it carries (a clear done as a render pass is transfer work, the vertex and control
-// kernels of a tessellated draw are vertex work). Each class keeps the fence updated by its last encoder (after the
-// vertex stage, or after the fragment stage, for render encoders), and encoders of one class run in order. A Vulkan
-// barrier adds its source classes to the pending mask of each destination class; the next encoder of that class
-// waits on their last fences. So a render pass's vertex work can start under the previous pass's fragment work,
-// and compute that no barrier ties to a render pass runs beside it. Strict mode is the degenerate case: every
-// encoder and every barrier is of every class (kmtlStageClasses, waitForRoles).
+// kernels of a tessellated draw are vertex work). A Vulkan barrier adds its source classes to the pending classes of
+// each destination class. An encoder opens with a queue barrier (barrierAfterQueueStages:beforeStages:): its work
+// waits for earlier work on the queue in the Metal stages that its pending classes, and its own (a class runs in
+// order), ran in since its class last waited for them; what an earlier encoder of its class waited for is behind it
+// already. A class's first encoder in a command buffer waits for all earlier work, so command buffers run after the
+// ones submitted before them. Metal's fences can't be the order: a fence covers the work an encoder enqueued, and a
+// pass's load, store and resolve actions aren't (a pass without draws passed its fence before its clear was stored).
+// Those actions are fragment-stage work, which a queue barrier covers. A barrier holds only the work of its own
+// encoder: a pass without draws carries the order on through its fragment stages only (settleWaits). A render pass's
+// vertex work still starts under the previous pass's fragment work, and compute that no barrier ties to a render pass
+// runs beside it. Strict mode is the degenerate case: every encoder of every class, after all earlier work
+// (kmtlStageClasses, waitForRoles).
 
 static uint32_t classIndex(uint32_t bit) { return (uint32_t)__builtin_ctz(bit); }
 
@@ -46,103 +52,140 @@ uint32_t kmtlStageClasses(VkPipelineStageFlags2 m, bool src) {
     return c;
 }
 
+// The Metal stages an encoder runs a class's work in, when it ran draws or dispatches. A render pass's load, store and
+// resolve actions are fragment work (settleWaits)
+static const MTLStages kEarlyStages = MTLStageVertex | MTLStageObject | MTLStageMesh;
+static const MTLStages kLateStages = MTLStageFragment | MTLStageTile;
+static MTLStages runsIn(id<MTLRenderCommandEncoder>, uint32_t cls) {
+    if (cls == KCommandBuffer::kClassVertex) return kEarlyStages;
+    if (cls == KCommandBuffer::kClassFragment) return kLateStages;
+    return kEarlyStages | kLateStages;
+}
+static MTLStages runsIn(id<MTLComputeCommandEncoder>, uint32_t) { return MTLStageDispatch; }
+static MTLStages runsIn(id<MTLBlitCommandEncoder>, uint32_t) { return MTLStageBlit; }
+static MTLStages runsIn(id<MTLAccelerationStructureCommandEncoder>, uint32_t) { return MTLStageAccelerationStructure; }
+
 void KCommandBuffer::beginCommands() {
-    for (auto& f : order.lastFence) f = queue->chain;
-    for (auto& m : order.needMask) m = 0;
+    for (auto& p : order.pending) p = 0;
+    for (auto& d : order.since)
+        for (auto& st : d) st = 0;
+    order.ranAll = 0;
+    order.fresh = kClassAll;
     order.roles = 0;
-    ts.last = false;
-    order.waited.clear();
-    order.fenceNext = 0;
-    resolves.waited = resolves.signaled;
-    resolves.inPass = false;
+    order.waited = 0;
+    order.waitedForEarlier = false;
 }
 
-id<MTLFence> KCommandBuffer::newFence() {
-    if (order.fenceNext == order.fencePool.size()) order.fencePool.push_back([device->mtl newFence]);
-    return order.fencePool[order.fenceNext++];
+void KCommandBuffer::orderAfterAll() { order.fresh = kClassAll; }
+
+void kmtlBlitAfterAll(KDevice* dev, id<MTLCommandBuffer> cb) {
+    id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+    b.label = @"after the queue's work";
+    kmtlBarrierAfterAll(b);
+    [b fillBuffer:dev->scratch range:NSMakeRange(0, 4) value:0];
+    [b endEncoding];
 }
 
-id<MTLFence> KCommandBuffer::finishFence(uint32_t roles) {
-    id<MTLFence> f = newFence();
-    for (uint32_t r = roles; r; r &= r - 1) order.lastFence[classIndex(r & -r)] = f;
-    return f;
+void KCommandBuffer::ranIn(uint32_t classes, MTLStages stages) {
+    for (uint32_t c = classes; c; c &= c - 1)
+        for (auto& d : order.since) d[classIndex(c & -c)] |= stages;
+    order.ranAll |= stages;
 }
 
-// The fences an encoder with these roles waits on; clears the pending masks it satisfies
-static void collectWaits(KCommandBuffer* cb, uint32_t roles, std::vector<id<MTLFence>>& out) {
+// The stages an encoder of these roles waits for: what its pending classes, and its own, ran since its classes last
+// waited for them (each class runs in order, so what an earlier encoder of it waited for is behind it already)
+MTLStages KCommandBuffer::collectWaits(uint32_t roles) {
+    MTLStages after = 0;
     for (uint32_t r = roles; r; r &= r - 1) {
-        uint32_t i = classIndex(r & -r);
-        uint32_t need = cb->order.needMask[i] | (1u << i);
-        cb->order.needMask[i] = 0;
-        for (uint32_t s = need; s; s &= s - 1) {
-            id<MTLFence> f = cb->order.lastFence[classIndex(s & -s)];
-            if (f && std::find(out.begin(), out.end(), f) == out.end()) out.push_back(f);
+        uint32_t bit = r & -r, i = classIndex(bit);
+        if (order.fresh & bit) after = MTLStageAll;
+        for (uint32_t s = order.pending[i] | bit; s; s &= s - 1) {
+            MTLStages& st = order.since[i][classIndex(s & -s)];
+            after |= st;
+            st = 0;
         }
+        order.pending[i] = 0;
     }
+    if (order.fresh & roles) order.tookFresh = true;
+    order.fresh &= ~roles;
+    return after;
+}
+
+template <typename E> static void openOrder(KCommandBuffer* cb, E, uint32_t roles) {
+    cb->order.roles = roles;
+    cb->order.tookFresh = false;
+    cb->order.rendering = std::is_same<E, id<MTLRenderCommandEncoder>>::value;
+    cb->order.drawsBefore = cb->counts.draws;
+}
+
+// An encoder's end. Compute encoders, blits and builds ran work: the driver opens one only to encode into it (their
+// stages were noted when they opened). A render encoder's stages are known only now: those of its classes if it drew;
+// if it didn't (its draws all skipped, the first half of a pass suspended at its first draw), its attachments' load and
+// store actions still ran, in the fragment stages, under its barrier, and the order runs on through them (a later
+// encoder that waits for an empty pass's vertex stages isn't ordered after what the pass waited for). A pass with
+// neither draws nor attachments ran nothing, and what it waited for passed nowhere: everything after it waits for all.
+void KCommandBuffer::settleWaits() {
+    if (!order.roles) return;
+    if (order.rendering) {
+        bool drew = counts.draws != order.drawsBefore;
+        if (!drew && !order.attachments) {
+            orderAfterAll();
+            order.roles = 0;
+            return;
+        }
+        for (uint32_t r = order.roles; r; r &= r - 1) ranIn(r & -r, drew ? runsIn(render, r & -r) : kLateStages);
+    }
+    if (order.tookFresh) order.waitedForEarlier = true;
+    order.roles = 0;
+}
+
+// Everything recorded before (a timestamp waits for it, and takes nothing: the order doesn't run through it)
+MTLStages KCommandBuffer::everythingBefore() {
+    return order.fresh ? MTLStageAll : order.ranAll;
 }
 
 template <typename E> void KCommandBuffer::waitForRoles(E enc, uint32_t roles) {
     if (strictSync()) roles = kClassAll;
-    order.roles = roles;
-    ts.last = false;
-    order.waited.clear();
-    collectWaits(this, roles, order.waited);
-    for (id<MTLFence> f : order.waited) [enc waitForFence:f];
+    openOrder(this, enc, roles);
+    MTLStages after = collectWaits(roles);
+    if (strictSync()) after = MTLStageAll;
+    if (after) [enc barrierAfterQueueStages:after beforeStages:runsIn(enc, roles)];
+    order.waited = after;
+    for (uint32_t r = roles; r; r &= r - 1) ranIn(r & -r, runsIn(enc, r & -r));
 }
+// A render encoder's fragment role waits before its fragment stage only: its vertex work may start under the earlier
+// work its fragment work waits for
 template <> void KCommandBuffer::waitForRoles(id<MTLRenderCommandEncoder> enc, uint32_t roles) {
     if (strictSync()) roles = kClassAll;
-    order.roles = roles;
-    ts.last = false;
-    order.waited.clear();
-    // Waiting before the vertex stage covers the fragment stage too
-    collectWaits(this, roles & ~kClassFragment, order.waited);
-    for (id<MTLFence> f : order.waited) [enc waitForFence:f beforeStages:MTLRenderStageVertex];
-    if (roles & kClassFragment) {
-        std::vector<id<MTLFence>> frag;
-        collectWaits(this, kClassFragment, frag);
-        for (id<MTLFence> f : frag) {
-            if (std::find(order.waited.begin(), order.waited.end(), f) != order.waited.end()) continue;
-            [enc waitForFence:f beforeStages:MTLRenderStageFragment];
-            order.waited.push_back(f);
-        }
-    }
+    openOrder(this, enc, roles);
+    MTLStages early = collectWaits(roles & ~kClassFragment);
+    MTLStages late = roles & kClassFragment ? collectWaits(kClassFragment) : 0;
+    if (strictSync()) early = MTLStageAll;
+    late &= ~early;
+    if (early) [enc barrierAfterQueueStages:early beforeStages:kEarlyStages | kLateStages];
+    if (late) [enc barrierAfterQueueStages:late beforeStages:kLateStages];
+    order.waited = early | late;
 }
 template void KCommandBuffer::waitForRoles(id<MTLAccelerationStructureCommandEncoder>, uint32_t);
 
 // A Vulkan barrier outside a render pass (inside one, barriers are memory barriers in the render encoder)
 void KCommandBuffer::barrierClasses(uint32_t src, uint32_t dst) {
     if (!src || !dst) return;
-    for (uint32_t d = dst; d; d &= d - 1) order.needMask[classIndex(d & -d)] |= src;
+    // Vulkan chains barriers: a source class's own unmet sources (a barrier into it that no encoder of it has waited
+    // for yet) become the destinations' too
+    uint32_t chained = src;
+    for (uint32_t s = src; s; s &= s - 1) chained |= order.pending[classIndex(s & -s)];
+    for (uint32_t d = dst; d; d &= d - 1) order.pending[classIndex(d & -d)] |= chained;
     if (blit && (dst & kClassTransfer)) { endEncoder(); return; }  // blit commands of one encoder may overlap
     if (!compute) return;
     if (!(dst & order.roles)) return;
-    // Later work in the open compute encoder needs the sources: fine if they are this encoder's own earlier work
-    // (a memory barrier orders it) or encoders it already waited on
-    bool reopen = false;
-    for (uint32_t s = src & ~order.roles; s; s &= s - 1) {
-        id<MTLFence> f = order.lastFence[classIndex(s & -s)];
-        if (f && std::find(order.waited.begin(), order.waited.end(), f) == order.waited.end()) reopen = true;
-    }
-    if (reopen) endEncoder();
+    // Later work in the open compute encoder needs the sources: fine if they are this encoder's own earlier work (a
+    // memory barrier orders it) or stages its queue barrier already waited for
+    MTLStages need = 0;
+    for (uint32_t d = dst & order.roles; d; d &= d - 1)
+        for (uint32_t s = chained & ~order.roles; s; s &= s - 1) need |= order.since[classIndex(d & -d)][classIndex(s & -s)];
+    if (need & ~order.waited) endEncoder();
     else [compute memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
-}
-
-// End of recording: one encoder that waits on the last fence of every class and updates the chain fence
-void KCommandBuffer::joinCommands() {
-    if (!mtl) return;
-    endEncoder();
-    // Later command buffers start after the chain fence, which the join updates after resolves still in flight
-    waitForAllResolves();
-    id<MTLBlitCommandEncoder> b = [mtl blitCommandEncoder];
-    std::vector<id<MTLFence>> seen;
-    for (id<MTLFence> f : order.lastFence) {
-        if (!f || std::find(seen.begin(), seen.end(), f) != seen.end()) continue;
-        seen.push_back(f);
-        [b waitForFence:f];
-    }
-    [b updateFence:queue->chain];
-    [b endEncoding];
-    for (auto& f : order.lastFence) f = queue->chain;
 }
 
 
@@ -226,9 +269,6 @@ void KCommandBuffer::endEncoder() {
         if (!pass.suspending) pass.desc = nil;
     }
     if (render) {
-        if (order.roles & kClassVertex) [render updateFence:finishFence(kClassVertex) afterStages:MTLRenderStageVertex];
-        uint32_t late = order.roles & ~kClassVertex;
-        if (late) [render updateFence:finishFence(late) afterStages:kAllRenderStages];
         nameEncoder(render);
         if (dumping) {
             if (dump.name.empty())
@@ -243,14 +283,8 @@ void KCommandBuffer::endEncoder() {
             dump.name.clear();
             dump.desc = nil;
         }
-        if (resolves.inPass && !pass.suspending) {
-            resolves.inPass = false;
-            if (!resolves.event) resolves.event = [device->mtl newEvent];
-            [mtl encodeSignalEvent:resolves.event value:++resolves.signaled];
-        }
     }
     if (compute) {
-        [compute updateFence:finishFence(order.roles)];
         nameEncoder(compute);
         std::string name = !dumping ? "" : compute.label ? std::string(compute.label.UTF8String)
             : bound.computePipeline ? bound.computePipeline->profName : "compute";
@@ -259,38 +293,16 @@ void KCommandBuffer::endEncoder() {
         if (dumping) kmtlPassDumpEncoder(this, name, nil);
     }
     if (blit) {
-        [blit updateFence:finishFence(order.roles)];
         nameEncoder(blit);
         [blit endEncoding];
         blit = nil;
     }
-    order.roles = 0;
-}
-
-// Before a compute or blit encoder: MSAA resolves of earlier render passes are not covered by their fences (on Apple
-// GPUs, work ordered after a pass's fragment fence could read the resolve texture's previous contents: KSA's ocean
-// copies the resolved scene with a compute kernel), so an encoder that depends on fragment work waits for the
-// resolves through the event. One wait covers every earlier resolve of the command buffer. Render passes do not wait:
-// KSA's passes after a resolve load the multisample attachments, and those that sample resolved images come after
-// compute work that has waited; waiting there would cost the overlap of every pass with the previous one.
-void KCommandBuffer::waitForResolves(uint32_t roles) {
-    if (resolves.waited == resolves.signaled) return;
-    bool dependent = false;
-    for (uint32_t r = roles; r; r &= r - 1)
-        if (order.needMask[classIndex(r & -r)] & kClassFragment) dependent = true;
-    if (dependent) waitForAllResolves();
-}
-
-void KCommandBuffer::waitForAllResolves() {
-    if (resolves.waited == resolves.signaled) return;
-    [mtl encodeWaitForEvent:resolves.event value:resolves.signaled];
-    resolves.waited = resolves.signaled;
+    settleWaits();
 }
 
 id<MTLComputeCommandEncoder> KCommandBuffer::computeEncoder(uint32_t roles) {
     if (compute && (order.roles & roles) == roles) return compute;
     endEncoder();
-    waitForResolves(roles);
     compute = [mtl computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial];
     waitForRoles(compute, roles);
     bound.computeSetsDirty = ~0u;
@@ -301,7 +313,6 @@ id<MTLComputeCommandEncoder> KCommandBuffer::computeEncoder(uint32_t roles) {
 id<MTLBlitCommandEncoder> KCommandBuffer::blitEncoder() {
     if (blit) return blit;
     endEncoder();
-    waitForResolves(kClassTransfer);
     blit = [mtl blitCommandEncoder];
     waitForRoles(blit, kClassTransfer);
     return blit;
@@ -310,8 +321,6 @@ id<MTLBlitCommandEncoder> KCommandBuffer::blitEncoder() {
 void KCommandBuffer::beginRender(MTLRenderPassDescriptor* rp, uint32_t w, uint32_t h, bool resuming, uint32_t roles) {
     endEncoder();
     if (!resuming) {
-        resolves.inPass = rp.depthAttachment.resolveTexture || rp.stencilAttachment.resolveTexture;
-        for (int i = 0; i < 8; i++) resolves.inPass |= rp.colorAttachments[i].resolveTexture != nil;
         dump.desc = kmtlPassDumpRecording() ? rp : nil;
         dump.draws = 0;
         dump.drawsSkipped = false;
@@ -338,6 +347,8 @@ void KCommandBuffer::beginRender(MTLRenderPassDescriptor* rp, uint32_t w, uint32
         pass.desc = rp;
     }
     pass.stencil = rp.stencilAttachment.texture != nil;
+    order.attachments = rp.depthAttachment.texture || rp.stencilAttachment.texture;
+    for (int i = 0; i < 8 && !order.attachments; i++) order.attachments = rp.colorAttachments[i].texture != nil;
     render = [mtl renderCommandEncoderWithDescriptor:rp];
     if (!render) {
         KERR_LIMIT(10, "render encoder creation failed (%ux%u)", w, h);
@@ -502,7 +513,9 @@ VKFN(VkResult) vkEndCommandBuffer(VkCommandBuffer commandBuffer) {
         KERR_ONCE("zone labels: %zu zones left open at the end of a recording, from \"%s\": encoder names may name the wrong zone",
                   cb->labels.zones.size(), cb->labels.zones.front().c_str());
     cb->endEncoder();
-    cb->joinCommands();
+    // A recording that waited for nothing still completes after the work before it (a Vulkan fence signals when the
+    // last command buffer of its submission completes)
+    if (!cb->order.waitedForEarlier) kmtlBlitAfterAll(cb->device, cb->mtl);
     return VK_SUCCESS;
 }
 

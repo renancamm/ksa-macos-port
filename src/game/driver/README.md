@@ -83,11 +83,21 @@ Render passes become Metal render pass descriptors.
 
 ### Synchronization
 
-Vulkan programs say explicitly which work has to finish before other work starts (*barriers*). Metal can express this
-with fences between *encoders*, the groups of commands inside a command buffer. The driver sorts work into a few stage
-classes (compute, transfer, vertex, fragment, acceleration structure builds) and turns each barrier into fence waits
-between them. Work that doesn't depend on each other can overlap on the GPU, for example the vertex work of one render
-pass with the fragment work of the previous one.
+Vulkan programs say explicitly which work has to finish before other work starts (*barriers*). Metal's counterpart
+is a queue barrier on an *encoder*, the group of commands inside a command buffer: the encoder's work waits for the
+earlier work on the queue in the stages the barrier names. The driver sorts work into a few stage classes (compute,
+transfer, vertex, fragment, acceleration structure builds) and notes the Metal stages each class ran in. An encoder
+opens with a barrier, after the stages of the classes that Vulkan's barriers made it wait for (a render pass with two,
+the second for its fragment stages only). Each class's first encoder in a command buffer waits for all earlier work,
+so command buffers run in the order they were submitted. Work that doesn't depend on each other can still overlap on
+the GPU, for example the vertex work of one render pass with the fragment work of the previous one.
+
+Metal's fences can't carry this order. A fence covers the commands an encoder recorded, and a render pass's load,
+store and resolve actions aren't among them: a pass without draws signalled its fence before its clear was written,
+and KSA 6067's Vehicle Editor drew a black scene. Those actions are fragment-stage work, and a queue barrier after the
+fragment stage covers them. A barrier holds only its own encoder's work, so a pass without draws carries the order
+on through its fragment stage only. An encoder waits for what its source classes ran since its own class last waited
+for them: what an earlier encoder of its class waited for is already behind it.
 
 ### Tessellation
 
@@ -169,8 +179,9 @@ own, exported next to Vulkan's.
 **Upscaling.** `vkCmdUpscaleKSA` scales the main view's image into one of the swapchain's size (the display's pixels)
 before the final composite. Past the temporal upscaler's largest scale, 3x on an M5, it upscales as far as it can and
 the spatial upscaler does the rest. `vkCmdUpscaleSnapshotKSA` copies the scene before its translucent effects, before
-the bloom and after it, and `vkCmdMarkUiKSA` copies it again after the composite, before the UI. Between the encoders
-MetalFX adds and the game's work the driver puts full event barriers.
+the bloom and after it, and `vkCmdMarkUiKSA` copies it again after the composite, before the UI. The encoders MetalFX
+adds take no barrier of their own: the driver waits for all the game's work before them through an event, and the
+game's work after them waits for everything before it.
 
 **Motion vectors.** For MetalFX's temporal upscaler, the driver makes the motion vectors in a kernel of its own, from
 the depth buffer and the reprojections the game passes, and marks what the translucent effects changed as reactive.
@@ -217,8 +228,8 @@ M5). It runs in the driver's own encoder ordering, as a compute pass after a bar
 | Push constants | `set*Bytes` at buffer index 10 |
 | Shader module, pipeline | SPIR-V -> MSL with SPIRV-Cross per pipeline, `newLibraryWithSource`, compiled on worker threads |
 | Command buffer | `MTLCommandBuffer`, encoded while recording |
-| Barriers | fences between encoders by stage class; command buffers start after and end before a per-queue chain fence |
-| MSAA resolves | a pass that resolves signals an `MTLEvent`; the next compute or blit encoder that reads fragment output waits on it |
+| Barriers | a queue barrier per encoder (a render pass a second one for its fragment stages), after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
+| MSAA resolves | store actions, fragment-stage work: covered by the barriers after the fragment stage |
 | Render pass, dynamic rendering | `MTLRenderPassDescriptor` |
 | Multiview | one draw per view |
 | Tessellation | vertex and control stages as compute kernels into scratch buffers, `drawPatches` with the evaluation shader as post-tessellation vertex function; a passthrough control stage loses its copies, and the evaluation stage reads the vertex kernel's output |
@@ -464,7 +475,7 @@ command buffer, `ksaMtl<Area>` does the rest):
 | `ksaMtlDispatchCapture`, `ksaMtlDispatchCaptureRunning` | the next frame's dispatches of the pipelines `dispatch_capture` lists, into a folder, to run them again outside the game. Before each one, between full barriers: its push constants and every descriptor set its source reads, slot by slot, each slot resolved to a buffer range, texture or sampler, and their contents raw (a texture's every level and slice); after it, its storage images and buffers again (its result). `d<n>.json` per dispatch (its source `c<hash>.metal`, a module's further specializations `c<hash>_2.metal` and on, in the frame's dispatch order; entry, threadgroups, sets, results, the slots it didn't copy: texel buffers, acceleration structures), `d<n>_set<s>.bin` and `d<n>_push.bin` its sets' and push constants' bytes, `r<k>.bin` per resource and `r<k>_after_d<n>.bin` per result, `capture.json` the resources (a texture's lossless compression too: its reads' speed) and what was left out (past 4 GB, which wait in shared memory until written; formats it can't copy; files it couldn't write). Sampled textures, samplers and uniform buffers are copied once a capture, and again after a captured dispatch writes them. The second says whether its files are still being written |
 | `ksaMtlGpuErrors` | how many command buffers failed; after a hang the GPU refuses the process's work, and pass dumps refuse to start |
 | `ksaMtlCapture`, `ksaMtlCaptureRunning` | an Xcode GPU frame capture of the next frames (with `MTL_CAPTURE_ENABLED=1`), and whether it is still being written |
-| `ksaMtlZoneMode` | how the game's GPU profiler's timestamps are answered: as they come (each one a tiny encoder with counter samples that waits for all the work before it, through an event: such an encoder doesn't keep the fences' order; one inside a render pass is taken at the pass's end, so a zone inside a pass reads about 0), labels only (answered at once, no encoder), or split (a render pass splits before the next draw after them; needs `gpu_zones`) |
+| `ksaMtlZoneMode` | how the game's GPU profiler's timestamps are answered: as they come (each one a tiny encoder with counter samples that waits for all the work before it, through a queue barrier; one inside a render pass is taken at the pass's end, so a zone inside a pass reads about 0), labels only (answered at once, no encoder), or split (a render pass splits before the next draw after them; needs `gpu_zones`) |
 | `ksaMtlZoneBegin`, `ksaMtlZoneEnd` | a zone of the game's GPU profiler begins or ends in a recording; with `labels`, each encoder is named after the zone its first draw or dispatch ran in |
 | `ksaMtlEarlyFragmentTests` | whether draws use the pipelines' states that test depth first ([Shaders](#shaders)); the hooks' Skip Hidden Vessel Parts sets it at the start of a frame |
 | `ksaMtlHdrNits` | the game's HDR UI Brightness and HDR Peak Brightness in nits, which HDR output maps to the display ([HDR](#hdr)); the hooks pass them when the game applies its Display settings |

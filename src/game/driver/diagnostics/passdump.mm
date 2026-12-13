@@ -327,16 +327,13 @@ void copyPassImages(KCommandBuffer* cb, MTLRenderPassDescriptor* pass, const std
         else sources.push_back({a.texture, a.level, a.slice, a.depthPlane});
     }
     if (sources.empty()) return;
-    id<MTLEvent> event = [cb->device->mtl newEvent];
-    [cb->mtl encodeSignalEvent:event value:1];
-    [cb->mtl encodeWaitForEvent:event value:1];
     id<MTLBlitCommandEncoder> blit = [cb->mtl blitCommandEncoder];
     blit.label = @"pass dump";
+    kmtlBarrierAfterAll(blit);
     std::vector<Item> items;
     for (const Source& s : sources) copyTexture(blit, s.texture, s.level, s.slice, s.plane, "[" + name + "]", dir, items);
     [blit endEncoding];
-    [cb->mtl encodeSignalEvent:event value:2];
-    [cb->mtl encodeWaitForEvent:event value:2];
+    cb->orderAfterAll();
     writeWhenDone(cb->mtl, std::move(items));
 }
 
@@ -374,9 +371,9 @@ void copyDrawBuffers(KCommandBuffer* cb, KPipeline* pipeline, const std::string&
         }
     }
     if (sources.empty()) return;
-    id<MTLEvent> event = [cb->device->mtl newEvent];
     id<MTLBlitCommandEncoder> blit = [cb->mtl blitCommandEncoder];
     blit.label = @"pass dump";
+    kmtlBarrierAfterAll(blit);
     std::vector<Item> items;
     for (const Source& s : sources) {
         if (g_dump.used.fetch_add(s.size) + s.size > kBudgetBytes) {
@@ -396,8 +393,7 @@ void copyDrawBuffers(KCommandBuffer* cb, KPipeline* pipeline, const std::string&
         items.push_back({copy, s.size, 1, s.size, MTLPixelFormatInvalid, dir, file, std::string(file) + " buffer " + s.line});
     }
     [blit endEncoding];
-    [cb->mtl encodeSignalEvent:event value:1];
-    [cb->mtl encodeWaitForEvent:event value:1];
+    cb->orderAfterAll();
     writeWhenDone(cb->mtl, std::move(items));
 }
 
@@ -440,9 +436,8 @@ void kmtlPassDumpSwapchainGone(KSwapchain* swapchain) {
 
 bool kmtlPassDumpRecording() { return g_dump.state == Recording; }
 
-// After a render pass, or a compute encoder (a line only). A new event each time: with a shared one, a value signalled by
-// a command buffer submitted earlier would satisfy this one's wait, and the copy would overlap the pass. The signal comes
-// once everything before it has finished, and nothing after the wait starts until then.
+// After a render pass, or a compute encoder (a line only). The copy waits for all earlier work on the queue (a queue
+// barrier), and every encoder after it waits for the copy (orderAfterAll).
 void kmtlPassDumpEncoder(KCommandBuffer* cb, const std::string& name, MTLRenderPassDescriptor* pass) {
     giveUpIfLate();
     std::string dir;
@@ -503,7 +498,7 @@ void kmtlPassDumpAfterDraw(KCommandBuffer* cb, KPipeline* pipeline) {
 
 // At a present: the frame after the one the request came in is the one dumped, and its present ends it with all the images.
 // A pop-out window's presents don't end it, unless the first window to present stops presenting.
-void kmtlPassDumpAtPresent(KQueue* queue, KSwapchain* swapchain, id<MTLCommandBuffer> cb) {
+void kmtlPassDumpAtPresent(KSwapchain* swapchain, id<MTLCommandBuffer> cb) {
     int state = g_dump.state;
     if (state != Armed && state != Recording) return;
     std::vector<id<MTLTexture>> textures;
@@ -529,11 +524,10 @@ void kmtlPassDumpAtPresent(KQueue* queue, KSwapchain* swapchain, id<MTLCommandBu
     appendLine(dir, "-- the frame's end: the images, " + std::to_string(tiny) + " under " + std::to_string(kMinSize) + " pixels left out");
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     blit.label = @"pass dump";
-    [blit waitForFence:queue->chain];
+    kmtlBarrierAfterAll(blit);
     std::vector<Item> items;
     for (id<MTLTexture> t : textures) copyTexture(blit, t, 0, 0, t.textureType == MTLTextureType3D ? t.depth / 2 : 0, "image", dir, items);
-    // The next frame's encoders wait for this one: without it they could write these images while they are copied
-    [blit updateFence:queue->chain];
+    // The next frame's encoders wait for this one (the first of each class in a command buffer waits for all earlier work)
     [blit endEncoding];
     writeWhenDone(cb, std::move(items));  // before the state: the last batch to finish, which this one is, needs both
     g_dump.state = Writing;

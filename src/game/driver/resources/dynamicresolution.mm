@@ -372,13 +372,12 @@ static void changeLevel(uint32_t level) {
         }
     }
     // Each image through a copy (its two levels' textures share its memory): one copy for each format and size,
-    // used by one image after another, so every step waits for the one before. In the queue's order: after its chain
-    // fence, which the game's next encoders wait for in turn
+    // used by one image after another, so every step waits for the one before. In the queue's order: every step after
+    // all earlier work, and the game's next command buffers after it in turn
     if (!carries.empty()) {
         id<MTLCommandBuffer> cb = [q->mtl commandBuffer];
         cb.label = @"dynamic resolution: level change";
         std::map<std::tuple<NSUInteger, NSUInteger, NSUInteger>, id<MTLTexture>> copies;
-        id<MTLFence> step = q->chain;
         for (size_t i = 0; i < carries.size(); i++) {
             const Carry& c = carries[i];
             __strong id<MTLTexture>& copy = copies[{c.from.pixelFormat, c.from.width, c.from.height}];
@@ -387,36 +386,27 @@ static void changeLevel(uint32_t level) {
                     width:c.from.width height:c.from.height mipmapped:NO];
                 d.usage = MTLTextureUsageShaderRead;
                 d.storageMode = MTLStorageModePrivate;
-                d.hazardTrackingMode = MTLHazardTrackingModeUntracked;  // the fences order it
+                d.hazardTrackingMode = MTLHazardTrackingModeUntracked;  // the queue barriers order it
                 copy = [dev->mtl newTextureWithDescriptor:d];
             }
             if (!copy) continue;
-            id<MTLFence> next = [dev->mtl newFence];
             id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-            [b waitForFence:step];
+            kmtlBarrierAfterAll(b);
             [b copyFromTexture:c.from sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
                     sourceSize:MTLSizeMake(c.from.width, c.from.height, 1) toTexture:copy destinationSlice:0
               destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
-            [b updateFence:next];
             [b endEncoding];
             MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
             rp.colorAttachments[0].texture = c.to;
             rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
             rp.colorAttachments[0].storeAction = MTLStoreActionStore;
             id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:rp];
-            [e waitForFence:next beforeStages:MTLRenderStageVertex];
+            kmtlBarrierAfterAll(e);
             [e setRenderPipelineState:c.ps];
             [e setFragmentTexture:copy atIndex:0];
             [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-            step = [dev->mtl newFence];
-            [e updateFence:step afterStages:MTLRenderStageFragment];
             [e endEncoding];
         }
-        // The chain fence after the last step
-        id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-        [b waitForFence:step];
-        [b updateFence:q->chain];
-        [b endEncoding];
         std::lock_guard<std::mutex> submit(q->submitMutex);
         [cb commit];
     }

@@ -109,7 +109,7 @@ void watchLook(id<MTLBuffer> buffer, NSUInteger width, NSUInteger height, uint64
 
 }  // namespace
 
-void kmtlWatchAtPresent(KQueue* queue, KImage* image, id<MTLCommandBuffer> cb) {
+void kmtlWatchAtPresent(KImage* image, id<MTLCommandBuffer> cb) {
     if (!kmtlConfig().watch || !image->mtl || image->mtl.width < kWatchMinWidth || ++g_watch.presents % kWatchEvery) return;
     id<MTLTexture> t = image->mtl;
     if (t.pixelFormat != MTLPixelFormatBGRA8Unorm && t.pixelFormat != MTLPixelFormatBGRA8Unorm_sRGB) {
@@ -130,7 +130,7 @@ void kmtlWatchAtPresent(KQueue* queue, KImage* image, id<MTLCommandBuffer> cb) {
     }
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     blit.label = @"watch";
-    [blit waitForFence:queue->chain];
+    kmtlBarrierAfterAll(blit);
     [blit copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t.width, t.height, 1)
                  toBuffer:buffer destinationOffset:0 destinationBytesPerRow:t.width * 4 destinationBytesPerImage:size];
     [blit endEncoding];
