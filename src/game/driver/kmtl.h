@@ -203,8 +203,6 @@ struct KQueue : KDispatchable {
     KDevice* device = nullptr;
     uint32_t family = 0;  // 0 graphics/compute/transfer, 1 transfer only
     id<MTLCommandQueue> mtl = nil;
-    // Command buffers start after and end before this fence, so they run in submission order (commands/encoders.mm)
-    id<MTLFence> chain = nil;
     std::mutex submitMutex;
 };
 
@@ -243,7 +241,7 @@ struct KDevice : KDispatchable {
         std::mutex mutex;
     } fan;
     // Tessellation stage outputs (commands/draws.mm): one GPU-only buffer shared by every tessellated draw of every
-    // command buffer (all encoders run in queue order through the chain fence), grown to the largest draw
+    // command buffer (a draw's kernels wait for the vertex work before them: vertex class order), grown to the largest draw
     struct Tess {
         id<MTLBuffer> scratch = nil;
         std::mutex mutex;
@@ -253,7 +251,7 @@ struct KDevice : KDispatchable {
         std::atomic<bool> stop{false};
         std::vector<std::thread> threads;
     } prewarm;
-    id<MTLBuffer> timestampScratch = nil;  // target of the fill in timestamp encoders (made with the device)
+    id<MTLBuffer> scratch = nil;  // the target of the 4-byte fills that give a blit work (timestamps, kmtlBlitAfterAll)
 
     void addResident(id<MTLAllocation> a);
     void removeResident(id<MTLAllocation> a);

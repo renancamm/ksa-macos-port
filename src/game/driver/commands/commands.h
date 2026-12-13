@@ -34,7 +34,7 @@ struct KUploadRing {
 
 struct KCommandBuffer : KDispatchable {
     KDevice* device = nullptr;
-    KQueue* queue = nullptr;  // the queue of its pool's family: encoders order against that queue's chain fence
+    KQueue* queue = nullptr;  // the queue of its pool's family
     id<MTLCommandBuffer> mtl = nil;
     id<MTLRenderCommandEncoder> render = nil;
     id<MTLComputeCommandEncoder> compute = nil;
@@ -42,40 +42,39 @@ struct KCommandBuffer : KDispatchable {
     KUploadRing ring;
     bool submittedOnce = false;
 
-    // Encoder ordering (encoders.mm): every encoder has stage classes (roles); each class keeps the fence of its last
-    // encoder, and a Vulkan barrier makes later encoders of its destination classes wait on the last fences of its
-    // source classes. Command buffers start after and end before the queue's chain fence.
+    // Encoder ordering (encoders.mm): every encoder has stage classes (roles). A Vulkan barrier adds its source classes
+    // to the pending classes of its destination classes; the next encoder of a destination class opens with a queue
+    // barrier after the Metal stages its pending classes (and its own: a class runs in order) ran in since that class
+    // last waited for them. A class's first encoder in a command buffer waits for all earlier work on the queue.
     enum : uint32_t { kClassCompute = 1, kClassTransfer = 2, kClassAccel = 4, kClassVertex = 8, kClassFragment = 16, kClassAll = 31 };
     struct Order {
-        id<MTLFence> lastFence[5] = {};
-        uint32_t needMask[5] = {};
-        uint32_t roles = 0;                // the open encoder's
-        std::vector<id<MTLFence>> waited;  // fences the open encoder waited on
-        std::vector<id<MTLFence>> fencePool;
-        size_t fenceNext = 0;
+        uint32_t pending[5] = {};     // per class: the source classes its next encoder waits for
+        MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in since class d last waited for it
+        MTLStages ranAll = 0;         // every stage any encoder of this command buffer ran in
+        uint32_t fresh = 0;           // classes whose next encoder waits for all earlier work on the queue
+        uint32_t roles = 0;           // the open encoder's
+        MTLStages waited = 0;         // the stages the open encoder's barriers waited for
+        bool tookFresh = false;       // the open encoder waited for all earlier work
+        // The open render encoder's: the draws before it and whether its pass has attachments (settleWaits)
+        bool rendering = false;
+        uint32_t drawsBefore = 0;
+        bool attachments = false;
+        bool waitedForEarlier = false;  // an encoder of this recording that ran work waited for all earlier work
     } order;
-    // MSAA resolves: a render pass's fences can signal before its resolve store actions have written the resolve
-    // textures, so a pass that resolves also signals this event, and the next compute or blit encoder that depends on
-    // fragment work (and the end of the command buffer) waits for it
-    struct Resolves {
-        id<MTLEvent> event = nil;
-        uint64_t signaled = 0, waited = 0;
-        bool inPass = false;  // the open pass resolves
-    } resolves;
-    // MetalFX's passes (kmtlFxBarrier, upscale.mm): full barriers around its encoders
+    void ranIn(uint32_t classes, MTLStages stages);  // the classes' work ran in these stages
+    // MetalFX's own encoders take no barrier: an event before them (fxBarrier, upscale.mm)
     struct Fx {
         id<MTLEvent> event = nil;
         uint64_t value = 0;
         uint32_t snapshots = 0;  // the stages vkCmdUpscaleSnapshotKSA copied in this recording (a bit each)
     } fx;
-    void waitForResolves(uint32_t roles);  // an encoder of these roles that depends on fragment work
-    void waitForAllResolves();             // whatever comes next (the end of recording, MetalFX)
     void beginCommands();
-    void joinCommands();
-    id<MTLFence> newFence();
+    MTLStages collectWaits(uint32_t roles);
     template <typename E> void waitForRoles(E enc, uint32_t roles);
-    id<MTLFence> finishFence(uint32_t roles);  // a new fence that becomes the last fence of these classes
+    void settleWaits();  // as the open encoder ends
+    MTLStages everythingBefore();
     void barrierClasses(uint32_t src, uint32_t dst);
+    void orderAfterAll();  // after work outside the classes: each class's next encoder waits for all earlier work
 
     // Render pass state
     struct Pass {
@@ -124,8 +123,8 @@ struct KCommandBuffer : KDispatchable {
         KPipeline* encodedPipeline = nullptr;
     } bound;
 
-    // Timestamp queries (timestamps.mm): one counter sample per write (end of a tiny ordered encoder); writes inside a
-    // render pass are taken when the pass ends, or split it
+    // Timestamp queries (timestamps.mm): one counter sample per write (the end of a tiny encoder after everything before
+    // it); writes inside a render pass are taken when the pass ends, or split it
     struct TimestampWrite { KQueryPool* pool; uint32_t query; uint32_t sample; };
     struct Timestamps {
         id<MTLCounterSampleBuffer> samples = nil;
@@ -133,10 +132,6 @@ struct KCommandBuffer : KDispatchable {
         std::vector<TimestampWrite> writes;
         std::vector<std::pair<KQueryPool*, uint32_t>> deferred;
         bool split = false;  // deferred split the pass at its next draw (stampSplit)
-        // The event before a timestamp's blit (stampTimestamp), and whether the last encoder was such a blit
-        id<MTLEvent> event = nil;
-        uint64_t signaled = 0;
-        bool last = false;
     } ts;
     void writeTimestamp(KQueryPool* pool, uint32_t query);
     void stampTimestamp(KQueryPool* pool, uint32_t query);
@@ -183,6 +178,14 @@ struct KCommandBuffer : KDispatchable {
     void resetState();
 };
 
+// An encoder of the driver's own outside the classes (presentation, diagnostics, dynamic resolution): its work after all
+// earlier work on the queue. Encoders after it in the same recording follow it by KCommandBuffer::orderAfterAll
+inline void kmtlBarrierAfterAll(id<MTLCommandEncoder> e) { [e barrierAfterQueueStages:MTLStageAll beforeStages:MTLStageAll]; }
+// A tiny blit after all earlier work on the queue (encoders.mm): what follows it in its command buffer (an event wait,
+// MetalFX's encoders after one) comes after that work, and the first encoders of later command buffers wait for it. A
+// barrier holds only its own encoder's work, so the blit does some
+void kmtlBlitAfterAll(KDevice* dev, id<MTLCommandBuffer> cb);
+
 void kmtlZeroImage(KImage* img);  // transfers.mm: a new color image cleared to zero at bind time
 
 // Internal shaders (fills, image blits, the prep kernel of indirect tessellated draws)
@@ -195,10 +198,8 @@ id<MTLBuffer> kmtlTessStats(KDevice* dev);
 uint32_t kmtlTessCap(KDevice* dev);
 
 // What only the command files share
-static const MTLRenderStages kAllRenderStages = MTLRenderStageVertex | MTLRenderStageFragment;
-
-// KSA_MTL_STRICT_SYNC=1: every encoder is of every class and every barrier covers every class, so encoders run in
-// submission order
+// KSA_MTL_STRICT_SYNC=1: every encoder is of every class and waits for all earlier work, so encoders run in submission
+// order
 inline bool strictSync() { return kmtlConfig().strictSync; }
 
 uint32_t kmtlStageClasses(VkPipelineStageFlags2 m, bool src);  // encoders.mm

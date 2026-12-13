@@ -22,7 +22,7 @@ void kmtlPassDumpSwapchainGone(KSwapchain* swapchain);
 bool kmtlPassDumpRecording();
 void kmtlPassDumpEncoder(KCommandBuffer* cb, const std::string& name, MTLRenderPassDescriptor* pass);
 void kmtlPassDumpAfterDraw(KCommandBuffer* cb, KPipeline* pipeline);
-void kmtlPassDumpAtPresent(KQueue* queue, KSwapchain* swapchain, id<MTLCommandBuffer> cb);
+void kmtlPassDumpAtPresent(KSwapchain* swapchain, id<MTLCommandBuffer> cb);
 // dispatchcapture.mm (ksaMtlDispatchCapture, the setting dispatch_capture): whether a pipeline's dispatches may be
 // captured (its source is kept on it then); what descriptor writes and samplers hand the GPU; a dispatch's copies
 // before it (a handle, nullptr when it isn't captured; either way a compute encoder open for the dispatch), after it
@@ -37,7 +37,7 @@ void kmtlDispatchCaptureAtPresent(KSwapchain* swapchain);
 // The pass dump's writer queue, which the watch and the dispatch capture write on too
 dispatch_queue_t kmtlPassDumpWriter();
 // The watch (watch.mm): its look at the presented image; a line of its watch.txt
-void kmtlWatchAtPresent(KQueue* queue, KImage* image, id<MTLCommandBuffer> cb);
+void kmtlWatchAtPresent(KImage* image, id<MTLCommandBuffer> cb);
 void kmtlWatchLine(const std::string& text);
 // instruments.mm: a command buffer failed (ksaMtlGpuErrors)
 void kmtlNoteGpuError();
@@ -54,5 +54,5 @@ uint32_t kmtlZoneMode();
 void kmtlNoteDraw(KCommandBuffer* cb, KPipeline* p, bool dispatch);
 
 // instruments.mm: a texture (8-bit RGBA or BGRA) saved as a PNG once the command buffer completes, then done (if any);
-// the copy waits for the fence after (if any)
-void kmtlSavePNG(id<MTLCommandBuffer> cb, id<MTLTexture> tex, id<MTLFence> after, std::string path, void (^done)(void) = nil);
+// the copy after all earlier work on the queue
+void kmtlSavePNG(id<MTLCommandBuffer> cb, id<MTLTexture> tex, std::string path, void (^done)(void) = nil);

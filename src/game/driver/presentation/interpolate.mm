@@ -201,12 +201,12 @@ VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
     std::lock_guard<std::mutex> lock(g_fi.m);
     sceneTextures(cb->device->mtl, src.width, src.height, src.pixelFormat);
     cb->suspendRender();
-    kmtlFxBarrier(cb);
     id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
     b.label = @"scene before the UI";
+    kmtlBarrierAfterAll(b);
     [b copyFromTexture:src toTexture:g_fi.scene];
     [b endEncoding];
-    kmtlFxBarrier(cb);
+    cb->orderAfterAll();
     cb->resumeRender();
     g_fi.sceneSerial = g_fi.frameSerial;
 }
@@ -376,7 +376,7 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
             id<MTLTexture> texs[4] = {g_fi.colors[g_fi.cur ^ 1], g_fi.interpolated, g_fi.colors[g_fi.cur], color};
             const char* names[4] = {"a_prev_scene", "b_interpolated", "c_scene", "d_shown"};
             for (int i = 0; i < 4; i++)
-                kmtlSavePNG(cb, texs[i], nil, std::string(shotDir) + "/fi_" + std::to_string(g_fi.fxShotCount) + "_" + names[i] + ".png");
+                kmtlSavePNG(cb, texs[i], std::string(shotDir) + "/fi_" + std::to_string(g_fi.fxShotCount) + "_" + names[i] + ".png");
         }
     }
     // The next frame's last: this frame's mask kept, its colour input in the other texture

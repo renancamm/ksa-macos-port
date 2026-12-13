@@ -64,27 +64,19 @@ void KDevice::commitResidency() {
 // ---------------------------------------------------------------------------------------------------------------
 // Device and queue
 
-// A queue and its chain fence, updated once so the first real encoder has something to wait on; null (logged) when
-// Metal makes either one not
-static KQueue* makeQueue(KDevice* dev, uint32_t family, NSUInteger maxBuffers, NSString* label, NSString* chainLabel) {
+// A queue; null (logged) when Metal makes none
+static KQueue* makeQueue(KDevice* dev, uint32_t family, NSUInteger maxBuffers, NSString* label) {
     auto* q = new KQueue();
     q->device = dev;
     q->family = family;
     q->mtl = [dev->mtl newCommandQueueWithMaxCommandBufferCount:maxBuffers];
-    q->chain = [dev->mtl newFence];
-    if (!q->mtl || !q->chain) {
+    if (!q->mtl) {
         KERR("vkCreateDevice: %s failed", label.UTF8String);
         delete q;
         return nullptr;
     }
     q->mtl.label = label;
     [q->mtl addResidencySet:dev->residency.set];
-    q->chain.label = chainLabel;
-    id<MTLCommandBuffer> cb = [q->mtl commandBuffer];
-    id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-    [b updateFence:q->chain];
-    [b endEncoding];
-    [cb commit];
     return q;
 }
 
@@ -114,15 +106,15 @@ VKFN(VkResult) vkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCre
         destroyDevice(dev);
         return VK_ERROR_INITIALIZATION_FAILED;
     }
-    dev->timestampScratch = [dev->mtl newBufferWithLength:256 options:MTLResourceStorageModePrivate];
-    if (!dev->timestampScratch) {
-        KERR("vkCreateDevice: timestamp scratch buffer failed");
+    dev->scratch = [dev->mtl newBufferWithLength:256 options:MTLResourceStorageModePrivate | MTLResourceHazardTrackingModeUntracked];
+    if (!dev->scratch) {
+        KERR("vkCreateDevice: scratch buffer failed");
         destroyDevice(dev);
         return VK_ERROR_INITIALIZATION_FAILED;
     }
-    dev->queue = makeQueue(dev, 0, 256, @"KSA Metal queue", @"KSA Metal encoder chain");
+    dev->queue = makeQueue(dev, 0, 256, @"KSA Metal queue");
     // A transfer-only queue family: KSA's texture streamer then uploads on its own queue
-    dev->transferQueue = dev->queue ? makeQueue(dev, 1, 64, @"KSA Metal transfer queue", @"KSA Metal transfer chain") : nullptr;
+    dev->transferQueue = dev->queue ? makeQueue(dev, 1, 64, @"KSA Metal transfer queue") : nullptr;
     if (!dev->transferQueue || !kmtlInitInternal(dev)) {
         destroyDevice(dev);
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -148,9 +140,17 @@ VKFN(void) vkGetDeviceQueue2(VkDevice device, const VkDeviceQueueInfo2* info, Vk
     *out = (VkQueue)((KDevice*)device)->queueOf(info->queueFamilyIndex);
 }
 
+// A command buffer of its own after all earlier work on the queue, for a signal or a fence with no command buffer to
+// carry it, and for a wait for the queue to be idle
+static id<MTLCommandBuffer> afterQueueBuffer(KQueue* q) {
+    id<MTLCommandBuffer> c = [q->mtl commandBuffer];
+    kmtlBlitAfterAll(q->device, c);
+    return c;
+}
+
 static void waitIdle(KQueue* q) {
     q->device->commitResidency();
-    id<MTLCommandBuffer> cb = [q->mtl commandBuffer];
+    id<MTLCommandBuffer> cb = afterQueueBuffer(q);
     [cb commit];
     [cb waitUntilCompleted];
 }
@@ -203,8 +203,8 @@ template <typename S, typename T> static KHandles handles(const S* p, uint32_t n
     return {n ? (const void*)&(p->*field) : nullptr, sizeof(S), n};
 }
 
-// Waits on semaphores another queue signals: a command buffer that waits for the events, then advances this queue's
-// chain fence, which the following command buffers' first encoders wait on
+// Waits on semaphores another queue signals: a command buffer that waits for the events. Metal's wait holds only its own
+// command buffer: a tiny blit after it is the earlier work the following command buffers' first encoders wait for
 static void waitSemaphores(KQueue* q, KHandles sems, std::vector<id<MTLCommandBuffer>>& toCommit) {
     id<MTLCommandBuffer> w = nil;
     for (uint32_t i = 0; i < sems.count; i++) {
@@ -214,10 +214,7 @@ static void waitSemaphores(KQueue* q, KHandles sems, std::vector<id<MTLCommandBu
         [w encodeWaitForEvent:s->event value:s->value];
     }
     if (!w) return;
-    id<MTLBlitCommandEncoder> b = [w blitCommandEncoder];
-    [b waitForFence:q->chain];
-    [b updateFence:q->chain];
-    [b endEncoding];
+    kmtlBlitAfterAll(q->device, w);
     toCommit.push_back(w);
 }
 
@@ -227,7 +224,7 @@ static void signalSemaphores(KQueue* q, KHandles sems, std::vector<id<MTLCommand
         auto* s = (KSemaphore*)sems.at<VkSemaphore>(i);
         if (!s) continue;
         if (!s->event) s->event = [q->device->mtl newSharedEvent];
-        if (toCommit.empty()) toCommit.push_back([q->mtl commandBuffer]);
+        if (toCommit.empty()) toCommit.push_back(afterQueueBuffer(q));
         [toCommit.back() encodeSignalEvent:s->event value:++s->value];
         s->signaledBy = q;
     }
@@ -264,9 +261,10 @@ template <typename F> static VkResult submit(VkQueue queue, uint32_t submitCount
         signalSemaphores(q, signals, toCommit);
     }
     if (fence) {
-        // Encoders are chained by the queue fence, so the last command buffer completing means all did
+        // Every command buffer completes after the work before it (its first encoders, or a tiny blit, wait for all of
+        // it), so the last one completing means all did
         auto* f = (KFence*)fence;
-        if (toCommit.empty()) toCommit.push_back([q->mtl commandBuffer]);
+        if (toCommit.empty()) toCommit.push_back(afterQueueBuffer(q));
         [toCommit.back() addCompletedHandler:^(id<MTLCommandBuffer>) { signalFence(f); }];
     }
     if (kmtlConfig().stalls > 0) {

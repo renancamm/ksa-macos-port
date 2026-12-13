@@ -8,9 +8,7 @@ VKFN(void) vkCmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, ui
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
     KDevice* dev = cb->device;
-    cb->endEncoder();
-    id<MTLAccelerationStructureCommandEncoder> enc = [cb->mtl accelerationStructureCommandEncoder];
-    cb->waitForRoles(enc, KCommandBuffer::kClassAccel);
+    id<MTLAccelerationStructureCommandEncoder> enc = nil;  // opened at the first build (the order runs on through its work)
     for (uint32_t i = 0; i < n; i++) {
         auto* dst = (KAccel*)infos[i].dstAccelerationStructure;
         // An update (refit in place, src == dst) is done as a full build: KSA's per-frame TLAS has few instances
@@ -28,10 +26,15 @@ VKFN(void) vkCmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, ui
             KERR_LIMIT(10, "vkCmdBuildAccelerationStructuresKHR: scratch buffer of %lu bytes failed", (unsigned long)s.buildScratchBufferSize);
             continue;
         }
+        if (!enc) {
+            cb->endEncoder();
+            enc = [cb->mtl accelerationStructureCommandEncoder];
+            cb->waitForRoles(enc, KCommandBuffer::kClassAccel);
+        }
         [enc buildAccelerationStructure:dst->mtl descriptor:d scratchBuffer:scratch scratchBufferOffset:0];
         if (instances) [enc useResource:instances usage:MTLResourceUsageRead];
     }
-    [enc updateFence:cb->finishFence(cb->order.roles)];
+    if (!enc) return;
     [enc endEncoding];
-    cb->order.roles = 0;
+    cb->settleWaits();
 }
