@@ -538,6 +538,7 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 |---|---|
 | [`baked-milky-way.edits`](features/baked-milky-way.edits) | Baked Milky Way: the dust clouds read from the strip `BakedMilkyWay` fills (with `port/BakedMilkyWay.cs`) |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
+| [`distant-clutter.edits`](#distant-clutteredits) | Simpler Distant Clutter: the ground clutter's mesh levels picked by half their size on screen, where the driver asks |
 | [`light-under-clouds.edits`](#light-under-cloudsedits) | Simpler Light Under Clouds: the light under clouds in one trilinear lookup a volume, where the driver asks |
 | [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-shading.edits`](features/smoke-shading.edits) | Simpler Smoke Shading: the grid's passes and the march that reads it, which `SmokeShading` builds and dispatches |
@@ -928,6 +929,29 @@ On an M5 at a fresh install's settings, Earth's cloud views, five games a side: 
 looking along the cloud deck and flying over it, 0.3 ms from orbit, nothing in a view of nearby clouds; GPU energy a
 frame 4-6 % lower. Filmed in the clouds against two films of the game, the light under the clouds differs by about 1.5
 times what separates the game's own films, with the same brightness and no added flicker.
+
+### `distant-clutter.edits`
+
+**Row:** Simpler Distant Clutter (`simpler_distant_clutter`) · **File:**
+[`distant-clutter.edits`](features/distant-clutter.edits)
+
+The ground clutter's cull (`Planet/GroundClutter/CullInstances.comp`) picks each object's level of detail by its
+projected radius in pixels against its levels' `MinScreenSize`, for the main view and, by shadow texels, for the
+shadow cascades. The pixels are the window's, also under render scale
+([`window-size.edits`](features/window-size.edits)), so on a Retina display the detailed meshes reach twice as far as
+on a non-Retina display of the same size in points. Earth's trees have three leaf meshes (512, 316 and 256 pixels),
+then cards (96 and below); grass and rocks have meshes at all five levels. The edit picks among levels 0-2 by half the
+size on screen where `PORT_SIMPLER_DISTANT_CLUTTER` is true, which the driver leaves true only with the row on ([the
+driver](../driver/README.md#shaders)); the switch past level 2, to the trees' cards, stays the game's. A check skips
+the edit when the game's clutter has other than five levels.
+
+On an M5 at Balanced with Dynamic Resolution off, KSA 6067, the Mixed Test, five games a side: the liftoff 45.0 ->
+41.2 ms on the GPU (8 %; one game with the row on had a pass at 54 ms while the Mac swapped, the others 39.7-43.2
+against 42.0-45.7), its ground clutter 16.0 -> 13.1 ms (a profile), the same image; the other views within 1 %. In
+earth6's forest at ground level the clutter 12.3 -> 11.9 ms, the frame within noise, the trees some 50-150 m away with
+slightly thinner leaves (3 % of pixels changed). Filmed flying through the forest and over its canopy against two
+films of the game: no popping, and about 3 % more change from frame to frame in the canopy, where the game's two films
+differ by under 0.5 %.
 
 ## The shader edits' format
 

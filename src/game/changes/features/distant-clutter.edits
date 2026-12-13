@@ -1,0 +1,32 @@
+# For Simpler Distant Clutter, which the driver turns on with simpler_distant_clutter: the ground clutter's cull picks
+# an object's level of detail by its size on screen in pixels against its levels' MinScreenSize. Among the mesh levels
+# (0-2) the edit picks by half that size, for the main view and the shadow cascades alike; the switch to the levels
+# past them (Earth's trees' cards, which no check can see in the shader) stays the game's. The edit reads
+# PORT_SIMPLER_DISTANT_CLUTTER, a specialization constant (id 906) true in the source, which the driver sets to false
+# while the row is off: the game's levels.
+
+@@ check distant-clutter-levels Planet/GroundClutter/Common/GroundClutterCommon.glsl
+@@ what the simpler distant clutter
+@@ contains
+#define LOD_COUNT           5
+
+@@ edit distant-clutter Planet/GroundClutter/CullInstances.comp
+@@ what picked the clutter's mesh levels by half the size on screen where the driver asks
+@@ needs distant-clutter-levels
+@@ done-if PORT_SIMPLER_DISTANT_CLUTTER
+@@ find
+uint SelectLodFromSize(uint objectId, float screenSize)
+{
+@@ replace
+// macOS port: Simpler Distant Clutter, where the driver asks: the mesh levels (0-2) picked by half the size on screen;
+// the switch to the levels past them (trees' cards) as the game's
+layout(constant_id = 906) const bool PORT_SIMPLER_DISTANT_CLUTTER = true;
+uint PortSelectLodFromSize(uint objectId, float screenSize);
+uint SelectLodFromSize(uint objectId, float screenSize)
+{
+    uint lod = PortSelectLodFromSize(objectId, screenSize);
+    return PORT_SIMPLER_DISTANT_CLUTTER && lod <= 2u ? min(PortSelectLodFromSize(objectId, screenSize * 0.5), 2u) : lod;
+}
+
+uint PortSelectLodFromSize(uint objectId, float screenSize)
+{
