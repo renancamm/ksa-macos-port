@@ -53,18 +53,20 @@ uint32_t kmtlStageClasses(VkPipelineStageFlags2 m, bool src) {
     return c;
 }
 
-// The Metal stages an encoder runs a class's work in, when it ran draws or dispatches. A render pass's load, store and
-// resolve actions are fragment work (settleWaits)
+// Every Metal stage an encoder can run: its barrier holds them all, so the order runs on through whichever of them its
+// work is noted in. A render pass's load, store and resolve actions are fragment work (settleWaits)
 static const MTLStages kEarlyStages = MTLStageVertex | MTLStageObject | MTLStageMesh;
 static const MTLStages kLateStages = MTLStageFragment | MTLStageTile;
-static MTLStages runsIn(id<MTLRenderCommandEncoder>, uint32_t cls) {
+static MTLStages stagesOf(id<MTLRenderCommandEncoder>) { return kEarlyStages | kLateStages; }
+static MTLStages stagesOf(id<MTLComputeCommandEncoder>) { return MTLStageDispatch; }
+static MTLStages stagesOf(id<MTLBlitCommandEncoder>) { return MTLStageBlit; }
+static MTLStages stagesOf(id<MTLAccelerationStructureCommandEncoder>) { return MTLStageAccelerationStructure; }
+// The stages a render encoder's draws run a class's work in
+static MTLStages drawStages(uint32_t cls) {
     if (cls == KCommandBuffer::kClassVertex) return kEarlyStages;
     if (cls == KCommandBuffer::kClassFragment) return kLateStages;
     return kEarlyStages | kLateStages;
 }
-static MTLStages runsIn(id<MTLComputeCommandEncoder>, uint32_t) { return MTLStageDispatch; }
-static MTLStages runsIn(id<MTLBlitCommandEncoder>, uint32_t) { return MTLStageBlit; }
-static MTLStages runsIn(id<MTLAccelerationStructureCommandEncoder>, uint32_t) { return MTLStageAccelerationStructure; }
 
 void KCommandBuffer::beginCommands() {
     for (auto& p : order.pending) p = 0;
@@ -118,21 +120,26 @@ template <typename E> static void openOrder(KCommandBuffer* cb, E, uint32_t role
 }
 
 // An encoder's end. Compute encoders, blits and builds ran work: the driver opens one only to encode into it (their
-// stages were noted when they opened). A render encoder's stages are known only now: those of its classes if it drew;
-// if it didn't (its draws all skipped, the first half of a pass suspended at its first draw), its attachments' load and
-// store actions still ran, in the fragment stages, under its barrier, and the order runs on through them (a later
-// encoder that waits for an empty pass's vertex stages isn't ordered after what the pass waited for). A pass with
-// neither draws nor attachments ran nothing, and what it waited for passed nowhere: everything after it waits for all.
+// stages were noted when they opened). A render encoder's are known only now. The order runs on only through stages it
+// certainly ran, under its barrier: its draws' vertex stages, its attachments' load and store actions in the fragment
+// stages (they run in a pass without draws too: its draws all skipped, the first half of a pass suspended at its first
+// draw). A class's work is noted where it may have run (its draws' stages; without draws, the attachments' actions),
+// and where the encoder certainly ran if none of those is certain (a pass without attachments may run no fragment
+// work). A pass with neither draws nor attachments ran nothing: everything after it waits for all.
 void KCommandBuffer::settleWaits() {
     if (!order.roles) return;
     if (order.rendering) {
         bool drew = counts.draws != order.drawsBefore;
-        if (!drew && !order.attachments) {
+        MTLStages ran = (drew ? kEarlyStages : 0) | (order.attachments ? kLateStages : 0);
+        if (!ran) {
             orderAfterAll();
             order.roles = 0;
             return;
         }
-        for (uint32_t r = order.roles; r; r &= r - 1) ranIn(r & -r, drew ? runsIn(render, r & -r) : kLateStages);
+        for (uint32_t r = order.roles; r; r &= r - 1) {
+            MTLStages may = drew ? drawStages(r & -r) : kLateStages;
+            ranIn(r & -r, may & ran ? may : may | ran);
+        }
     }
     if (order.tookFresh) order.waitedForEarlier = true;
     order.roles = 0;
@@ -143,16 +150,15 @@ MTLStages KCommandBuffer::everythingBefore() {
     return order.fresh ? MTLStageAll : order.ranAll;
 }
 
-// One queue barrier before every stage the encoder runs. A render encoder's stages are noted as it ends (settleWaits),
-// the others' now
+// One queue barrier before every stage the encoder can run. A render encoder's stages are noted as it ends
+// (settleWaits), the others' now
 template <typename E> void KCommandBuffer::waitForRoles(E enc, uint32_t roles) {
     if (strictSync()) roles = kClassAll;
     openOrder(this, enc, roles);
     MTLStages after = collectWaits(roles);
     if (strictSync()) after = MTLStageAll;
-    if (after) [enc barrierAfterQueueStages:after beforeStages:runsIn(enc, roles)];
-    if (!order.rendering)
-        for (uint32_t r = roles; r; r &= r - 1) ranIn(r & -r, runsIn(enc, r & -r));
+    if (after) [enc barrierAfterQueueStages:after beforeStages:stagesOf(enc)];
+    if (!order.rendering) ranIn(roles, stagesOf(enc));
 }
 template void KCommandBuffer::waitForRoles(id<MTLAccelerationStructureCommandEncoder>, uint32_t);
 
