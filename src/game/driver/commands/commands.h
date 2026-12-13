@@ -45,7 +45,8 @@ struct KCommandBuffer : KDispatchable {
     // Encoder ordering (encoders.mm): every encoder has stage classes (roles). A Vulkan barrier adds its source classes
     // to the pending classes of its destination classes; the next encoder of a destination class opens with a queue
     // barrier after the Metal stages its pending classes (and its own: a class runs in order) ran in since that class
-    // last waited for them. A class's first encoder in a command buffer waits for all earlier work on the queue.
+    // was last ordered after them (any of its waits in those stages counts). A class's first encoder in a command
+    // buffer waits for all earlier work on the queue.
     enum : uint32_t { kClassCompute = 1, kClassTransfer = 2, kClassAccel = 4, kClassVertex = 8, kClassFragment = 16, kClassAll = 31 };
     struct Order {
         uint32_t pending[5] = {};     // per class: the source classes its next encoder waits for

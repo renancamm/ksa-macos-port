@@ -8,21 +8,22 @@
 // ---------------------------------------------------------------------------------------------------------------
 // Encoder ordering
 //
-// Stage classes: compute, transfer, acceleration-structure build, vertex, fragment. An encoder's roles are the
-// classes of the Vulkan work it carries (a clear done as a render pass is transfer work, the vertex and control
-// kernels of a tessellated draw are vertex work). A Vulkan barrier adds its source classes to the pending classes of
-// each destination class. An encoder opens with a queue barrier (barrierAfterQueueStages:beforeStages:): its work
-// waits for earlier work on the queue in the Metal stages that its pending classes, and its own (a class runs in
-// order), ran in since its class last waited for them; what an earlier encoder of its class waited for is behind it
-// already. A class's first encoder in a command buffer waits for all earlier work, so command buffers run after the
-// ones submitted before them. Metal's fences can't be the order: a fence covers the work an encoder enqueued, and a
-// pass's load, store and resolve actions aren't (a pass without draws passed its fence before its clear was stored).
-// Those actions are fragment-stage work, which a queue barrier covers. A barrier holds only the work of its own
-// encoder: a pass without draws carries the order on through its fragment stages only (settleWaits). An encoder takes
-// one barrier: Metal applies an encoder's barriers as one (after all their stages, before all of theirs), so a render
-// pass can't hold its fragment work apart from its vertex work, and a pass of the fragment class follows the previous
-// one's fragment work whole. Compute that no barrier ties to a render pass runs beside it. Strict mode is the
-// degenerate case: every encoder of every class, after all earlier work (kmtlStageClasses, waitForRoles).
+// Stage classes: compute, transfer, acceleration-structure build, vertex, fragment. An encoder's roles are the classes
+// of the Vulkan work it carries (a clear done as a render pass is transfer work, the vertex and control kernels of a
+// tessellated draw are vertex work). A Vulkan barrier adds its source classes to the pending classes of each
+// destination class. An encoder opens with a queue barrier (barrierAfterQueueStages:beforeStages:): its work waits for
+// earlier work on the queue in the Metal stages that its pending classes, and its own (a class runs in order), ran in
+// since its class was last ordered after them: a queue barrier waits for all earlier work in its stages, whatever class
+// ran it, so any earlier wait of the class's in those stages counts. A class's first encoder in a command buffer waits
+// for all earlier work, so command buffers run after the ones submitted before them. Metal's fences can't be the order:
+// a fence covers the work an encoder enqueued, and a pass's load, store and resolve actions aren't (a pass without
+// draws passed its fence before its clear was stored). Those actions are fragment-stage work, which a queue barrier
+// covers. A barrier holds only the work of its own encoder: a pass without draws carries the order on through its
+// fragment stages only (settleWaits). An encoder takes one barrier: Metal applies an encoder's barriers as one (after
+// all their stages, before all of theirs), so a render pass can't hold its fragment work apart from its vertex work,
+// and a pass of the fragment class follows the previous one's fragment work whole. Compute that no barrier ties to a
+// render pass runs beside it. Strict mode is the degenerate case: every encoder of every class, after all earlier work
+// (kmtlStageClasses, waitForRoles).
 
 static uint32_t classIndex(uint32_t bit) { return (uint32_t)__builtin_ctz(bit); }
 

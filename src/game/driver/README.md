@@ -97,8 +97,9 @@ Metal's fences can't carry this order. A fence covers the commands an encoder re
 store and resolve actions aren't among them: a pass without draws signalled its fence before its clear was written,
 and KSA 6067's Vehicle Editor drew a black scene. Those actions are fragment-stage work, and a queue barrier after the
 fragment stage covers them. A barrier holds only its own encoder's work, so a pass without draws carries the order
-on through its fragment stage only. An encoder waits for what its source classes ran since its own class last waited
-for them: what an earlier encoder of its class waited for is already behind it.
+on through its fragment stage only. An encoder waits for what its source classes ran since its own class was last
+ordered after that work: a queue barrier waits for all earlier work in its stages, whatever class ran it, so any wait
+of the class's in those stages counts.
 
 MetalFX records its own encoders, which take no queue barrier, and a queue barrier doesn't wait for all of their work:
 without more, the game's final composite read parts of the temporal scaler's image before it had written them, and
