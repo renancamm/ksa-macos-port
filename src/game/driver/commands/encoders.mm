@@ -73,7 +73,6 @@ void KCommandBuffer::beginCommands() {
     order.ranAll = 0;
     order.fresh = kClassAll;
     order.roles = 0;
-    order.waited = 0;
     order.waitedForEarlier = false;
 }
 
@@ -94,19 +93,18 @@ void KCommandBuffer::ranIn(uint32_t classes, MTLStages stages) {
 }
 
 // The stages an encoder of these roles waits for: what its pending classes, and its own, ran since its classes last
-// waited for them (each class runs in order, so what an earlier encoder of it waited for is behind it already)
+// waited for them (each class runs in order, so what an earlier encoder of it waited for is behind it already). A
+// barrier waits for all earlier work in its stages, whatever its class: after it, these classes have waited for every
+// class's work in them
 MTLStages KCommandBuffer::collectWaits(uint32_t roles) {
-    MTLStages after = 0;
+    MTLStages after = order.fresh & roles ? MTLStageAll : 0;
     for (uint32_t r = roles; r; r &= r - 1) {
-        uint32_t bit = r & -r, i = classIndex(bit);
-        if (order.fresh & bit) after = MTLStageAll;
-        for (uint32_t s = order.pending[i] | bit; s; s &= s - 1) {
-            MTLStages& st = order.since[i][classIndex(s & -s)];
-            after |= st;
-            st = 0;
-        }
+        uint32_t i = classIndex(r & -r);
+        for (uint32_t s = order.pending[i] | (r & -r); s; s &= s - 1) after |= order.since[i][classIndex(s & -s)];
         order.pending[i] = 0;
     }
+    for (uint32_t r = roles; r; r &= r - 1)
+        for (MTLStages& st : order.since[classIndex(r & -r)]) st &= ~after;
     if (order.fresh & roles) order.tookFresh = true;
     order.fresh &= ~roles;
     return after;
@@ -153,7 +151,6 @@ template <typename E> void KCommandBuffer::waitForRoles(E enc, uint32_t roles) {
     MTLStages after = collectWaits(roles);
     if (strictSync()) after = MTLStageAll;
     if (after) [enc barrierAfterQueueStages:after beforeStages:runsIn(enc, roles)];
-    order.waited = after;
     if (!order.rendering)
         for (uint32_t r = roles; r; r &= r - 1) ranIn(r & -r, runsIn(enc, r & -r));
 }
@@ -171,12 +168,17 @@ void KCommandBuffer::barrierClasses(uint32_t src, uint32_t dst) {
     if (!compute) return;
     if (!(dst & order.roles)) return;
     // Later work in the open compute encoder needs the sources: fine if they are this encoder's own earlier work (a
-    // memory barrier orders it) or stages its queue barrier already waited for
+    // memory barrier orders it) or class d is already ordered after them (since holds nothing for them). Then the
+    // encoder carries the order, and its classes' next encoders follow it
     MTLStages need = 0;
     for (uint32_t d = dst & order.roles; d; d &= d - 1)
         for (uint32_t s = chained & ~order.roles; s; s &= s - 1) need |= order.since[classIndex(d & -d)][classIndex(s & -s)];
-    if (need & ~order.waited) endEncoder();
-    else [compute memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
+    if (need) {
+        endEncoder();
+        return;
+    }
+    [compute memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
+    for (uint32_t d = dst & order.roles; d; d &= d - 1) order.pending[classIndex(d & -d)] = 0;
 }
 
 

@@ -49,11 +49,10 @@ struct KCommandBuffer : KDispatchable {
     enum : uint32_t { kClassCompute = 1, kClassTransfer = 2, kClassAccel = 4, kClassVertex = 8, kClassFragment = 16, kClassAll = 31 };
     struct Order {
         uint32_t pending[5] = {};     // per class: the source classes its next encoder waits for
-        MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in since class d last waited for it
+        MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in that class d isn't yet ordered after
         MTLStages ranAll = 0;         // every stage any encoder of this command buffer ran in
         uint32_t fresh = 0;           // classes whose next encoder waits for all earlier work on the queue
         uint32_t roles = 0;           // the open encoder's
-        MTLStages waited = 0;         // the stages the open encoder's barrier waited for
         bool tookFresh = false;       // the open encoder waited for all earlier work
         // The open render encoder's: the draws before it and whether its pass has attachments (settleWaits)
         bool rendering = false;
