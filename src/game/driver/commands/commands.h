@@ -50,7 +50,6 @@ struct KCommandBuffer : KDispatchable {
     struct Order {
         uint32_t pending[5] = {};     // per class: the source classes its next encoder waits for
         MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in that class d isn't yet ordered after
-        MTLStages ranAll = 0;         // every stage any encoder of this command buffer ran in
         uint32_t fresh = 0;           // classes whose next encoder waits for all earlier work on the queue
         uint32_t roles = 0;           // the open encoder's
         bool tookFresh = false;       // the open encoder waited for all earlier work
@@ -71,7 +70,6 @@ struct KCommandBuffer : KDispatchable {
     MTLStages collectWaits(uint32_t roles);
     template <typename E> void waitForRoles(E enc, uint32_t roles);
     void settleWaits();  // as the open encoder ends
-    MTLStages everythingBefore();
     void barrierClasses(uint32_t src, uint32_t dst);
     void orderAfterAll();  // after work outside the classes: each class's next encoder waits for all earlier work
 

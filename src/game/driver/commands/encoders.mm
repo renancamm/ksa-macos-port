@@ -72,7 +72,6 @@ void KCommandBuffer::beginCommands() {
     for (auto& p : order.pending) p = 0;
     for (auto& d : order.since)
         for (auto& st : d) st = 0;
-    order.ranAll = 0;
     order.fresh = kClassAll;
     order.roles = 0;
     order.waitedForEarlier = false;
@@ -91,7 +90,6 @@ void kmtlBlitAfterAll(KDevice* dev, id<MTLCommandBuffer> cb) {
 void KCommandBuffer::ranIn(uint32_t classes, MTLStages stages) {
     for (uint32_t c = classes; c; c &= c - 1)
         for (auto& d : order.since) d[classIndex(c & -c)] |= stages;
-    order.ranAll |= stages;
 }
 
 // The stages an encoder of these roles waits for: what its pending classes, and its own, ran since its classes last
@@ -143,11 +141,6 @@ void KCommandBuffer::settleWaits() {
     }
     if (order.tookFresh) order.waitedForEarlier = true;
     order.roles = 0;
-}
-
-// Everything recorded before (a timestamp waits for it, and takes nothing: the order doesn't run through it)
-MTLStages KCommandBuffer::everythingBefore() {
-    return order.fresh ? MTLStageAll : order.ranAll;
 }
 
 // One queue barrier before every stage the encoder can run. A render encoder's stages are noted as it ends
