@@ -98,7 +98,8 @@ double kmtlShownLateShare(VkSwapchainKHR swapchain);
 float kmtlUpscaleMaxScale();
 uint32_t kmtlUpscaleReach(uint32_t content, float most);
 // upscale.mm: everything encoded before in the command buffer finishes before anything after starts (a signal and a wait
-// on an event): before MetalFX's own encoders, which take no queue barrier, and between the frame interpolator's
+// on an event): before MetalFX's own encoders, which take no queue barrier, after its temporal scaler, whose work a
+// queue barrier doesn't wait for, and between the frame interpolator's
 void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* value);
 
 // Players' frame timing (frametime.mm): a present counted (its number); from completion handlers, a command buffer's

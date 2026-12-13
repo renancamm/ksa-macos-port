@@ -99,6 +99,12 @@ fragment stage covers them. A barrier holds only its own encoder's work, so a pa
 on through its fragment stage only. An encoder waits for what its source classes ran since its own class last waited
 for them: what an earlier encoder of its class waited for is already behind it.
 
+MetalFX records its own encoders, which take no queue barrier, so an event (a signal and a wait in the command
+buffer) holds them until the work before them is done. The temporal scaler needs one after it too: no queue barrier
+waits for its work, and without the event the game's final composite read parts of the upscaled image before the
+scaler had written them, so blocks of the last frame showed while the camera moved. The spatial scaler's work is
+covered by the barriers.
+
 ### Tessellation
 
 KSA tessellates its terrain in a compute pass of its own; its ocean uses Vulkan's tessellation pipeline. That pipeline

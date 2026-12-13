@@ -337,7 +337,7 @@ void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* val
 // Everything before MetalFX's own encoders finishes before they start: they take no queue barrier, and the game's
 // images are untracked. An event holds them for the work encoded before it, a tiny blit makes that all earlier work on
 // the queue. The upscaler's own encoders open with a barrier after all earlier work (kmtlBarrierAfterAll), and the game's
-// encoders after the upscaler wait for all of it (orderAfterAll)
+// encoders after the upscaler wait for all of it (orderAfterAll; for the temporal scaler's, an event, encodeTemporal)
 static void fxBarrier(KCommandBuffer* cb) {
     if (!cb->fx.event) cb->fx.event = [cb->device->mtl newEvent];
     kmtlBlitAfterAll(cb->device, cb->mtl);
@@ -506,8 +506,12 @@ static void encodeTemporal(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<
     g_up.temporal.exposureTexture = exposureTexture(cb->device->mtl, info->exposure);
     fxBarrier(cb);
     [g_up.temporal encodeToCommandBuffer:cb->mtl];
+    // The temporal scaler finishes before anything after it starts: a queue barrier doesn't wait for its work (the
+    // spatial scaler's it does). Without this the game's composite read zones of the output before the scaler wrote
+    // them, the last frame's in motion, and the next frame could overwrite the scaler's inputs. The wait held the next
+    // command buffer too, measured (Metal promises only this one's)
+    kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);
     if (g_up.rest) {
-        kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);  // after the temporal scaler (its blit: fxBarrier's)
         g_up.rest.colorTexture = g_up.restTex;
         g_up.rest.outputTexture = out;
         g_up.rest.inputContentWidth = g_up.restTex.width;
