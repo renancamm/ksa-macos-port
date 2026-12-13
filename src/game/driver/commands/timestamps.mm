@@ -93,14 +93,13 @@ void KCommandBuffer::stampTimestamp(KQueryPool* pool, uint32_t query) {
     d.sampleBufferAttachments[0].startOfEncoderSampleIndex = ts.used;
     d.sampleBufferAttachments[0].endOfEncoderSampleIndex = ts.used + 1;
     id<MTLBlitCommandEncoder> b = [mtl blitCommandEncoderWithDescriptor:d];
-    // After everything recorded so far, and every class's next encoder after it (the zones' times). It takes none of
-    // the pending waits: the order runs past it, not through it (with fences, work after a blit with counter samples
-    // started before the work before it was done: the cockpit lost its lights in 4 of 9 split game sessions)
-    [b barrierAfterQueueStages:everythingBefore() beforeStages:MTLStageBlit];
+    // After all earlier work, and every class's next encoder after it (the zones' times). It takes none of the pending
+    // waits: the order runs past it, not through it (under fences, work after a blit with counter samples started before
+    // the work before it was done; that a queue barrier's order runs through one is unproven)
+    kmtlBarrierAfterAll(b);
     [b fillBuffer:device->scratch range:NSMakeRange(0, 4) value:0];
     [b endEncoding];
     for (int d = 0; d < 5; d++) order.since[d][d] |= MTLStageBlit;  // as each class's own work: its next encoder waits
-    order.ranAll |= MTLStageBlit;
     ts.writes.push_back({pool, query, ts.used + 1});
     ts.used += 2;
 }

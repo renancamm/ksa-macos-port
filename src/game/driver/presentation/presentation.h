@@ -97,10 +97,15 @@ double kmtlShownLateShare(VkSwapchainKHR swapchain);
 // upscale.mm: how far MetalFX's temporal scaler scales on this Mac; its output from a content size, scaled that far
 float kmtlUpscaleMaxScale();
 uint32_t kmtlUpscaleReach(uint32_t content, float most);
-// upscale.mm: everything encoded before in the command buffer finishes before anything after starts (a signal and a wait
-// on an event): before MetalFX's own encoders, which take no queue barrier, after its temporal scaler, whose work a
-// queue barrier doesn't wait for, and between the frame interpolator's
-void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* value);
+// upscale.mm: around MetalFX's encoders (its scalers, its frame interpolator). They take no queue barrier, and a queue
+// barrier doesn't wait for all of their work (the temporal scaler's: the game's composite read parts of its output
+// before they were written, blocks of the last frame in motion). An event orders them, a signal and a wait in the
+// command buffer: the signal comes once everything encoded before it has finished, and nothing encoded after the wait
+// starts before. Before them a tiny blit after all earlier work on the queue, which the signal waits for too; after
+// them a tiny blit after the wait, the earlier work that later command buffers' first encoders wait for (the wait holds
+// only its own command buffer). The event is made at its first use
+void kmtlBeforeFx(KDevice* dev, id<MTLCommandBuffer> cb, __strong id<MTLEvent>& event, uint64_t& value);
+void kmtlAfterFx(KDevice* dev, id<MTLCommandBuffer> cb, __strong id<MTLEvent>& event, uint64_t& value);
 
 // Players' frame timing (frametime.mm): a present counted (its number); from completion handlers, a command buffer's
 // GPU busy time (returned, in seconds; frame false: in the GPU's total only, not the frame's: the interpolator's); one

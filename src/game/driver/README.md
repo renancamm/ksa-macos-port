@@ -87,23 +87,26 @@ Vulkan programs say explicitly which work has to finish before other work starts
 is a queue barrier on an *encoder*, the group of commands inside a command buffer: the encoder's work waits for the
 earlier work on the queue in the stages the barrier names. The driver sorts work into a few stage classes (compute,
 transfer, vertex, fragment, acceleration structure builds) and notes the Metal stages each class ran in. An encoder
-opens with a barrier, after the stages of the classes that Vulkan's barriers made it wait for (a render pass with two,
-the second for its fragment stages only). Each class's first encoder in a command buffer waits for all earlier work,
-so command buffers run in the order they were submitted. Work that doesn't depend on each other can still overlap on
-the GPU, for example the vertex work of one render pass with the fragment work of the previous one.
+opens with one barrier, after the stages of the classes that Vulkan's barriers made it wait for (Metal applies an
+encoder's barriers as one, so a second for a render pass's fragment stages alone would change nothing). Each class's
+first encoder in a command buffer waits for all earlier work, so command buffers run in the order they were
+submitted. Work that doesn't depend on each other can still overlap on the GPU, for example compute that no barrier
+ties to a render pass.
 
 Metal's fences can't carry this order. A fence covers the commands an encoder recorded, and a render pass's load,
 store and resolve actions aren't among them: a pass without draws signalled its fence before its clear was written,
 and KSA 6067's Vehicle Editor drew a black scene. Those actions are fragment-stage work, and a queue barrier after the
 fragment stage covers them. A barrier holds only its own encoder's work, so a pass without draws carries the order
-on through its fragment stage only. An encoder waits for what its source classes ran since its own class last waited
-for them: what an earlier encoder of its class waited for is already behind it.
+on through its fragment stage only. An encoder waits for what its source classes ran since its own class was last
+ordered after that work: a queue barrier waits for all earlier work in its stages, whatever class ran it, so any wait
+of the class's in those stages counts.
 
-MetalFX records its own encoders, which take no queue barrier, so an event (a signal and a wait in the command
-buffer) holds them until the work before them is done. The temporal scaler needs one after it too: no queue barrier
-waits for its work, and without the event the game's final composite read parts of the upscaled image before the
-scaler had written them, so blocks of the last frame showed while the camera moved. The spatial scaler's work is
-covered by the barriers.
+MetalFX records its own encoders, which take no queue barrier, and a queue barrier doesn't wait for all of their work:
+without more, the game's final composite read parts of the temporal scaler's image before it had written them, and
+blocks of the last frame showed while the camera moved. So an event, a signal and a wait in the command buffer, sits on
+either side of every MetalFX encoder: nothing after the wait starts before everything before the signal is done. The
+signal covers only its own command buffer, so a tiny blit after all earlier work comes before it; the wait holds only
+its own command buffer, so a tiny blit after it is the work later command buffers wait for.
 
 ### Tessellation
 
@@ -186,8 +189,8 @@ own, exported next to Vulkan's.
 before the final composite. Past the temporal upscaler's largest scale, 3x on an M5, it upscales as far as it can and
 the spatial upscaler does the rest. `vkCmdUpscaleSnapshotKSA` copies the scene before its translucent effects, before
 the bloom and after it, and `vkCmdMarkUiKSA` copies it again after the composite, before the UI. The encoders MetalFX
-adds take no barrier of their own: the driver waits for all the game's work before them through an event, and the
-game's work after them waits for everything before it.
+adds take no barrier of their own: an event on either side of them orders them with the game's work
+([Synchronization](#synchronization)).
 
 **Motion vectors.** For MetalFX's temporal upscaler, the driver makes the motion vectors in a kernel of its own, from
 the depth buffer and the reprojections the game passes, and marks what the translucent effects changed as reactive.
@@ -234,7 +237,7 @@ M5). It runs in the driver's own encoder ordering, as a compute pass after a bar
 | Push constants | `set*Bytes` at buffer index 10 |
 | Shader module, pipeline | SPIR-V -> MSL with SPIRV-Cross per pipeline, `newLibraryWithSource`, compiled on worker threads |
 | Command buffer | `MTLCommandBuffer`, encoded while recording |
-| Barriers | a queue barrier per encoder (a render pass a second one for its fragment stages), after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
+| Barriers | a queue barrier per encoder, after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
 | MSAA resolves | store actions, fragment-stage work: covered by the barriers after the fragment stage |
 | Render pass, dynamic rendering | `MTLRenderPassDescriptor` |
 | Multiview | one draw per view |

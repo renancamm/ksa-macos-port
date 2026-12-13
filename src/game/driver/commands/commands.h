@@ -45,15 +45,14 @@ struct KCommandBuffer : KDispatchable {
     // Encoder ordering (encoders.mm): every encoder has stage classes (roles). A Vulkan barrier adds its source classes
     // to the pending classes of its destination classes; the next encoder of a destination class opens with a queue
     // barrier after the Metal stages its pending classes (and its own: a class runs in order) ran in since that class
-    // last waited for them. A class's first encoder in a command buffer waits for all earlier work on the queue.
+    // was last ordered after them (any of its waits in those stages counts). A class's first encoder in a command
+    // buffer waits for all earlier work on the queue.
     enum : uint32_t { kClassCompute = 1, kClassTransfer = 2, kClassAccel = 4, kClassVertex = 8, kClassFragment = 16, kClassAll = 31 };
     struct Order {
         uint32_t pending[5] = {};     // per class: the source classes its next encoder waits for
-        MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in since class d last waited for it
-        MTLStages ranAll = 0;         // every stage any encoder of this command buffer ran in
+        MTLStages since[5][5] = {};   // [d][s]: the Metal stages class s ran in that class d isn't yet ordered after
         uint32_t fresh = 0;           // classes whose next encoder waits for all earlier work on the queue
         uint32_t roles = 0;           // the open encoder's
-        MTLStages waited = 0;         // the stages the open encoder's barriers waited for
         bool tookFresh = false;       // the open encoder waited for all earlier work
         // The open render encoder's: the draws before it and whether its pass has attachments (settleWaits)
         bool rendering = false;
@@ -62,7 +61,7 @@ struct KCommandBuffer : KDispatchable {
         bool waitedForEarlier = false;  // an encoder of this recording that ran work waited for all earlier work
     } order;
     void ranIn(uint32_t classes, MTLStages stages);  // the classes' work ran in these stages
-    // MetalFX's own encoders take no barrier: an event before them (fxBarrier, upscale.mm)
+    // MetalFX's own encoders take no queue barrier: events around them (kmtlBeforeFx, kmtlAfterFx, upscale.mm)
     struct Fx {
         id<MTLEvent> event = nil;
         uint64_t value = 0;
@@ -72,7 +71,6 @@ struct KCommandBuffer : KDispatchable {
     MTLStages collectWaits(uint32_t roles);
     template <typename E> void waitForRoles(E enc, uint32_t roles);
     void settleWaits();  // as the open encoder ends
-    MTLStages everythingBefore();
     void barrierClasses(uint32_t src, uint32_t dst);
     void orderAfterAll();  // after work outside the classes: each class's next encoder waits for all earlier work
 

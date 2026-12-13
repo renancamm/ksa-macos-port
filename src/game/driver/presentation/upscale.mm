@@ -329,19 +329,20 @@ static id<MTLFXSpatialScaler> spatialFor(id<MTLDevice> d, uint32_t cw, uint32_t 
 }
 
 // Everything encoded before it finishes before anything encoded after it starts: a signal and a wait on an event
-void kmtlEventBarrier(id<MTLCommandBuffer> cb, id<MTLEvent> event, uint64_t* value) {
-    [cb encodeSignalEvent:event value:++*value];
-    [cb encodeWaitForEvent:event value:*value];
+static void eventBarrier(KDevice* dev, id<MTLCommandBuffer> cb, __strong id<MTLEvent>& event, uint64_t& value) {
+    if (!event) event = [dev->mtl newEvent];
+    [cb encodeSignalEvent:event value:++value];
+    [cb encodeWaitForEvent:event value:value];
 }
 
-// Everything before MetalFX's own encoders finishes before they start: they take no queue barrier, and the game's
-// images are untracked. An event holds them for the work encoded before it, a tiny blit makes that all earlier work on
-// the queue. The upscaler's own encoders open with a barrier after all earlier work (kmtlBarrierAfterAll), and the game's
-// encoders after the upscaler wait for all of it (orderAfterAll; for the temporal scaler's, an event, encodeTemporal)
-static void fxBarrier(KCommandBuffer* cb) {
-    if (!cb->fx.event) cb->fx.event = [cb->device->mtl newEvent];
-    kmtlBlitAfterAll(cb->device, cb->mtl);
-    kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);
+void kmtlBeforeFx(KDevice* dev, id<MTLCommandBuffer> cb, __strong id<MTLEvent>& event, uint64_t& value) {
+    kmtlBlitAfterAll(dev, cb);
+    eventBarrier(dev, cb, event, value);
+}
+
+void kmtlAfterFx(KDevice* dev, id<MTLCommandBuffer> cb, __strong id<MTLEvent>& event, uint64_t& value) {
+    eventBarrier(dev, cb, event, value);
+    kmtlBlitAfterAll(dev, cb);
 }
 
 // This frame's content in the input size the scalers are made for (dynamic resolution: the level's size), within the
@@ -504,19 +505,16 @@ static void encodeTemporal(KCommandBuffer* cb, const VkUpscaleInfoKSA* info, id<
     g_up.temporal.reset = (info->flags & kUpscaleReset) != 0;
     g_up.temporal.reactiveMaskTexture = g_up.reactiveTex;
     g_up.temporal.exposureTexture = exposureTexture(cb->device->mtl, info->exposure);
-    fxBarrier(cb);
+    kmtlBeforeFx(cb->device, cb->mtl, cb->fx.event, cb->fx.value);
     [g_up.temporal encodeToCommandBuffer:cb->mtl];
-    // The temporal scaler finishes before anything after it starts: a queue barrier doesn't wait for its work (the
-    // spatial scaler's it does). Without this the game's composite read zones of the output before the scaler wrote
-    // them, the last frame's in motion, and the next frame could overwrite the scaler's inputs. The wait held the next
-    // command buffer too, measured (Metal promises only this one's)
-    kmtlEventBarrier(cb->mtl, cb->fx.event, &cb->fx.value);
-    if (g_up.rest) {
+    kmtlAfterFx(cb->device, cb->mtl, cb->fx.event, cb->fx.value);
+    if (g_up.rest) {  // after the temporal scaler's event
         g_up.rest.colorTexture = g_up.restTex;
         g_up.rest.outputTexture = out;
         g_up.rest.inputContentWidth = g_up.restTex.width;
         g_up.rest.inputContentHeight = g_up.restTex.height;
         [g_up.rest encodeToCommandBuffer:cb->mtl];
+        kmtlAfterFx(cb->device, cb->mtl, cb->fx.event, cb->fx.value);
     }
     kmtlInterpolateTakeFrame(depth, g_up.motionTex, g_up.reactiveTex, cw, ch, g_up.inW, g_up.inH, info);
 }
@@ -551,8 +549,9 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
     if (!ready) {
         encodeStretch(cb, color->mtl, out->mtl, cw, ch);
     } else if (spatial) {
-        fxBarrier(cb);
+        kmtlBeforeFx(cb->device, cb->mtl, cb->fx.event, cb->fx.value);
         encodeSpatial(cb, spatialScaler, color->mtl, out->mtl, cw, ch);
+        kmtlAfterFx(cb->device, cb->mtl, cb->fx.event, cb->fx.value);
     } else {
         bool clouds = false;
         MotionParams p = encodeMotion(cb, info, color, depth, cw, ch, haveLast, &clouds);
@@ -560,7 +559,7 @@ VKFN(void) vkCmdUpscaleKSA(VkCommandBuffer commandBuffer, const VkUpscaleInfoKSA
         if (kmtlConfig().fxDebug && g_up.debugView) encodeDebugView(cb, depth->mtl, out->mtl, p);
         else encodeTemporal(cb, info, color->mtl, depth->mtl, out->mtl, cw, ch);
     }
-    cb->orderAfterAll();
+    cb->orderAfterAll();  // the game's encoders after all of it
 }
 
 // stage 0: before the translucent effects, 1: before the bloom, 2: after it
