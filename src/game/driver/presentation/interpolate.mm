@@ -136,9 +136,9 @@ struct FrameInterpolationState {
     // makes a frame in between. The textures are chosen when the game records its frame, so this needs the game to
     // record a frame, present it, then record the next (as it does)
     uint64_t prevSerial = 0;
-    // The barriers around the interpolator in its command buffer, and its KSA_MTL_FX_SHOTS count
-    id<MTLEvent> presentEvent = nil;
-    uint64_t presentEventValue = 0, fxShotCount = 0;
+    // The event around the interpolator in its command buffer (kmtlBeforeFx, kmtlAfterFx), and its KSA_MTL_FX_SHOTS count
+    id<MTLEvent> fxEvent = nil;
+    uint64_t fxEventValue = 0, fxShotCount = 0;
     // The input and output MetalFX made no interpolator for (0: none)
     uint64_t interpolatorFailed[2] = {0, 0};
     MTLPixelFormat interpolatorFailedFormat = MTLPixelFormatInvalid;
@@ -265,16 +265,17 @@ static bool prepare(id<MTLDevice> d, id<MTLTexture> color) {
     return true;
 }
 
-// One compute pass over a texture's pixels
+// One compute pass over a texture's pixels, after all earlier work on the queue
 static id<MTLComputeCommandEncoder> computePass(id<MTLCommandBuffer> cb, id<MTLComputePipelineState> pipeline, NSString* label) {
     id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
     e.label = label;
+    kmtlBarrierAfterAll(e);
     [e setComputePipelineState:pipeline];
     return e;
 }
 
 // MetalFX's frame between the last one and this one (g_fi.m held), and the frame shown made from it
-static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
+static void encodeBetween(KDevice* dev, id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     InputParams ip = {{(float)g_fi.contentW, (float)g_fi.contentH}, {(float)g_fi.inW, (float)g_fi.inH}};
     id<MTLComputeCommandEncoder> i = computePass(cb, g_fi.inputs, @"frame between, depth and motion");
     [i setTexture:g_fi.frameDepth atIndex:0];
@@ -284,7 +285,7 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     [i setBytes:&ip length:sizeof(ip) atIndex:0];
     [i dispatchThreads:MTLSizeMake(g_fi.inW, g_fi.inH, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [i endEncoding];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
+    kmtlBeforeFx(dev, cb, g_fi.fxEvent, g_fi.fxEventValue);
     id<MTLFXFrameInterpolator> fi = g_fi.interpolator;
     fi.colorTexture = g_fi.colors[g_fi.cur];
     fi.prevColorTexture = g_fi.colors[g_fi.cur ^ 1];
@@ -305,7 +306,7 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     fi.depthReversed = YES;
     fi.outputTexture = g_fi.between;
     [fi encodeToCommandBuffer:cb];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
+    kmtlAfterFx(dev, cb, g_fi.fxEvent, g_fi.fxEventValue);
     FinishParams p = {{(float)color.width, (float)color.height}, {(float)g_fi.contentW, (float)g_fi.contentH},
                       kHoldGain, kMissFrom, kMissGain, kClusterFrom, kClusterGain, 0};
     id<MTLComputeCommandEncoder> u = computePass(cb, g_fi.unexplained, @"frame between, what the motion leaves unexplained");
@@ -316,7 +317,6 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     [u setBytes:&p length:sizeof(p) atIndex:0];
     [u dispatchThreads:MTLSizeMake(g_fi.contentW, g_fi.contentH, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [u endEncoding];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     id<MTLComputeCommandEncoder> e = computePass(cb, g_fi.finish, @"frame between, finished");
     [e setTexture:g_fi.between atIndex:0];
     [e setTexture:color atIndex:1];
@@ -330,7 +330,6 @@ static void encodeBetween(id<MTLCommandBuffer> cb, id<MTLTexture> color) {
     [e setBytes:&p length:sizeof(p) atIndex:0];
     [e dispatchThreads:MTLSizeMake(color.width, color.height, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [e endEncoding];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
 }
 
 // KSA_MTL_FRAME_INTERPOLATION=1, a frame the Frame Rate section chose to interpolate: a frame between the last
@@ -355,8 +354,6 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
         g_fi.unexplainedTex = kmtlPrivateTexture(d, MTLPixelFormatR8Unorm, mw, mh, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
         g_fi.lastReactiveValid = false;
     }
-    if (!g_fi.presentEvent) g_fi.presentEvent = [d newEvent];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     id<MTLTexture> input = g_fi.colors[g_fi.cur];
     if (input != g_fi.scene) {
         id<MTLComputeCommandEncoder> e = computePass(cb, g_fi.shrink, @"scene at the interpolator's size");
@@ -364,11 +361,10 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
         [e setTexture:input atIndex:1];
         [e dispatchThreads:MTLSizeMake(input.width, input.height, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
         [e endEncoding];
-        kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     }
     id<MTLTexture> result = nil;
     if (!g_fi.frameReset && g_fi.prevSerial + 1 == g_fi.frameSerial) {
-        encodeBetween(cb, color);
+        encodeBetween(dev, cb, color);
         result = g_fi.interpolated;
         // KSA_MTL_FX_SHOTS=<dir>: every 300th interpolated frame, with the scenes around it and this frame as shown
         const char* shotDir = kmtlConfig().fxShots;
@@ -382,9 +378,9 @@ id<MTLTexture> kmtlPresentInterpolate(KDevice* dev, id<MTLCommandBuffer> cb, id<
     // The next frame's last: this frame's mask kept, its colour input in the other texture
     id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
     b.label = @"reactive mask, kept";
+    kmtlBarrierAfterAll(b);
     [b copyFromTexture:g_fi.reactiveTex toTexture:g_fi.lastReactive];
     [b endEncoding];
-    kmtlEventBarrier(cb, g_fi.presentEvent, &g_fi.presentEventValue);
     g_fi.lastReactiveValid = true;
     g_fi.lastContentW = g_fi.contentW;
     g_fi.lastContentH = g_fi.contentH;

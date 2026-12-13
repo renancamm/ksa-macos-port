@@ -117,7 +117,6 @@ VKFN(VkResult) vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
             if (kmtlConfig().frameInterpolation && kmtlInterpolating((VkSwapchainKHR)sc)) {
                 id<MTLCommandBuffer> between = [q->mtl commandBuffer];
                 between.label = @"frame between";
-                kmtlBlitAfterAll(q->device, between);  // MetalFX's encoders take no barrier
                 mid = kmtlPresentInterpolate(q->device, between, img->mtl);
                 VkSwapchainKHR handle = (VkSwapchainKHR)sc;
                 bool made = mid != nil;

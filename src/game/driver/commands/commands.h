@@ -62,7 +62,7 @@ struct KCommandBuffer : KDispatchable {
         bool waitedForEarlier = false;  // an encoder of this recording that ran work waited for all earlier work
     } order;
     void ranIn(uint32_t classes, MTLStages stages);  // the classes' work ran in these stages
-    // MetalFX's own encoders take no barrier: an event before them (fxBarrier, upscale.mm)
+    // MetalFX's own encoders take no queue barrier: events around them (kmtlBeforeFx, kmtlAfterFx, upscale.mm)
     struct Fx {
         id<MTLEvent> event = nil;
         uint64_t value = 0;

@@ -99,11 +99,12 @@ fragment stage covers them. A barrier holds only its own encoder's work, so a pa
 on through its fragment stage only. An encoder waits for what its source classes ran since its own class last waited
 for them: what an earlier encoder of its class waited for is already behind it.
 
-MetalFX records its own encoders, which take no queue barrier, so an event (a signal and a wait in the command
-buffer) holds them until the work before them is done. The temporal scaler needs one after it too: no queue barrier
-waits for its work, and without the event the game's final composite read parts of the upscaled image before the
-scaler had written them, so blocks of the last frame showed while the camera moved. The spatial scaler's work is
-covered by the barriers.
+MetalFX records its own encoders, which take no queue barrier, and a queue barrier doesn't wait for all of their work:
+without more, the game's final composite read parts of the temporal scaler's image before it had written them, and
+blocks of the last frame showed while the camera moved. So an event, a signal and a wait in the command buffer, sits on
+either side of every MetalFX encoder: nothing after the wait starts before everything before the signal is done. The
+signal covers only its own command buffer, so a tiny blit after all earlier work comes before it; the wait holds only
+its own command buffer, so a tiny blit after it is the work later command buffers wait for.
 
 ### Tessellation
 
@@ -186,8 +187,8 @@ own, exported next to Vulkan's.
 before the final composite. Past the temporal upscaler's largest scale, 3x on an M5, it upscales as far as it can and
 the spatial upscaler does the rest. `vkCmdUpscaleSnapshotKSA` copies the scene before its translucent effects, before
 the bloom and after it, and `vkCmdMarkUiKSA` copies it again after the composite, before the UI. The encoders MetalFX
-adds take no barrier of their own: the driver waits for all the game's work before them through an event, and the
-game's work after them waits for everything before it.
+adds take no barrier of their own: an event on either side of them orders them with the game's work
+([Synchronization](#synchronization)).
 
 **Motion vectors.** For MetalFX's temporal upscaler, the driver makes the motion vectors in a kernel of its own, from
 the depth buffer and the reprojections the game passes, and marks what the translucent effects changed as reactive.
