@@ -15,7 +15,7 @@ and test a change. What each hook changes in the game is in [`../changes/`](../c
 | `Settings.cs` | the settings as the hooks read them, a typed property each, with `Settings.Generated.cs`, which the build makes from the settings table ([Settings](#settings)) |
 | `BenchmarkRun.cs`, `Displays.cs` | the benchmark's runs in the game; a display's desktop mode and pixels, for the Resolution list and the presets |
 | `Views.cs`, `TextureImages.cs` | what hooks share: which views the game prepares terrain for, with the flight camera behind a map; a texture's image as `TextureReference.Bind` makes it |
-| [`detours/`](detours/) | mods' Harmony patches on generic methods, which arm64 needs fixed |
+| [`detours/`](detours/) | Harmony patches on generic methods, fixed for arm64, and on methods the hooks' patched methods call |
 | [`tab/`](tab/) | the Mac Port tab and its presets |
 | [`loader/`](loader/) | the startup hook, which applies the settings and loads the hooks ([How they load](#how-they-load)) |
 | [`../changes/`](../changes/) | the changes to the game they apply: fixes, optimizations and features, with their own README |
@@ -97,6 +97,7 @@ that draws from a prefix on the sun bloom would lose its drawing whenever the ho
 | [`Presets`](#presets) | the tab's preset cards, and Auto Memory Saving's part in the game's settings |
 | [`MacPortTab`](#macporttab) | the Mac Port tab in the game's settings window |
 | [`GenericDetours`](#genericdetours) | mods' Harmony patches on generic methods, fixed for arm64 |
+| [`ModPatchesReachable`](#modpatchesreachable) | Harmony patches also run where the methods the hooks patch call them |
 | [`BenchmarkRun`](#benchmarkrun) | gives the benchmark's runs every frame |
 
 ### `Presets`
@@ -158,6 +159,21 @@ through a return buffer, or a virtual method of a generic struct over a referenc
 errors, with or without this); constructors aren't covered; a mod with its own copy of Harmony isn't covered; with the
 hooks off, it isn't applied.
 
+### `ModPatchesReachable`
+
+**File:** [`ModPatchesReachable.cs`](detours/ModPatchesReachable.cs)
+
+Harmony patches on the game's methods, a mod's or a hook's, also run where the methods the hooks patch call them.
+Harmony compiles a patched method at once, and the JIT inlines the small methods it calls; a mod patches one of those
+later, when it loads, and without this its patch doesn't run from there (Sky Fawkes' re-entry gas, built from a postfix
+on a method `Program.RenderGame` calls, isn't built). The first patch on such a method builds the hooks' methods that
+call it again, once: about 1-30 ms each, while the game loads, and the log names each one. The hooks' own patches build
+theirs after the last hook. With no such patch nothing changes, and the game's code stays inlined.
+
+Limits: a method is taken as inlinable at 128 bytes of IL or less, or marked AggressiveInlining; calls a transpiler adds
+aren't read, a patch on a generic method may not match its calls, and one on an interface's method misses the calls
+through the interface; a mod with its own copy of Harmony isn't covered; with the hooks off, it isn't applied.
+
 ### `BenchmarkRun`
 
 **File:** [`BenchmarkRun.cs`](BenchmarkRun.cs)
@@ -204,6 +220,7 @@ setting; those of the hooks:
 | `trail_caches` | `<large>,<small>,<tiny>[,<segments>]`: the smoke's volume cache budgets in MiB (Experiments; unset: the game's) |
 | `trail_shadows` | `<cascades>,<resolution>,<metres>`: the smoke's sun shadow cascades (Experiments; wins over `lighter_plume_shadows`; unset: the game's) |
 | `harmony_generic_detours` | off: without generic detours, to tell whether a mod's problem comes from them (Troubleshooting) |
+| `keep_mod_patches_reachable` | off: the methods the hooks patch aren't built again when a mod or a hook patches a method they call, to tell whether a mod's problem comes from this (Troubleshooting) |
 | `hooks` | off: the game starts without the hooks, but for a benchmark run, which they start |
 
 To find out which patch causes a problem, turn it off in the Mac Port tab (Optimizations, Memory), or set it in the

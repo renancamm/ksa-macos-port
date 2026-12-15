@@ -19,6 +19,8 @@ public static class Hooks
     // The hooks in the order they were applied
     private static readonly List<string> Applied = new();
     private static readonly object FailLock = new();
+    // Each hook's Harmony id: this, then its class's name
+    public const string HarmonyId = "io.github.ksa-macos-port.";
 
     // What every hook did, as the log said it ("TerrainCache: on; ..."), and whether they were off but for the benchmark
     public static string Summary => string.Join("; ", (Settings.Hooks ? Array.Empty<string>() : ["off, except for the benchmark"])
@@ -55,6 +57,8 @@ public static class Hooks
             }
             Run(apply, on);
         }
+        if (Detours.ModPatchesReachable.HooksApplied() is { } reach)
+            Log(reach);
     }
 
     // The hooks, the classes marked [Hook], in the order they apply: by phase, then by name
@@ -103,7 +107,7 @@ public static class Hooks
             Log($"{name}: off");
             return;
         }
-        var harmony = new Harmony($"io.github.ksa-macos-port.{name}");
+        var harmony = new Harmony(HarmonyId + name);
         Exception? failure = null;
         try
         {
@@ -186,7 +190,8 @@ public static class Hooks
 // between hooks is a phase, and its reason is said here.
 public enum Phase
 {
-    // GenericDetours: it changes how every detour made after it is built, the other hooks' and the mods'
+    // GenericDetours: it changes how every detour made after it is built, the other hooks' and the mods';
+    // ModPatchesReachable: it reads every method the other hooks patch
     First,
     // The hooks that patch small methods the targets of other hooks call: the JIT can inline a small method into a
     // caller compiled before its patch, and a patch reaches only code compiled after it (Documents: GameSettings.Save,
