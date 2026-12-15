@@ -39,6 +39,7 @@ internal static class OrbitCloudShadows
     private static Mode _mode = Mode.Game;
     private static int _directBurst, _ambientBurst, _lightingBurst, _lightingCalls, _lightingSpan = 1;
     private static bool _wholeSweep;
+    private static bool _failed;  // the game's mode from then on (Hooks.Fail)
     private static AccessTools.FieldRef<CloudShadowVolume, bool> _useFlip = null!;
 
     // Whether the hook decides the volumes' refresh this frame: Fewer Cloud Shadow Updates stands aside
@@ -65,7 +66,19 @@ internal static class OrbitCloudShadows
     private static void UpdatePrefix(CloudLayerRenderData[] layersRenderData, AtmosphericBody atmosphericBody,
         double3 planetRelativeCameraPosition)
     {
-        var mode = ModeFor(layersRenderData, atmosphericBody, planetRelativeCameraPosition);
+        var mode = Mode.Game;
+        if (!_failed)
+        {
+            try
+            {
+                mode = ModeFor(layersRenderData, atmosphericBody, planetRelativeCameraPosition);
+            }
+            catch (Exception e)
+            {
+                _failed = true;
+                Hooks.Fail(nameof(OrbitCloudShadows), e);
+            }
+        }
         // From the night, below OrbitAltitude or faster warp (where Lighter Warp Cloud Shadows skips rebuilds), the
         // volumes may hold another place
         if (mode == Mode.Orbit && _mode != Mode.Orbit)

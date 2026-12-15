@@ -38,6 +38,7 @@ internal static class UnlitCloudsSkip
 {
     private const double Margin = 10_000.0;  // metres: a plume's length beyond its light, a vessel's size
     private static bool _night;
+    private static bool _failed;  // 0 written and the march drawn from then on (Hooks.Fail)
     private static FieldInfo _firstFrameRendered = null!, _viewport = null!, _shaderSlot = null!;
     private static AccessTools.FieldRef<ClusteredLightSystem, NativeList<Light>[]> _lights = null!;
     private static AccessTools.StructFieldRef<DynamicLayerData, float> _bound = null!;
@@ -82,10 +83,37 @@ internal static class UnlitCloudsSkip
     private static void RenderPrefix(object inResources, int frameIndex, CloudLayerRenderData[] layersRenderData,
         AtmosphericBody atmosphericBody, double3 planetRelativeCameraPosition)
     {
+        int slot = (int)_shaderSlot.GetValue(inResources)!;
+        float written = 0f;
+        _night = false;
+        if (!_failed)
+        {
+            try
+            {
+                written = Bound(inResources, slot, layersRenderData, atmosphericBody, planetRelativeCameraPosition);
+            }
+            catch (Exception e)
+            {
+                _failed = true;
+                Hooks.Fail(nameof(UnlitCloudsSkip), e);
+            }
+        }
+        foreach (var layer in layersRenderData)
+        {
+            var data = layer.GetViewportData(slot);
+            if (data?.DynamicLayerDataMemory != null)
+                _bound(ref data.DynamicLayerDataMemory.Offset(frameIndex * CloudRenderer.DynamicLayerDataStride)
+                    .As<DynamicLayerData>()) = written;
+        }
+    }
+
+    // The march's bound for the layers (0: none), and whether the whole view is in the night (_night)
+    private static float Bound(object inResources, int slot, CloudLayerRenderData[] layersRenderData,
+        AtmosphericBody atmosphericBody, double3 planetRelativeCameraPosition)
+    {
         double cloudTop = 0.0;
         foreach (var layer in layersRenderData)
             cloudTop = Math.Max(cloudTop, layer.TopRadius);
-        int slot = (int)_shaderSlot.GetValue(inResources)!;
         double3 planet = -planetRelativeCameraPosition;
         double distance = planetRelativeCameraPosition.Length(), radius = atmosphericBody.MeanRadius;
         double bound = CloudNight.AirBound(atmosphericBody, cloudTop);
@@ -96,14 +124,7 @@ internal static class UnlitCloudsSkip
             && AllOnPlanet(viewport.GetCamera(), planet, radius)
             && CloudNight.FromSun(atmosphericBody, planetRelativeCameraPosition) - Math.Acos(radius / distance)
                 > Math.PI / 2 + bound;
-        float written = allowed ? -(float)Math.Sin(bound) : 0f;
-        foreach (var layer in layersRenderData)
-        {
-            var data = layer.GetViewportData(slot);
-            if (data?.DynamicLayerDataMemory != null)
-                _bound(ref data.DynamicLayerDataMemory.Offset(frameIndex * CloudRenderer.DynamicLayerDataStride)
-                    .As<DynamicLayerData>()) = written;
-        }
+        return allowed ? -(float)Math.Sin(bound) : 0f;
     }
 
     // Whether every light of the view reaches no lower than radius from the planet's centre (planet, in the camera's

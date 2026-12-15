@@ -1,3 +1,4 @@
+using System;
 using Brutal.Numerics;
 using HarmonyLib;
 using KSA;
@@ -17,6 +18,7 @@ internal static class OrbitAmbientOcclusion
     private const double OrbitAltitude = 100_000.0;  // metres above the mean radius
     private const double VesselDistance = 5_000.0;  // metres from the camera
     private static AccessTools.FieldRef<bool> _outputValid = null!;
+    private static bool _failed;  // the passes drawn from then on (Hooks.Fail)
 
     public static string Apply(Harmony harmony)
     {
@@ -31,8 +33,19 @@ internal static class OrbitAmbientOcclusion
 
     private static bool RenderGuard()
     {
-        if (!InOrbit())
+        if (_failed)
             return true;
+        try
+        {
+            if (!InOrbit())
+                return true;
+        }
+        catch (Exception e)
+        {
+            _failed = true;
+            Hooks.Fail(nameof(OrbitAmbientOcclusion), e);
+            return true;
+        }
         _outputValid() = false;
         return false;
     }
