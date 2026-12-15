@@ -16,7 +16,7 @@ namespace KsaMetal.Hooks.Optimizations;
 // takes 20-300 ms. Since KSA 5949 UncompressedSave.Load reads the save and hands it to ApplyLoaded, at once or, for a
 // save made in another system, a frame later after switching to it: the compaction then also takes the old system's
 // teardown.
-[Hook(Phase.Default, Switch = nameof(Settings.ReleaseFreedMemory))]
+[Hook(Phase.AfterCallees, Switch = nameof(Settings.ReleaseFreedMemory))]
 internal static class FreedMemory
 {
     public static string Apply(Harmony harmony)

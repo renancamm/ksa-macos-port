@@ -84,7 +84,7 @@ internal static class FarTextures
         harmony.Patch(celestials, postfix: new HarmonyMethod(typeof(FarTextures), nameof(Frame)));
         harmony.Patch(planets, prefix: new HarmonyMethod(typeof(FarTextures), nameof(ViewsPreparing)));
         harmony.Patch(clutter, prefix: new HarmonyMethod(typeof(FarTextures), nameof(ViewsPreparing)));
-        harmony.Patch(dispose, prefix: new HarmonyMethod(typeof(FarTextures), nameof(Disposing)));
+        Guard.Patch(harmony, dispose, typeof(FarTextures), nameof(DisposeGuard));
         harmony.Patch(Find.Method(typeof(Program), nameof(Program.Dispose)), prefix: new HarmonyMethod(typeof(FarTextures), nameof(Exiting)));
         return "on";
     }
@@ -543,8 +543,9 @@ internal static class FarTextures
     private static void Exiting() => _exiting = true;
 
     // At exit a let-go texture holds the empty texture, which the game frees itself. At the first texture the exit
-    // frees, after the GPU's last frame: the uploads still running end, and what isn't held by a texture is freed
-    private static bool Disposing(TextureReference __instance)
+    // frees, after the GPU's last frame: the uploads still running end, and what isn't held by a texture is freed.
+    // false skips a let-go texture's Dispose
+    private static bool DisposeGuard(TextureReference __instance)
     {
         if (_exiting && !_freed)
         {

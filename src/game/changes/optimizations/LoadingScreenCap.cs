@@ -21,7 +21,7 @@ internal static class LoadingScreenCap
         var state = Find.Method(typeof(Loading), nameof(Loading.State));
         var onFrame = Find.Method(typeof(Loading), nameof(Loading.OnFrame));
         harmony.Patch(state, prefix: new HarmonyMethod(typeof(LoadingScreenCap), nameof(StatePrefix)));
-        harmony.Patch(onFrame, prefix: new HarmonyMethod(typeof(LoadingScreenCap), nameof(OnFramePrefix)));
+        Guard.Patch(harmony, onFrame, typeof(LoadingScreenCap), nameof(OnFrameGuard));
         return "on";
     }
 
@@ -31,7 +31,8 @@ internal static class LoadingScreenCap
             _last = 0;
     }
 
-    private static bool OnFramePrefix()
+    // false within Interval of the last frame drawn: no frame is drawn
+    private static bool OnFrameGuard()
     {
         if (!Program.IsMainThread())
             return true;

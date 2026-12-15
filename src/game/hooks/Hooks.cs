@@ -19,6 +19,8 @@ public static class Hooks
     // The hooks in the order they were applied
     private static readonly List<string> Applied = new();
     private static readonly object FailLock = new();
+    // Each hook's Harmony id: this, then its class's name
+    public const string HarmonyId = "io.github.ksa-macos-port.";
 
     // What every hook did, as the log said it ("TerrainCache: on; ..."), and whether they were off but for the benchmark
     public static string Summary => string.Join("; ", (Settings.Hooks ? Array.Empty<string>() : ["off, except for the benchmark"])
@@ -55,6 +57,8 @@ public static class Hooks
             }
             Run(apply, on);
         }
+        if (Detours.ModPatchesReachable.HooksApplied() is { } reach)
+            Log(reach);
     }
 
     // The hooks, the classes marked [Hook], in the order they apply: by phase, then by name
@@ -90,9 +94,9 @@ public static class Hooks
         throw new InvalidOperationException($"Settings.{setting} isn't a switch");
 
     // A hook, its class's Apply, named after the class: apply(harmony) patches and returns what it did ("on", ...; "off"
-    // or "off, <why>" when it found nothing to do); it throws Skip when the game's code isn't what it expects. Either
-    // way the hook's patches are undone, and only those: any other change a hook makes to the game's state comes after
-    // its last lookup.
+    // or "off, <why>" when it found nothing to do); it throws Skip when the game's code, or Harmony's it uses, isn't
+    // what it expects. Either way the hook's patches are undone, and only those: any other change a hook makes to the
+    // game's state comes after its last lookup.
     private static void Run(Func<Harmony, string> apply, bool enabled)
     {
         var name = apply.Method.DeclaringType!.Name;
@@ -103,7 +107,7 @@ public static class Hooks
             Log($"{name}: off");
             return;
         }
-        var harmony = new Harmony($"io.github.ksa-macos-port.{name}");
+        var harmony = new Harmony(HarmonyId + name);
         Exception? failure = null;
         try
         {
@@ -113,10 +117,13 @@ public static class Hooks
         }
         catch (Exception e)
         {
+            Guard.Remove(harmony);
             harmony.UnpatchAll(harmony.Id);
             if (Skip.In(e) is { } skip)
             {
-                Status[name] = new HookStatus(HookState.Skipped, $"skipped, the game's code changed ({skip.Message})");
+                Status[name] = new HookStatus(HookState.Skipped, skip.Cause == SkipCause.Harmony
+                    ? $"skipped, Harmony changed ({skip.Message})" : $"skipped, the game's code changed ({skip.Message})",
+                    skip.Cause);
             }
             else
             {
@@ -186,7 +193,8 @@ public static class Hooks
 // between hooks is a phase, and its reason is said here.
 public enum Phase
 {
-    // GenericDetours: it changes how every detour made after it is built, the other hooks' and the mods'
+    // GenericDetours: it changes how every detour made after it is built, the other hooks' and the mods';
+    // ModPatchesReachable: it reads every method the other hooks patch
     First,
     // The hooks that patch small methods the targets of other hooks call: the JIT can inline a small method into a
     // caller compiled before its patch, and a patch reaches only code compiled after it (Documents: GameSettings.Save,
@@ -195,11 +203,13 @@ public enum Phase
     BeforeCallers,
     // The hooks no rule of order holds for
     Default,
-    // After every hook that patches a method Program.RenderGame or RenderEditor call: patching those two compiles them
-    // again, and the JIT can inline a small method they call (RenderAaPreparePasses) as it is then, so a patch made on
-    // it later never runs from them (MetalFX Spatial drew nothing). UiViewSize's transpiler on Program.OnFrame, which
-    // calls them, compiles it again the same way
-    AfterRenderPatches,
+    // The hooks that patch large methods whose small callees other hooks patch, after those: patching a method compiles
+    // it again, and the JIT can inline a small method it calls as it is then, so a patch made on it later never runs
+    // from it (HiddenPartsSkip: Program.RenderGame, which calls RenderAaPreparePasses, patched by RenderScale's Upscale:
+    // MetalFX Spatial drew nothing; UiViewSize: Program.OnFrame, which calls Program.Render, patched by
+    // DynamicResolution; FreedMemory: Program's constructor, which calls Loading.State, ModLibrary.Bind and
+    // SetCameraUbo, patched by LoadingScreenCap, TexturesOnce and RenderScale)
+    AfterCallees,
     // The port's own parts of the game (Restart, HDR, the Mac Port tab and its presets, the benchmark's runs), after the
     // patches: the tab's transpiler on GameSettings.OnDrawUi works on the code ResolutionList's made of it. Restart and
     // HDR have no rule of order, and stay with the other parts in the log
@@ -217,18 +227,24 @@ internal sealed class HookAttribute(Phase phase) : Attribute
     public bool WithHooksOff { get; set; }
 }
 
-// What a hook did when the game started: on (Text says how), off, skipped (the game's code it changes has moved) or
-// failed (an error of the hook's own). Text is what the log says.
+// What a hook did when the game started: on (Text says how), off, skipped (the game's code it changes has moved, or
+// Harmony's, which it uses: Cause says which) or failed (an error of the hook's own). Text is what the log says.
 public enum HookState { On, Off, Skipped, Failed }
 
-public sealed record HookStatus(HookState State, string Text)
+// What a skipped hook found other than it expects: the game's code, after a KSA update, or Harmony's own, which the mod
+// loader's copy of Harmony can change
+public enum SkipCause { Game, Harmony }
+
+public sealed record HookStatus(HookState State, string Text, SkipCause Cause = SkipCause.Game)
 {
     public bool Unavailable => State is HookState.Skipped or HookState.Failed;
 }
 
 // Why a patch can't apply: its target or the code it changes isn't what it expects
-public class Skip(string message) : Exception(message)
+public class Skip(string message, SkipCause cause = SkipCause.Game) : Exception(message)
 {
+    public SkipCause Cause { get; } = cause;
+
     // The Skip behind an exception (Harmony and type initializers wrap it), or null
     public static Skip? In(Exception? e)
     {
@@ -309,5 +325,121 @@ public static class Il
         code[call].opcode = OpCodes.Call;
         code[call].operand = to;
         code.InsertRange(call, arguments);
+    }
+}
+
+// Skips a game method's work inside the method, not the call. The guard (a static method of the hook that returns
+// whether the work runs) is called first in the body, after every prefix; when it returns false the body returns at
+// once, with its return type's default value. A prefix that returns false would skip the call, and with it every later
+// prefix that could change the call: a mod that draws from a prefix on SunbloomRenderer.Render would lose its drawing.
+// With the guard every prefix and postfix runs, and __runOriginal stays true. It goes in after every other transpiler,
+// which sees the game's own code. The guard's parameters are the method's, by name, and __instance. Several hooks can
+// guard one method: their guards run in the order the hooks applied, and the first that returns false skips the rest
+// and the body.
+public static class Guard
+{
+    // The transpiler's owner: one transpiler a method, whichever hooks guard it (Harmony removes a patch method from
+    // every owner at once)
+    private static readonly Harmony Owner = new(Hooks.HarmonyId + nameof(Guard));
+    // Each guarded method, and its guards in the order they were added, with the Harmony id of the hook that added each
+    private static readonly Dictionary<RuntimeMethodHandle, (MethodBase Method, List<(string Hook, MethodInfo Guard)> Guards)>
+        Guarded = new();
+
+    public static void Patch(Harmony harmony, MethodInfo method, Type type, string name)
+    {
+        var guard = AccessTools.Method(type, name);
+        if (guard == null || !guard.IsStatic || guard.ReturnType != typeof(bool))
+            throw new ArgumentException($"{type.Name}.{name} is not a guard");
+        if (method.ReturnType.IsByRef || !method.IsStatic && method.DeclaringType!.IsValueType)
+            throw new ArgumentException($"{method.DeclaringType!.Name}.{method.Name} can't take a guard");
+        Arguments(method, guard);
+        lock (Guarded)
+        {
+            if (!Guarded.TryGetValue(method.MethodHandle, out var entry))
+                Guarded[method.MethodHandle] = entry = (method, new());
+            if (entry.Guards.Exists(g => g.Hook == harmony.Id))
+                throw new InvalidOperationException($"{method.DeclaringType!.Name}.{method.Name} already has a guard of {harmony.Id}");
+            entry.Guards.Add((harmony.Id, guard));
+        }
+        // Harmony's lock is taken outside this one: the transpiler takes this one inside Harmony's. The method has the
+        // transpiler when Harmony says so, also after a guard's patch that threw
+        if (Harmony.GetPatchInfo(method)?.Transpilers.Any(p => p.owner == Owner.Id) == true)
+            Owner.CreateProcessor(method).Patch();
+        else
+            Owner.Patch(method, transpiler: new HarmonyMethod(typeof(Guard), nameof(Transpiler)) { priority = Priority.Last });
+    }
+
+    // Before a hook's patches are undone: its guards go, and the methods it guarded are built without them
+    public static void Remove(Harmony harmony)
+    {
+        var changed = new List<(MethodBase Method, bool Left)>();
+        lock (Guarded)
+            foreach (var (handle, (method, guards)) in Guarded.ToArray())
+                if (guards.RemoveAll(g => g.Hook == harmony.Id) > 0)
+                {
+                    changed.Add((method, guards.Count > 0));
+                    if (guards.Count == 0)
+                        Guarded.Remove(handle);
+                }
+        foreach (var (method, left) in changed)
+            if (left)
+                Owner.CreateProcessor(method).Patch();
+            else
+                Owner.Unpatch(method, HarmonyPatchType.Transpiler, Owner.Id);
+    }
+
+    // if (!guard(...) || !guard2(...)) return default; then the body
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
+        ILGenerator generator, MethodBase original)
+    {
+        MethodInfo[] guards;
+        lock (Guarded)
+            guards = Guarded.TryGetValue(original.MethodHandle, out var entry) ? entry.Guards.Select(g => g.Guard).ToArray() : [];
+        var code = instructions.ToList();
+        if (guards.Length == 0)
+            return code;
+        var body = generator.DefineLabel();
+        var skip = generator.DefineLabel();
+        code[0].labels.Add(body);
+        var check = new List<CodeInstruction>();
+        foreach (var guard in guards)
+        {
+            check.AddRange(Arguments(original, guard));
+            check.Add(new CodeInstruction(OpCodes.Call, guard));
+            check.Add(new CodeInstruction(OpCodes.Brfalse, skip));
+        }
+        check.Add(new CodeInstruction(OpCodes.Br, body));
+        int skipped = check.Count;
+        if (original is MethodInfo { ReturnType: var result } && result != typeof(void))
+        {
+            var local = generator.DeclareLocal(result);
+            check.Add(new CodeInstruction(OpCodes.Ldloca, local));
+            check.Add(new CodeInstruction(OpCodes.Initobj, result));
+            check.Add(new CodeInstruction(OpCodes.Ldloc, local));
+        }
+        check.Add(new CodeInstruction(OpCodes.Ret));
+        check[skipped].labels.Add(skip);
+        code.InsertRange(0, check);
+        return code;
+    }
+
+    // The loads of the guard's arguments
+    private static List<CodeInstruction> Arguments(MethodBase method, MethodInfo guard)
+    {
+        var parameters = method.GetParameters();
+        int first = method.IsStatic ? 0 : 1;
+        var loads = new List<CodeInstruction>();
+        foreach (var parameter in guard.GetParameters())
+        {
+            int index = Array.FindIndex(parameters, p => p.Name == parameter.Name);
+            (int argument, Type? type) = parameter.Name == "__instance" && !method.IsStatic ? (0, method.DeclaringType)
+                : index >= 0 ? (index + first, parameters[index].ParameterType) : (-1, null);
+            // A value passes as itself: the call doesn't box it
+            if (type == null || (type.IsValueType ? parameter.ParameterType != type
+                    : !parameter.ParameterType.IsAssignableFrom(type)))
+                throw new Skip($"{method.DeclaringType!.Name}.{method.Name} has no {parameter.Name} for its guard");
+            loads.Add(CodeInstruction.LoadArgument(argument));
+        }
+        return loads;
     }
 }

@@ -63,6 +63,10 @@ internal static partial class MacPortTab
         Array.Copy(order, 0, _railOrder, 1, order.Length);
         RailLabels = [Label, .. (string[])_labels.GetValue(null)!];
         RailPending = new bool[order.Length + 1];
+        // The methods the others call first: the JIT can inline one into a caller compiled before its patch
+        harmony.Patch(Find.Method(gs, "IsTabChanged"), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(IsTabChangedPostfix)));
+        harmony.Patch(Find.Method(gs, "RequiresRestartOnApply"), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(RestartPostfix)));
+        harmony.Patch(Find.Method(gs, nameof(GameSettings.Save)), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(SavePostfix)));
         var rail = new HarmonyMethod(typeof(MacPortTab), nameof(RailTranspiler));
         foreach (var name in new[] { "RefreshNavRailPendingFlags", "HasAnyTabChanged", "DrawFooter" })
             harmony.Patch(Find.Method(gs, name), transpiler: rail);
@@ -73,9 +77,6 @@ internal static partial class MacPortTab
             harmony.Patch(railWidth, prefix: new HarmonyMethod(typeof(MacPortTab), nameof(RailWidthPrefix)));
         harmony.Patch(Find.Method(gs, nameof(GameSettings.OnDrawUi)), transpiler: new HarmonyMethod(typeof(MacPortTab), nameof(DrawUiTranspiler)));
         harmony.Patch(Find.Method(gs, "DrawFooter"), transpiler: new HarmonyMethod(typeof(MacPortTab), nameof(ResetTranspiler)));
-        harmony.Patch(Find.Method(gs, "IsTabChanged"), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(IsTabChangedPostfix)));
-        harmony.Patch(Find.Method(gs, "RequiresRestartOnApply"), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(RestartPostfix)));
-        harmony.Patch(Find.Method(gs, nameof(GameSettings.Save)), postfix: new HarmonyMethod(typeof(MacPortTab), nameof(SavePostfix)));
         return "on";
     }
 
@@ -318,9 +319,11 @@ internal static partial class MacPortTab
     }
 
     // Why a skipped or failed hook leaves a row or the presets unavailable, as the tooltip says it
-    private static string UnavailableText(HookStatus status) => status.State == HookState.Skipped
-        ? "Unavailable with this KSA version (logs/console.log says more)."
-        : "Unavailable: it ran into an error (logs/console.log says why).";
+    private static string UnavailableText(HookStatus status) => status.State != HookState.Skipped
+        ? "Unavailable: it ran into an error (logs/console.log says why)."
+        : status.Cause == SkipCause.Harmony
+            ? "Unavailable with this Harmony version (logs/console.log says more)."
+            : "Unavailable with this KSA version (logs/console.log says more).";
 
     // A setting's value as the tab sees it, by key
     private static string Value(string key) => Value(PortSettings.Get(key)!);

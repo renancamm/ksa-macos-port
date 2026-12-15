@@ -59,7 +59,7 @@ internal static unsafe class GenericDetours
         MethodInfo? requiresContext = runtime == null ? null : AccessTools.Method(runtime, "RequiresGenericContext");
         if (Canon == null || current == null || compile == null || nativeBody == null || disableInlining == null ||
             detourCtor == null || methodHandle == null || requiresContext == null)
-            return "off, this Harmony's detour library isn't the one it knows";
+            throw new Skip("MonoMod.Core's PlatformTriple, its runtime or its detour not found", SkipCause.Harmony);
         _triple = current;
         _compile = compile;
         _nativeBody = nativeBody;

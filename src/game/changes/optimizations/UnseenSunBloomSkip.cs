@@ -64,12 +64,12 @@ internal static class UnseenSunBloomSkip
         if (parameters.Length != 3 || parameters[1].ParameterType != typeof(IViewport)
             || parameters[2].ParameterType != typeof(int))
             throw new Skip("SunbloomRenderer.Render changed");
-        harmony.Patch(render, prefix: new HarmonyMethod(typeof(UnseenSunBloomSkip), nameof(RenderPrefix)));
+        Guard.Patch(harmony, render, typeof(UnseenSunBloomSkip), nameof(RenderGuard));
         return "on";
     }
 
-    // Skips the passes while the view's flare data adds nothing
-    private static bool RenderPrefix(SunbloomRenderer __instance, IViewport viewport, int frameIndex)
+    // false when the view's flare data adds nothing: the passes are skipped
+    private static bool RenderGuard(SunbloomRenderer __instance, IViewport viewport, int frameIndex)
     {
         ByteSize size = ByteSize.Of<SunFlareData>();
         ByteSize offset = viewport.ShaderSlot * size * _frameCount(__instance) + frameIndex * size;

@@ -35,9 +35,9 @@ internal static class CloudShadows
             Find.Field(typeof(CloudShadowVolume), "_fullRebuild"));
         harmony.Patch(Find.Method(typeof(CloudShadowVolume), "UpdateVolumeDensity"),
             transpiler: new HarmonyMethod(typeof(CloudShadows), nameof(Transpiler)));
-        harmony.Patch(Find.Method(typeof(CloudShadowVolume), "UpdateLightingVolumes"),
-            prefix: new HarmonyMethod(typeof(CloudShadows), nameof(LightingPrefix)),
-            transpiler: new HarmonyMethod(typeof(CloudShadows), nameof(LightingTranspiler)));
+        var lighting = Find.Method(typeof(CloudShadowVolume), "UpdateLightingVolumes");
+        Guard.Patch(harmony, lighting, typeof(CloudShadows), nameof(LightingGuard));
+        harmony.Patch(lighting, transpiler: new HarmonyMethod(typeof(CloudShadows), nameof(LightingTranspiler)));
         return "slower refresh";
     }
 
@@ -60,8 +60,8 @@ internal static class CloudShadows
         code[at[0]] = new CodeInstruction(OpCodes.Ldc_I4, to).MoveLabelsFrom(code[at[0]]);
     }
 
-    // false skips the call: the volumes keep their content and the next slice waits for the next call that goes through
-    private static bool LightingPrefix(CloudShadowVolume __instance)
+    // false skips the call's work: the volumes keep their content, the next slice waits for the next call that runs
+    private static bool LightingGuard(CloudShadowVolume __instance)
     {
         if (_fullRebuild(__instance) || Optimizations.OrbitCloudShadows.Leads)
             return true;

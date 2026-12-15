@@ -25,11 +25,11 @@ internal static class OrbitAmbientOcclusion
         var render = Find.Method(typeof(AmbientOcclusionRenderer), "Render");
         if (!render.IsStatic || render.GetParameters().Length != 3)
             throw new Skip("AmbientOcclusionRenderer.Render changed");
-        harmony.Patch(render, prefix: new HarmonyMethod(typeof(OrbitAmbientOcclusion), nameof(RenderPrefix)));
+        Guard.Patch(harmony, render, typeof(OrbitAmbientOcclusion), nameof(RenderGuard));
         return "on";
     }
 
-    private static bool RenderPrefix()
+    private static bool RenderGuard()
     {
         if (!InOrbit())
             return true;

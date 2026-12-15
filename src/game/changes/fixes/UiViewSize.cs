@@ -18,7 +18,7 @@ namespace KsaMetal.Hooks.Fixes;
 //
 // One transpiler on Program.OnFrame opens and closes that span: patching the UI methods themselves would compile them
 // fully optimised, and a small method they inline would then miss the patch a mod makes on it later.
-[Hook(Phase.AfterRenderPatches)]
+[Hook(Phase.AfterCallees)]
 internal static class UiViewSize
 {
     [ThreadStatic]
