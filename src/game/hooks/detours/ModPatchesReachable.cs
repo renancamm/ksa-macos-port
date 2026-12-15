@@ -45,7 +45,7 @@ internal static class ModPatchesReachable
         var update = AccessTools.TypeByName("HarmonyLib.PatchFunctions") is { } functions
             ? AccessTools.Method(functions, "UpdateWrapper") : null;
         if (update == null || !update.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(MethodBase), typeof(PatchInfo)]))
-            return "off, this Harmony's UpdateWrapper isn't the one it knows";
+            throw new Skip("PatchFunctions.UpdateWrapper(MethodBase, PatchInfo) not found", SkipCause.Harmony);
         // After the build: Harmony has made the method's new copy and detoured it
         harmony.Patch(update, postfix: new HarmonyMethod(typeof(ModPatchesReachable), nameof(UpdatePostfix)));
         _harmony = harmony;

@@ -84,7 +84,8 @@ public static class Checks
             .OfType<Finding>().ToList();
     }
 
-    // A hook that was skipped (the game's code it changes has moved) or failed: the run didn't play the port as it is
+    // A hook that was skipped (the game's code it changes has moved, or Harmony's it uses) or failed: the run didn't play
+    // the port as it is
     private static IEnumerable<Finding> HooksApplied(RunEvidence run)
     {
         foreach (var hook in (run.Record.Fact("Hooks") ?? "").Split("; ", StringSplitOptions.RemoveEmptyEntries))

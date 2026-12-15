@@ -46,8 +46,9 @@ phase by phase, and in a phase in the order of their names; a rule of order betw
 (`Phase`). A hook finds its targets by name and the code it changes by pattern: an instruction it expects exactly
 once, or the call that follows a field it knows. Its patches are undone if it stops, and anything else it changes in
 the game comes after its last lookup. When something isn't where it expects it, typically after a KSA update, the hook
-throws `Skip`. Everything that hook had changed is undone, and `console.log`, which has a line for every hook, says so.
-Some of its lines:
+throws `Skip`; `GenericDetours` and `ModPatchesReachable`, which change Harmony's own code, also do when the Harmony a
+mod loader brings isn't the one they know. Everything that hook had changed is undone, and `console.log`, which has a
+line for every hook, says so. Some of its lines:
 
 ```text
 [hooks] Documents: off

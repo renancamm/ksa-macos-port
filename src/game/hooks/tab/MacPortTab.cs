@@ -319,9 +319,11 @@ internal static partial class MacPortTab
     }
 
     // Why a skipped or failed hook leaves a row or the presets unavailable, as the tooltip says it
-    private static string UnavailableText(HookStatus status) => status.State == HookState.Skipped
-        ? "Unavailable with this KSA version (logs/console.log says more)."
-        : "Unavailable: it ran into an error (logs/console.log says why).";
+    private static string UnavailableText(HookStatus status) => status.State != HookState.Skipped
+        ? "Unavailable: it ran into an error (logs/console.log says why)."
+        : status.Cause == SkipCause.Harmony
+            ? "Unavailable with this Harmony version (logs/console.log says more)."
+            : "Unavailable with this KSA version (logs/console.log says more).";
 
     // A setting's value as the tab sees it, by key
     private static string Value(string key) => Value(PortSettings.Get(key)!);

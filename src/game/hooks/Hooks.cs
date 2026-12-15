@@ -94,9 +94,9 @@ public static class Hooks
         throw new InvalidOperationException($"Settings.{setting} isn't a switch");
 
     // A hook, its class's Apply, named after the class: apply(harmony) patches and returns what it did ("on", ...; "off"
-    // or "off, <why>" when it found nothing to do); it throws Skip when the game's code isn't what it expects. Either
-    // way the hook's patches are undone, and only those: any other change a hook makes to the game's state comes after
-    // its last lookup.
+    // or "off, <why>" when it found nothing to do); it throws Skip when the game's code, or Harmony's it uses, isn't
+    // what it expects. Either way the hook's patches are undone, and only those: any other change a hook makes to the
+    // game's state comes after its last lookup.
     private static void Run(Func<Harmony, string> apply, bool enabled)
     {
         var name = apply.Method.DeclaringType!.Name;
@@ -121,7 +121,9 @@ public static class Hooks
             harmony.UnpatchAll(harmony.Id);
             if (Skip.In(e) is { } skip)
             {
-                Status[name] = new HookStatus(HookState.Skipped, $"skipped, the game's code changed ({skip.Message})");
+                Status[name] = new HookStatus(HookState.Skipped, skip.Cause == SkipCause.Harmony
+                    ? $"skipped, Harmony changed ({skip.Message})" : $"skipped, the game's code changed ({skip.Message})",
+                    skip.Cause);
             }
             else
             {
@@ -225,18 +227,24 @@ internal sealed class HookAttribute(Phase phase) : Attribute
     public bool WithHooksOff { get; set; }
 }
 
-// What a hook did when the game started: on (Text says how), off, skipped (the game's code it changes has moved) or
-// failed (an error of the hook's own). Text is what the log says.
+// What a hook did when the game started: on (Text says how), off, skipped (the game's code it changes has moved, or
+// Harmony's, which it uses: Cause says which) or failed (an error of the hook's own). Text is what the log says.
 public enum HookState { On, Off, Skipped, Failed }
 
-public sealed record HookStatus(HookState State, string Text)
+// What a skipped hook found other than it expects: the game's code, after a KSA update, or Harmony's own, which the mod
+// loader's copy of Harmony can change
+public enum SkipCause { Game, Harmony }
+
+public sealed record HookStatus(HookState State, string Text, SkipCause Cause = SkipCause.Game)
 {
     public bool Unavailable => State is HookState.Skipped or HookState.Failed;
 }
 
 // Why a patch can't apply: its target or the code it changes isn't what it expects
-public class Skip(string message) : Exception(message)
+public class Skip(string message, SkipCause cause = SkipCause.Game) : Exception(message)
 {
+    public SkipCause Cause { get; } = cause;
+
     // The Skip behind an exception (Harmony and type initializers wrap it), or null
     public static Skip? In(Exception? e)
     {
