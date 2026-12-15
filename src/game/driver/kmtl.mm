@@ -46,8 +46,8 @@ bool kmtlWriteFileAtomically(const std::string& path, const std::string& data) {
     std::string tmp = path + ".tmp" + std::to_string((unsigned long)pthread_mach_thread_np(pthread_self()));
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return false;
-    fwrite(data.data(), 1, data.size(), f);
-    if (fclose(f) == 0 && rename(tmp.c_str(), path.c_str()) == 0) return true;
+    bool written = fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (fclose(f) == 0 && written && rename(tmp.c_str(), path.c_str()) == 0) return true;
     unlink(tmp.c_str());
     return false;
 }

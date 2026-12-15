@@ -3,17 +3,34 @@
 // Translations are pure functions of their key (see kmtlTranslationKey in translate.mm), so a hit skips SPIRV-Cross. The
 // MSL front-end compile is cached by the system shader cache, which macOS flushes on updates; the prewarm compiles
 // the shaders of the previous run on worker threads at device creation, so after such a flush the game's pipeline
-// creation finds them compiled instead of compiling them one by one.
+// creation finds them compiled instead of compiling them one by one. A run marks the translations it uses; those no run
+// used in 60 days (an older game, an older translator) are deleted in the background after the game's first frame,
+// once this run has marked its own.
 //
 //   KSA_MTL_SHADER_CACHE=0    no disk cache, no prewarm
 //   KSA_MTL_CACHE_DIR=<dir>   cache location (default ~/Library/Caches/Kitten Space Agency)
 #include "kmtl.h"
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <set>
 #include <thread>
 
 static const char* kFormat = "KSAMTL-TR 2";
+
+// Delete the translations (and the temporary files of failed writes) no run used in 60 days
+static void cleanCache(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    time_t old = time(nullptr) - 60 * 24 * 3600;
+    while (struct dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        std::string path = dir + "/" + e->d_name;
+        struct stat st;
+        if (stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_mtime < old) unlink(path.c_str());
+    }
+    closedir(d);
+}
 
 static const std::string& cacheDir() {
     static const std::string dir = [] {
@@ -102,6 +119,7 @@ void kmtlCacheNoteUsed(uint64_t key) {
         // Pipelines created after the first in-game frame are added in batches
         flush = g_recent.flushed && g_recent.keys.size() >= g_recent.flushed + 64;
     }
+    utimes(entryPath(key).c_str(), nullptr);  // used now
     if (flush) kmtlCacheFlushRecent();
 }
 
@@ -115,6 +133,7 @@ void kmtlCacheFlushRecent() {
         list += line;
     }
     if (!kmtlWriteFileAtomically(cacheDir() + "/recent", list)) return;
+    if (!g_recent.flushed) std::thread(cleanCache, cacheDir() + "/tr").detach();
     g_recent.flushed = g_recent.keys.size();
 }
 

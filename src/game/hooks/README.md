@@ -71,15 +71,17 @@ line for every hook, says so. Some of its lines:
 
 A hook that throws anything else has a bug of its own: it is undone the same way, and `console.log` says `failed`,
 followed by the error and where it happened. While the game runs, the code the game calls of these hooks catches its own
-errors the same way (`Hooks.Fail`: the terrain cache, the ocean blending skip, the overlay skip, the textures loaded
-once, the far textures, the sounds kept on disk, the crew portraits, the HUD fit, the notch fit, the SRB flames, the
-baked Milky Way, the Resolution list, the Mac Port tab's patches and its presets): the hook says `failed
-while the game ran`, once, also from a worker thread, and hands the game its own behaviour from then on. The render
-scale changes the whole frame and can't hand it back halfway: an error there reaches the game. The game then runs as it
-would without that hook; the Mac Port tab shows the settings it does as unavailable, and a benchmark run fails, so a
-release can't pass its test with a hook skipped or failed. The patches change what is drawn and how much work drawing it
-takes; only the tumbling physics and the debris settling, off by default, change what the game simulates: a piece that
-settled stays settled in a save, and one sunk inside a planet is gone.
+errors the same way (`Hooks.Fail`: the terrain cache, the ocean blending skip, the overlay skip, the godray terrain
+shadows skip, the empty cloud space skip, the orbit cloud shadows, the unlit clouds skip, the unseen sun bloom skip, the
+orbit ambient occlusion, the smoke shading, the textures loaded once, the far textures, the sounds kept on disk, the
+crew portraits, the HUD fit, the notch fit, the SRB flames, the baked Milky Way, the Resolution list, the Mac Port tab's
+patches and its presets): the hook says `failed while the game ran`, once, also from a worker thread, and hands the game
+its own behaviour from then on. The render scale changes the whole frame and can't hand it back halfway: an error there
+reaches the game. The game then runs as it would without that hook; the Mac Port tab shows the settings it does as
+unavailable, and a benchmark run fails, so a release can't pass its test with a hook skipped or failed. The patches
+change what is drawn and how much work drawing it takes; only the tumbling physics and the debris settling, off by
+default, change what the game simulates: a piece that settled stays settled in a save, and one sunk inside a planet is
+gone.
 
 A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's bloom and sun glow, MetalFX's cloud
 motion, dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp

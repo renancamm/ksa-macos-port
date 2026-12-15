@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Brutal;
 using Brutal.VulkanApi.Abstractions;
@@ -42,6 +43,7 @@ internal static class UnseenSunBloomSkip
     ];
     private static AccessTools.FieldRef<SunbloomRenderer, MappedMemory> _memory = null!;
     private static AccessTools.FieldRef<SunbloomRenderer, int> _frameCount = null!;
+    private static bool _failed;  // the passes drawn from then on (Hooks.Fail)
 
     public static string Apply(Harmony harmony)
     {
@@ -71,9 +73,20 @@ internal static class UnseenSunBloomSkip
     // false when the view's flare data adds nothing: the passes are skipped
     private static bool RenderGuard(SunbloomRenderer __instance, IViewport viewport, int frameIndex)
     {
-        ByteSize size = ByteSize.Of<SunFlareData>();
-        ByteSize offset = viewport.ShaderSlot * size * _frameCount(__instance) + frameIndex * size;
-        ref SunFlareData data = ref _memory(__instance).Offset(offset).As<SunFlareData>();
-        return !(data.SunDot == 0f && data.blurOption == GameBlurOption);
+        if (_failed)
+            return true;
+        try
+        {
+            ByteSize size = ByteSize.Of<SunFlareData>();
+            ByteSize offset = viewport.ShaderSlot * size * _frameCount(__instance) + frameIndex * size;
+            ref SunFlareData data = ref _memory(__instance).Offset(offset).As<SunFlareData>();
+            return !(data.SunDot == 0f && data.blurOption == GameBlurOption);
+        }
+        catch (Exception e)
+        {
+            _failed = true;
+            Hooks.Fail(nameof(UnseenSunBloomSkip), e);
+            return true;
+        }
     }
 }

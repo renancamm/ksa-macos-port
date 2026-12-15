@@ -76,7 +76,8 @@ kernel void main0(constant Block& ubo [[buffer(0)]], device float* out [[buffer(
 )";
     std::string refs = kmtlMslUniformRefs(uniforms);
     ok &= expect(refs.find("float sum(constant Params_1& p)") != std::string::npos, "uniform refs: the helper takes the block");
-    ok &= expect(refs.find("out[0] = sum(ubo.p);") != std::string::npos, "uniform refs: the call reads the block in place");
+    ok &= expect(refs.find("    constant Params_1& _12 = ubo.p;\n") != std::string::npos &&
+                 refs.find("out[0] = sum(_12);") != std::string::npos, "uniform refs: the call reads the block in place");
     ok &= expect(refs.find("Params _12;") == std::string::npos && refs.find("_12.a") == std::string::npos,
                  "uniform refs: the copy is gone");
     // A struct also read from a storage buffer stays a copy

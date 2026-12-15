@@ -35,6 +35,7 @@ internal static class GodrayTerrainShadowsSkip
     private const double Pad = 1.5, Margin = 5000.0;  // metres: the bound is checked for KSA 5949's bodies (above)
     private const int TopOffset = 64;  // bytes into GodrayReprojectionData
     private static AccessTools.FieldRef<AtmosphereRenderer, MappedMemory>? _memory;
+    private static bool _failed;  // 0 written from then on: the edits skip nothing (Hooks.Fail)
 
     public static string Apply(Harmony harmony)
     {
@@ -59,13 +60,28 @@ internal static class GodrayTerrainShadowsSkip
     private static void Prefix(AtmosphereRenderer __instance, int frameIndex,
         PlanetTransparenciesRenderer.PlanetWithTransparencyInstance planetInstance)
     {
-        // The body whose centre the shader's march is relative to
-        Celestial body = planetInstance.AtmosphericBody ?? planetInstance.Celestial;
-        double heightMap = body.BodyTemplate.HeightReference?.Value?.Maximum.InMeters() ?? 0.0;
-        double top = body.MeanRadius + Pad * Math.Max(Math.Max(body.Terrain.MaxTerrainHeightApprox, heightMap), 0.0)
-            + Margin;
+        double top = 0.0;
+        if (!_failed)
+        {
+            try
+            {
+                top = Top(planetInstance.AtmosphericBody ?? planetInstance.Celestial);
+            }
+            catch (Exception e)
+            {
+                _failed = true;
+                Hooks.Fail(nameof(GodrayTerrainShadowsSkip), e);
+            }
+        }
         ref GodrayReprojectionData data = ref _memory!(__instance)
             .Offset(frameIndex * AtmosphereRenderer.GodrayReprojectionDataStride).As<GodrayReprojectionData>();
         Unsafe.Add(ref Unsafe.As<GodrayReprojectionData, float>(ref data), TopOffset / sizeof(float)) = (float)top;
+    }
+
+    // The terrain's top as a radius, from the body whose centre the shader's march is relative to
+    private static double Top(Celestial body)
+    {
+        double heightMap = body.BodyTemplate.HeightReference?.Value?.Maximum.InMeters() ?? 0.0;
+        return body.MeanRadius + Pad * Math.Max(Math.Max(body.Terrain.MaxTerrainHeightApprox, heightMap), 0.0) + Margin;
     }
 }
