@@ -29,7 +29,8 @@ a pipeline, and Metal compiles the result. Translation and compilation take time
 
 - Pipelines compile on worker threads, and the game only waits for one when it first uses it. Tessellated pipelines
   and ray tracing kernels compile on the game's thread.
-- Translations are cached on disk (`~/Library/Caches/Kitten Space Agency`).
+- Translations are cached on disk (`~/Library/Caches/Kitten Space Agency`); those unused for 60 days are deleted in the
+  background after the game's first frame.
 - At startup, the shaders of the previous run are compiled in the background. Metal keeps compiled shaders in a
   system cache, which macOS clears when it updates; the background compile refills it.
 
