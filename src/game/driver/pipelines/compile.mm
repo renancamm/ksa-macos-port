@@ -196,7 +196,8 @@ id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::
     const KTranslated* tr = &t;
     const std::string dumpName = earlyTests ? nameStr + "_early" : nameStr;
     const char* name = dumpName.c_str();
-    std::string err, msl = tr->msl;
+    std::string err, msl = tr->msl, used;
+    if (!compiled) compiled = &used;
     if (earlyTests && (msl = kmtlMslWithEarlyTests(msl)).empty()) return nil;
     id<MTLLibrary> lib = nil;
     if (rtLaunch && kmtlConfig().ivaRaySearch) {
@@ -207,7 +208,7 @@ id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::
         }
     }
     if (!lib) lib = kmtlCompileStageMSL(dev, msl, &err, compiled);
-    dumpMSL(name, kmtlConfig().inPlaceShaderParameters ? kmtlMslUniformRefs(msl) : msl, err);
+    dumpMSL(name, *compiled, err);
     if (!lib) {
         KERR("shader %s: MSL compile failed: %s", name, err.c_str());
         return nil;

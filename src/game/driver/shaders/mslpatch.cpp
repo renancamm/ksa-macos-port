@@ -78,10 +78,10 @@ bool callArgs(const std::string& s, size_t open, std::vector<std::string>* args,
 // and SPIRV-Cross gives every helper that takes a uniform block's struct a copy in a local: "T _N; _N.a = ubo.s.a;
 // ..." field by field, or "T param = p;", at each call, inside raymarch loops too. KSA's trail parameters are 1.2 KB
 // with their arrays, and a copy whose arrays a helper indexes lives on the stack. Here the copies become references
-// to the block (its std140 twin T_1 has the same fields) and the helpers take "constant T_1&". Only copies of an
-// expression rooted in a name declared "constant X& name" are touched; anything this makes invalid (a copy that is
-// written to, a helper also called with a local struct) fails to compile, and kmtlCompileStageMSL then compiles the
-// translation as it was.
+// to the block (its std140 twin T_1 has the same fields), bound where the copy was made, so an index in the source is
+// read there as before, and the helpers take "constant T_1&". Only copies of an expression rooted in a name declared
+// "constant X& name" are touched; anything this makes invalid (a copy that is written to, a helper also called with a
+// local struct) fails to compile, and kmtlCompileStageMSL then compiles the translation as it was.
 std::string kmtlMslUniformRefs(const std::string& msl) {
     // Structs with a block-layout twin
     std::vector<std::string> twins;
@@ -146,9 +146,8 @@ std::string kmtlMslUniformRefs(const std::string& msl) {
         }
         return nullptr;
     };
-    // Pass 1: "T _N;" then "_N.f = SRC.f;" for every field: _N becomes SRC
+    // Pass 1: "T _N;" then "_N.f = SRC.f;" for every field becomes "T _N = SRC;"
     std::vector<std::string> lines = split(out), kept;
-    std::vector<std::pair<std::string, std::string>> renames;
     for (size_t i = 0; i < lines.size(); i++) {
         const std::string& l = lines[i];
         std::string name;
@@ -170,30 +169,16 @@ std::string kmtlMslUniformRefs(const std::string& msl) {
                 src = s2;
             }
             if (!src.empty() && j > i + 1 && rooted(src)) {
-                renames.emplace_back(name, src);
+                kept.push_back(l.substr(0, l.size() - 1) + " = " + src + ";");
                 i = j - 1;
                 continue;
             }
         }
         kept.push_back(l);
     }
-    std::string joined = join(kept);
-    for (auto& [name, src] : renames) {
-        std::string r;
-        r.reserve(joined.size());
-        for (size_t at = 0;;) {
-            size_t f = joined.find(name, at);
-            if (f == std::string::npos) { r.append(joined, at, std::string::npos); break; }
-            bool whole = (f == 0 || !isIdent(joined[f - 1])) && (f + name.size() >= joined.size() || !isIdent(joined[f + name.size()]));
-            r.append(joined, at, f - at);
-            r += whole ? src : name;
-            at = f + name.size();
-        }
-        joined.swap(r);
-    }
     // Pass 2: "T x = SRC;" becomes "constant T_1& x = SRC;"
-    lines = split(joined);
-    bool changed = !renames.empty() || out != msl;
+    lines = std::move(kept);
+    bool changed = out != msl;
     for (std::string& l : lines) {
         std::string name;
         size_t ne;
