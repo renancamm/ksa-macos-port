@@ -44,17 +44,17 @@ internal static class TexturesOnce
         _imgui = Find.Field(typeof(TextureReference), "_addToImgui");
         _handle = Find.Setter(typeof(TextureReference), nameof(TextureReference.BindlessHandle));
         TextureImages.Lookup();
-        harmony.Patch(bind, prefix: new HarmonyMethod(typeof(TexturesOnce), nameof(Binding)),
-            postfix: new HarmonyMethod(typeof(TexturesOnce), nameof(Bound)),
+        Guard.Patch(harmony, bind, typeof(TexturesOnce), nameof(BindGuard));
+        harmony.Patch(bind, postfix: new HarmonyMethod(typeof(TexturesOnce), nameof(Bound)),
             finalizer: new HarmonyMethod(typeof(TexturesOnce), nameof(BindEnd)));
-        harmony.Patch(dispose, prefix: new HarmonyMethod(typeof(TexturesOnce), nameof(Disposing)));
+        Guard.Patch(harmony, dispose, typeof(TexturesOnce), nameof(DisposeGuard));
         harmony.Patch(bindAll, postfix: new HarmonyMethod(typeof(TexturesOnce), nameof(AllBound)));
         return "on";
     }
 
-    // A texture about to be bound: one of a file already bound takes that image; the first of a file is bound by the
-    // game while this thread holds the file's gate, so a second one waits for it
-    private static bool Binding(TextureReference __instance, Renderer renderer)
+    // A texture about to be bound: one of a file already bound takes that image, and false skips the game's binding;
+    // the first of a file is bound by the game while this thread holds the file's gate, so a second one waits for it
+    private static bool BindGuard(TextureReference __instance, Renderer renderer)
     {
         if (_failed)
             return true;
@@ -138,7 +138,8 @@ internal static class TexturesOnce
         return __exception;
     }
 
-    private static bool Disposing(TextureReference __instance)
+    // false for a texture that shares another's image: the owner frees it
+    private static bool DisposeGuard(TextureReference __instance)
     {
         lock (Gates)
             return !Sharers.Contains(__instance);

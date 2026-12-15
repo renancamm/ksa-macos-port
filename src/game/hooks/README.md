@@ -88,7 +88,9 @@ of its own, which a benchmark run counts too; the hook stays on.
 `Guard` skips a game method's work inside the method, not the call: the hook's condition runs first in the method's
 body, after every prefix, and the body returns at once when it says no. Mods' prefixes and postfixes on the method all
 run, and their transpilers see the game's own code. A prefix that returns false would skip a mod's prefix too: a mod
-that draws from a prefix on the sun bloom would lose its drawing whenever the hook skips the bloom.
+that draws from a prefix on the sun bloom would lose its drawing whenever the hook skips the bloom. Several hooks can
+guard one method (`TextureReference.Dispose`: Unload Far Textures and Load Textures Once): their conditions run in the
+order the hooks apply, and the first that says no skips the rest and the body.
 
 ## The hooks' own parts
 
