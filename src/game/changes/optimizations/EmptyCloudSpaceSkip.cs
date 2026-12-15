@@ -36,7 +36,7 @@ namespace KsaMetal.Hooks.Optimizations;
 // builds share while any map is held. Each SIMD group of the march's rays asks the map once, for the stretches of
 // distance its rays cross, and takes the steps in a stretch the map rules cloud out of without their density. The same
 // samples, the same image.
-[Hook(Phase.Default, Switch = nameof(Settings.SkipEmptyCloudSpace))]
+[Hook(Phase.AfterCallees, Switch = nameof(Settings.SkipEmptyCloudSpace))]
 internal static class EmptyCloudSpaceSkip
 {
     private const int N = 1024;

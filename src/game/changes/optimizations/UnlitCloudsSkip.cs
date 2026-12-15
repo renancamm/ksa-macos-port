@@ -68,8 +68,9 @@ internal static class UnlitCloudsSkip
         if (layers.ReturnType != typeof(bool) || !Takes(layers, "volumetricTargetsInitialized", typeof(bool))
             || !Takes(layers, "inResources", resources))
             throw new Skip("CloudRenderer.RenderCloudLayers changed");
-        harmony.Patch(render, prefix: new HarmonyMethod(typeof(UnlitCloudsSkip), nameof(RenderPrefix)));
+        // The callee first, then its caller: a patch reaches only code compiled after it (Phase.AfterCallees' rule)
         Guard.Patch(harmony, layers, typeof(UnlitCloudsSkip), nameof(LayersGuard));
+        harmony.Patch(render, prefix: new HarmonyMethod(typeof(UnlitCloudsSkip), nameof(RenderPrefix)));
         return "on";
     }
 
