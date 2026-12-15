@@ -32,7 +32,9 @@ internal static class ModPatchesReachable
     private static readonly Dictionary<MethodBase, HashSet<MethodBase>> Callers = new();
     private static readonly Dictionary<MethodBase, MethodBase[]> Calls = new();
     private static readonly HashSet<(MethodBase Root, MethodBase From)> Read = new();
-    private static readonly HashSet<MethodBase> Patched = new(), Waiting = new();
+    private static readonly HashSet<MethodBase> Patched = new();
+    // The first patched method each waits for
+    private static readonly Dictionary<MethodBase, MethodBase> Waiting = new();
     private static bool _hooksApplying = true;
     private static int _roots;
     private static long _readTicks;
@@ -54,7 +56,7 @@ internal static class ModPatchesReachable
     // Returns what it did, for the log
     public static string? HooksApplied()
     {
-        MethodBase[] waiting;
+        KeyValuePair<MethodBase, MethodBase>[] waiting;
         lock (Lock)
         {
             _hooksApplying = false;
@@ -63,8 +65,8 @@ internal static class ModPatchesReachable
         }
         if (_harmony == null)
             return null;
-        foreach (var caller in waiting)
-            Build(caller, "the hooks' patches");
+        foreach (var (caller, callee) in waiting)
+            Build(caller, $"a hook's patch on {Name(callee)}");
         lock (Lock)
             return $"ModPatchesReachable: {_roots} patched methods read in " +
                 $"{Stopwatch.GetElapsedTime(0, _readTicks).TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)} ms, " +
@@ -100,7 +102,8 @@ internal static class ModPatchesReachable
                     ReadFrom(original, Called(patchInfo).Select(p => (MethodBase)p.PatchMethod).Prepend(original));
                 if (_hooksApplying)
                 {
-                    Waiting.UnionWith(callers);
+                    foreach (var caller in callers)
+                        Waiting.TryAdd(caller, original);
                     return;
                 }
             }
