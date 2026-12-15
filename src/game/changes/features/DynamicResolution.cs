@@ -369,21 +369,24 @@ internal static class DynamicResolution
     private static void ApplyBloom(Harmony harmony)
     {
         _bloomSizes = AccessTools.FieldRefAccess<KawaseBloomRenderer, int2[]>(Find.Field(typeof(KawaseBloomRenderer), "_renderingTargetSizes"));
-        harmony.Patch(Find.Method(typeof(KawaseBloomRenderer), nameof(KawaseBloomRenderer.UpdateShaderPass)),
-            prefix: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdatePrefix)),
+        var update = Find.Method(typeof(KawaseBloomRenderer), nameof(KawaseBloomRenderer.UpdateShaderPass));
+        Guard.Patch(harmony, update, typeof(DynamicResolution), nameof(BloomUpdateGuard));
+        harmony.Patch(update, prefix: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdatePrefix)),
             finalizer: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdateFinalizer)));
     }
 
-    private static bool BloomUpdatePrefix(KawaseBloomRenderer __instance, int frameIndex, out int2 __state)
+    // false, with levels, for a slot other than the frame's: its data waits for the frame that uses it
+    private static bool BloomUpdateGuard(int frameIndex) =>
+        _render == int2.Zero || frameIndex == Program.Instance.ResourceFrameIndex;
+
+    // The chain's first size at the level while the data is written (on a skipped slot too: the finalizer puts it back)
+    private static void BloomUpdatePrefix(KawaseBloomRenderer __instance, out int2 __state)
     {
         __state = int2.Zero;
-        if (_render != int2.Zero && frameIndex != Program.Instance.ResourceFrameIndex)
-            return false;
         if (!Active || _bloomSizes(__instance) is not { Length: > 0 } sizes)
-            return true;
+            return;
         __state = sizes[0];
         sizes[0] = AtLevel(sizes[0]);
-        return true;
     }
 
     private static Exception? BloomUpdateFinalizer(Exception? __exception, KawaseBloomRenderer __instance, int2 __state)
