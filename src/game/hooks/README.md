@@ -11,7 +11,7 @@ and test a change. What each hook changes in the game is in [`../changes/`](../c
 
 | Path | What it holds |
 |---|---|
-| `Hooks.cs` | how the hooks apply: `[Hook]`, which marks one, the phases that order them, and the rule they follow: `Skip`, `Find`, `Fail` |
+| `Hooks.cs` | how the hooks apply: `[Hook]`, which marks one, the phases that order them, and the rule they follow: `Skip`, `Find`, `Fail`, `Guard` |
 | `Settings.cs` | the settings as the hooks read them, a typed property each, with `Settings.Generated.cs`, which the build makes from the settings table ([Settings](#settings)) |
 | `BenchmarkRun.cs`, `Displays.cs` | the benchmark's runs in the game; a display's desktop mode and pixels, for the Resolution list and the presets |
 | `Views.cs`, `TextureImages.cs` | what hooks share: which views the game prepares terrain for, with the flight camera behind a map; a texture's image as `TextureReference.Bind` makes it |
@@ -84,6 +84,11 @@ A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's
 motion, dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp
 cloud shadows' cloud light sweep) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
 of its own, which a benchmark run counts too; the hook stays on.
+
+`Guard` skips a game method's work inside the method, not the call: the hook's condition runs first in the method's
+body, after every prefix, and the body returns at once when it says no. Mods' prefixes and postfixes on the method all
+run, and their transpilers see the game's own code. A prefix that returns false would skip a mod's prefix too: a mod
+that draws from a prefix on the sun bloom would lose its drawing whenever the hook skips the bloom.
 
 ## The hooks' own parts
 

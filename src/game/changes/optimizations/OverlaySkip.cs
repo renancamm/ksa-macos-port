@@ -25,8 +25,8 @@ internal static class OverlaySkip
         var gizmos = Find.Method(typeof(GizmoPass), nameof(GizmoPass.Run));
         var copy = Find.Method(typeof(SingleToMultisamplePass), nameof(SingleToMultisamplePass.Run));
         var resolve = Find.Method(typeof(RenderTarget), nameof(RenderTarget.ResolveAttachments));
-        harmony.Patch(gizmos, prefix: new HarmonyMethod(typeof(OverlaySkip), nameof(GizmoPrefix)));
-        harmony.Patch(copy, prefix: new HarmonyMethod(typeof(OverlaySkip), nameof(CopyPrefix)));
+        Guard.Patch(harmony, gizmos, typeof(OverlaySkip), nameof(GizmoGuard));
+        Guard.Patch(harmony, copy, typeof(OverlaySkip), nameof(CopyGuard));
         harmony.Patch(resolve, prefix: new HarmonyMethod(typeof(OverlaySkip), nameof(ResolvePrefix)),
             finalizer: new HarmonyMethod(typeof(OverlaySkip), nameof(ResolveFinalizer)));
         return "on";
@@ -52,7 +52,7 @@ internal static class OverlaySkip
     private static bool HasOrbitLines(IViewport viewport, int frameIndex) =>
         Program.DrawUI && (int)OrbitLinePass.ColorDataVector[viewport.ShaderSlot][frameIndex].ElementCount > 0;
 
-    private static bool GizmoPrefix(IViewport viewport, int frameIndex)
+    private static bool GizmoGuard(IViewport viewport, int frameIndex)
     {
         if (_failed)
             return true;
@@ -68,7 +68,7 @@ internal static class OverlaySkip
         }
     }
 
-    private static bool CopyPrefix(IViewport viewport, int frameIndex)
+    private static bool CopyGuard(IViewport viewport, int frameIndex)
     {
         _pending = null;
         if (_failed || !viewport.IsMain())

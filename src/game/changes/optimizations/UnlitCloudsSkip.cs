@@ -69,7 +69,7 @@ internal static class UnlitCloudsSkip
             || !Takes(layers, "inResources", resources))
             throw new Skip("CloudRenderer.RenderCloudLayers changed");
         harmony.Patch(render, prefix: new HarmonyMethod(typeof(UnlitCloudsSkip), nameof(RenderPrefix)));
-        harmony.Patch(layers, prefix: new HarmonyMethod(typeof(UnlitCloudsSkip), nameof(LayersPrefix)));
+        Guard.Patch(harmony, layers, typeof(UnlitCloudsSkip), nameof(LayersGuard));
         return "on";
     }
 
@@ -154,14 +154,13 @@ internal static class UnlitCloudsSkip
         return true;
     }
 
-    // false skips the march: no layer drawn. The history the upscaler holds is from before the night: the first frame
-    // drawn again starts it over (GetPreviousFrameViewProjection)
-    private static bool LayersPrefix(object inResources, bool volumetricTargetsInitialized, ref bool __result)
+    // false skips the march: no layer drawn, and the method returns false. The history the upscaler holds is from
+    // before the night: the first frame drawn again starts it over (GetPreviousFrameViewProjection)
+    private static bool LayersGuard(object inResources, bool volumetricTargetsInitialized)
     {
         if (!_night || volumetricTargetsInitialized)
             return true;
         _firstFrameRendered.SetValue(inResources, false);
-        __result = false;
         return false;
     }
 }

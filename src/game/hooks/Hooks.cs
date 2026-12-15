@@ -311,3 +311,72 @@ public static class Il
         code.InsertRange(call, arguments);
     }
 }
+
+// Skips a game method's work inside the method, not the call. The guard (a static method of the hook that returns
+// whether the work runs) is called first in the body, after every prefix; when it returns false the body returns at
+// once, with its return type's default value. A prefix that returns false would skip the call, and with it every later
+// prefix that could change the call: a mod that draws from a prefix on SunbloomRenderer.Render would lose its drawing.
+// With the guard every prefix and postfix runs, and __runOriginal stays true. It goes in after every other transpiler,
+// which sees the game's own code. The guard's parameters are the method's, by name, and __instance.
+public static class Guard
+{
+    // Each guarded method's guard, for the transpiler, which Harmony runs again whenever the method is patched
+    private static readonly ConcurrentDictionary<RuntimeMethodHandle, MethodInfo> Guards = new();
+
+    public static void Patch(Harmony harmony, MethodInfo method, Type type, string name)
+    {
+        var guard = AccessTools.Method(type, name);
+        if (guard == null || !guard.IsStatic || guard.ReturnType != typeof(bool))
+            throw new ArgumentException($"{type.Name}.{name} is not a guard");
+        if (method.ReturnType.IsByRef || !method.IsStatic && method.DeclaringType!.IsValueType)
+            throw new ArgumentException($"{method.DeclaringType!.Name}.{method.Name} can't take a guard");
+        Arguments(method, guard);
+        if (!Guards.TryAdd(method.MethodHandle, guard))
+            throw new InvalidOperationException($"{method.DeclaringType!.Name}.{method.Name} already has a guard");
+        harmony.Patch(method,
+            transpiler: new HarmonyMethod(typeof(Guard), nameof(Transpiler)) { priority = Priority.Last });
+    }
+
+    // if (!guard(...)) return default; then the body
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
+        ILGenerator generator, MethodBase original)
+    {
+        var guard = Guards[original.MethodHandle];
+        var code = instructions.ToList();
+        var body = generator.DefineLabel();
+        code[0].labels.Add(body);
+        var check = Arguments(original, guard);
+        check.Add(new CodeInstruction(OpCodes.Call, guard));
+        check.Add(new CodeInstruction(OpCodes.Brtrue, body));
+        if (original is MethodInfo { ReturnType: var result } && result != typeof(void))
+        {
+            var local = generator.DeclareLocal(result);
+            check.Add(new CodeInstruction(OpCodes.Ldloca, local));
+            check.Add(new CodeInstruction(OpCodes.Initobj, result));
+            check.Add(new CodeInstruction(OpCodes.Ldloc, local));
+        }
+        check.Add(new CodeInstruction(OpCodes.Ret));
+        code.InsertRange(0, check);
+        return code;
+    }
+
+    // The loads of the guard's arguments
+    private static List<CodeInstruction> Arguments(MethodBase method, MethodInfo guard)
+    {
+        var parameters = method.GetParameters();
+        int first = method.IsStatic ? 0 : 1;
+        var loads = new List<CodeInstruction>();
+        foreach (var parameter in guard.GetParameters())
+        {
+            int index = Array.FindIndex(parameters, p => p.Name == parameter.Name);
+            (int argument, Type? type) = parameter.Name == "__instance" && !method.IsStatic ? (0, method.DeclaringType)
+                : index >= 0 ? (index + first, parameters[index].ParameterType) : (-1, null);
+            // A value passes as itself: the call doesn't box it
+            if (type == null || (type.IsValueType ? parameter.ParameterType != type
+                    : !parameter.ParameterType.IsAssignableFrom(type)))
+                throw new Skip($"{method.DeclaringType!.Name}.{method.Name} has no {parameter.Name} for its guard");
+            loads.Add(CodeInstruction.LoadArgument(argument));
+        }
+        return loads;
+    }
+}

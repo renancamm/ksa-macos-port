@@ -40,8 +40,8 @@ internal static class SkyLighting
         _lut = Find.Field(resources, "PrefilteredSkyLut");
         _slot = Find.Field(resources, "CurrentPlanetSlot", typeof(int));
         // The callee first, then its caller: a patch reaches only code compiled after it (Phase.BeforeCallers)
-        harmony.Patch(Find.Method(typeof(AtmosphereRenderer), "RenderPrefilteredSkyLut"),
-            prefix: new HarmonyMethod(typeof(SkyLighting), nameof(Prefix)));
+        Guard.Patch(harmony, Find.Method(typeof(AtmosphereRenderer), "RenderPrefilteredSkyLut"),
+            typeof(SkyLighting), nameof(LutGuard));
         harmony.Patch(Find.Method(typeof(AtmosphereRenderer), nameof(AtmosphereRenderer.RenderWithCompute)),
             prefix: new HarmonyMethod(typeof(SkyLighting), nameof(PlanetPrefix)));
         return $"every {Every} frames";
@@ -60,7 +60,7 @@ internal static class SkyLighting
     }
 
     // inResources: the view's ViewportResources (private to the game); the atmosphere it filters is its planet slot
-    private static bool Prefix(object inResources)
+    private static bool LutGuard(object inResources)
     {
         var lut = _lut.GetValue(inResources);
         if (lut == null)
