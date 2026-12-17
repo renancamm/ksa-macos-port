@@ -36,6 +36,8 @@ public static partial class Program
         private bool _traceCut;  // Instruments was stopped writing the trace (RunGame)
         // measure: the measured passes in each game session, the sessions (taken in turn for A and B with --ab)
         private int _repeat = 1, _sessions = 1;
+        // measure, profile: no warm-up pass (--no-warm-up); profile: the profiled pass alone (--profiled-only)
+        private bool _noWarmUp, _profiledOnly;
         private string _app = PortFolder.DefaultApp, _res = "", _script = "", _installed = "";
         private List<string> _only = [];
         // --on: the run's own triggers as written, and all its rules with the defaults (Triggers.cs)
@@ -278,6 +280,8 @@ public static partial class Program
                     case "--no-shots" when _purpose is Purpose.Run: _noShots = true; break;
                     case "--fast" when _purpose is Purpose.Run: _fast = true; break;
                     case "--repeat" when _purpose is Purpose.Measure: _repeatText = args[++i]; break;
+                    case "--no-warm-up" when _purpose is Purpose.Measure or Purpose.Profile: _noWarmUp = true; break;
+                    case "--profiled-only" when _purpose is Purpose.Profile: _profiledOnly = true; break;
                     case "--sessions" when _purpose is Purpose.Measure: _sessionsText = args[++i]; break;
                     case "--ab" when _purpose is Purpose.Measure && Into.Length == 0: _ab = args[++i]; break;
                     case "--save-plan" when _purpose is Purpose.Measure or Purpose.Profile && Into.Length == 0: _savePlan = args[++i]; break;

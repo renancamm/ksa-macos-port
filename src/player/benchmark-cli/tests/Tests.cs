@@ -63,6 +63,7 @@ internal static class Tests
             ("a run's zones and slow frames in its record", ZonesInRecord),
             ("a run of before plans, finished again", BeforePlans),
             ("a profiled pass beside the measured one", ProfiledPass),
+            ("the profiled pass alone", ProfiledOnly),
             ("a study's file", StudyFile),
             ("a study's variants by their sessions", StudyVariants),
             ("a probe's counters, metrics and census", ProbeNumbers),
@@ -1069,6 +1070,40 @@ internal static class Tests
         Equal<double?>(11.3, part.Profiled?.GetValueOrDefault(Metrics.GpuBusy.Name), "the profiled pass's, apart");
         Equal<double?>(10.0, record.WarmUp?.MeasuredGpuMs, "the warm-up against the measured pass alone");
         Check(!Notes(record).Any(n => n.Contains("warmed up", StringComparison.Ordinal)), "no warming noted");
+    }
+
+    // profile --profiled-only: the profiled pass is the part's numbers, its zones among them, and the run says so
+    private static void ProfiledOnly()
+    {
+        var dir = Path.Combine(_scratch, "profiledonly");
+        Directory.CreateDirectory(dir);
+        new RunPlan { Play = new() { Test = "mixed", Mode = "views" }, Passes = [PassKind.Profiled] }.Write(dir);
+        var events = new EventLog(dir, 1);
+        events.Add("session");
+        var frames = new FrameLog(dir, 1);
+        events.Pass = frames.Pass = 1;
+        events.Add("pass", text: "profiled");
+        events.Add("scenario", "earth", text: "views");
+        events.Add("open", "earth", "earth1", game: 0, value: 0);
+        for (int i = 0; i < 50; i++)
+            frames.Add(i, "earth", "earth1", "Measure", 16, new FrameStats { Present = (ulong)(i + 1), GpuMs = 11.3 }, null);
+        events.Add("close", "earth", "earth1");
+        events.Add("done");
+        events.Add("ended", text: "quit normally");
+        var record = Finished(dir);
+        var part = Part(record);
+        Equal<double?>(11.3, part[Metrics.GpuBusy], "the profiled pass's GPU busy as the part's");
+        Equal(1, part.Runs, "one measuring");
+        Equal<double?>(11.3, part.Profiled?.GetValueOrDefault(Metrics.GpuBusy.Name), "and as its profiled numbers");
+        Check(record.WarmUp == null, "no warm-up");
+        Equal(Finish.ProfiledOnly, record.Fact("Passes"), "the run says its numbers are the profiled pass's");
+        var again = Finish.Again(dir);
+        Equal(1, again.Facts.Count(f => f.Key == "Passes"), "finished again, the fact once");
+        // set against a run of the measured passes (no Passes fact), a study's variants too: unlike
+        var normal = new RunRecord();
+        Check(Ground.Unlike([normal, record], play: false).Any(u => u.Key == "Passes"), "unlike a run of the measured passes, play aside");
+        Check(!Ground.Unlike([normal, normal], play: false).Any(u => u.Key == "Passes"), "two runs of the measured passes alike");
+        Check(record.Notes.Any(n => n.Code == "profiled-only"), "its note");
     }
 
     private static Image Gradient(int width, int height)

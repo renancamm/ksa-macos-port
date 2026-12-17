@@ -23,13 +23,19 @@ public static partial class Program
         private bool StandsStill => _hold.Length > 0 || _capture || _window || Triggers.HoldCheckpoints(_rules);
 
         // The passes of each game session, by what the run is for: measure's a warm-up and its measured passes, profile's a
-        // warm-up, a measured and a profiled one; one measured pass otherwise
-        private List<PassKind> Passes() => _purpose switch
+        // warm-up, a measured and a profiled one (without the warm-up with --no-warm-up; profile's profiled pass alone with
+        // --profiled-only); one measured pass otherwise
+        private List<PassKind> Passes()
         {
-            Purpose.Measure => [PassKind.WarmUp, .. Enumerable.Repeat(PassKind.Measured, _repeat)],
-            Purpose.Profile => [PassKind.WarmUp, PassKind.Measured, PassKind.Profiled],
-            _ => [PassKind.Measured],
-        };
+            List<PassKind> warmUp = _noWarmUp ? [] : [PassKind.WarmUp];
+            return _purpose switch
+            {
+                Purpose.Measure => [.. warmUp, .. Enumerable.Repeat(PassKind.Measured, _repeat)],
+                Purpose.Profile when _profiledOnly => [PassKind.Profiled],
+                Purpose.Profile => [.. warmUp, PassKind.Measured, PassKind.Profiled],
+                _ => [PassKind.Measured],
+            };
+        }
 
         // The game's environment for the run, on top of this program's
         private ProcessStartInfo Game(Dictionary<string, string> env)
@@ -312,12 +318,14 @@ public static partial class Program
                 if (_test.Length > 0)
                     what = $"{_test}, {what}";
                 int games = _sessions;
-                // The passes: "a warm-up and 3 measured passes", "a warm-up, a measured and a profiled pass"
+                // The passes: "a warm-up and 3 measured passes", "a warm-up, a measured and a profiled pass", "3 measured
+                // passes", "a profiled pass"
                 var passes = Passes();
-                if (passes.Count > 1)
+                if (passes.Count > 1 || passes[0] != PassKind.Measured || games > 1)
                 {
                     var said = passes.GroupBy(k => k).Select(g => g.Key == PassKind.WarmUp ? "a warm-up" : $"{(g.Count() == 1 ? "a" : g.Count().ToString(CultureInfo.InvariantCulture))} {RunPlan.Name(g.Key)}").ToList();
-                    what = $"{what} a pass, {string.Join(", ", said.SkipLast(1))} and {said[^1]} pass{(passes.Count(k => k == passes[^1]) > 1 ? "es" : "")} " +
+                    var list = said.Count > 1 ? $"{string.Join(", ", said.SkipLast(1))} and {said[^1]}" : said[0];
+                    what = $"{what} a pass, {list} pass{(passes.Count(k => k == passes[^1]) > 1 ? "es" : "")} " +
                            (games > 1 ? $"in each of {games} game sessions" : "in one game session");
                 }
                 Output.Step($"Benchmarking KSA {_installed} ({what})");

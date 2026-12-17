@@ -51,7 +51,7 @@ public static class Finish
                 return null;
             return facts.OfType<System.Text.Json.Nodes.JsonObject>()
                 .Select(f => new Fact((string?)f["key"] ?? "", (string?)f["value"] ?? ""))
-                .Where(f => f.Key != "Warm-up").ToList();
+                .Where(f => f.Key is not ("Warm-up" or "Passes")).ToList();
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidOperationException)
         {
@@ -80,6 +80,9 @@ public static class Finish
         if (record.WarmUp is { } warmUp)
             record.Facts.Add(new Fact("Warm-up", warmUp.GpuMs is { } gpu
                 ? $"a pass first, left out (GPU {gpu:F1} ms a frame)" : "a pass first, left out"));
+        // The profiled pass alone (profile --profiled-only): its numbers are the part's, with the zones' own cost in them
+        if (plan.Passes.Contains(PassKind.Profiled) && !plan.Passes.Contains(PassKind.Measured))
+            record.Facts.Add(new Fact("Passes", ProfiledOnly));
         // How its GPU busy was measured: each frame's own (frame_gpu), or what completed between presents (a run of before)
         record.Facts.RemoveAll(f => f.Key == "GPU time");
         if (frameGpu.Count > 0)
@@ -138,9 +141,13 @@ public static class Finish
         return (session, pass) => kinds.GetValueOrDefault((session, pass)) ?? (pass == 0 ? "warm-up" : "measured");
     }
 
+    // What a run of the profiled pass alone says of its numbers
+    public const string ProfiledOnly = "the profiled pass alone: its frame times carry the GPU zones' own cost (a fifth more GPU " +
+        "time, more where a view has many zones); compare them only with other runs played so";
+
     // The scenarios as they played, in order: each part's measurings (the measured passes of every session) from their
-    // frames, the driver's shown records and the zones, merged; a profiled pass's apart; the screenshots of the first pass
-    // (a warm-up's too) with their limits
+    // frames, the driver's shown records and the zones, merged; a profiled pass's apart, or the part's own when no measured
+    // pass played (profile --profiled-only); the screenshots of the first pass (a warm-up's too) with their limits
     private static List<ScenarioRecord> Scenarios(List<RunEvent> events, List<FrameRow> frames, Dictionary<int, Dictionary<ulong, ShownRow>> shown, List<WaitRow> waits,
         List<ZoneRow> zones, Dictionary<(string Scenario, string Part, int Session, int Pass), Dictionary<string, List<double>>> counters,
         Dictionary<int, Dictionary<ulong, double>> frameGpu)
@@ -173,7 +180,7 @@ public static class Finish
             foreach (var part in opens.Select(e => e.Part!).Distinct().ToList())
             {
                 var measured = new List<(RunEvent Open, Dictionary<string, double> Values, int Frames, double Seconds)>();
-                var profiled = new List<Dictionary<string, double>>();
+                var profiledRuns = new List<(RunEvent Open, Dictionary<string, double> Values, int Frames, double Seconds)>();
                 foreach (var open in opens.Where(e => e.Part == part))
                 {
                     var key = (scenario.Name, part, open.Session, open.Pass);
@@ -190,11 +197,11 @@ public static class Finish
                     // whose frames do ever more work
                     if (scenario.Kind != Kind.Timed && counters.GetValueOrDefault(key)?.GetValueOrDefault("host/gpu_power") is { Count: > 0 } watts)
                         values[Metrics.GpuEnergy.Name] = Math.Round(watts.Average() * r.Average(f => f.FrameMs), 1);
-                    if (kindOf(open.Session, open.Pass) == "profiled")
-                        profiled.Add(values);
-                    else
-                        measured.Add((open, values, r.Count, Math.Round(r.Sum(f => f.FrameMs) / 1000, 2)));
+                    (kindOf(open.Session, open.Pass) == "profiled" ? profiledRuns : measured).Add((open, values, r.Count, Math.Round(r.Sum(f => f.FrameMs) / 1000, 2)));
                 }
+                var profiled = profiledRuns.Select(p => p.Values).ToList();
+                if (measured.Count == 0)
+                    measured = profiledRuns;
                 if (measured.Count == 0)
                     continue;
                 var merged = Measure.Merge(measured.Select(m => (IReadOnlyDictionary<string, double>)m.Values).ToList());

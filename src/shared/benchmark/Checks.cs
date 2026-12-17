@@ -173,7 +173,10 @@ public static class Checks
             yield return Note("in-game", "played in a running game, after what was played before: its numbers compare best with runs started the same way, and its screenshots aren't compared");
         // A profiled pass costs the measured ones nothing but the game's start with GPU zones; other tools' cost is in them
         var tools = Fact("Tools").Replace(RunPlan.ProfiledTool + ", ", "").Replace(RunPlan.ProfiledTool, "").Trim(' ', ',');
-        if (Fact("Tools").Contains(RunPlan.ProfiledTool, StringComparison.Ordinal))
+        if (Fact("Passes") == Finish.ProfiledOnly)
+            yield return Note("profiled-only", "played as its profiled pass alone: its numbers carry the GPU zones' own cost (a fifth more GPU time, " +
+                                          "more where a view has many zones) and compare only with other runs played so");
+        else if (Fact("Tools").Contains(RunPlan.ProfiledTool, StringComparison.Ordinal))
             yield return Note("profiled", "the game started with GPU zones for its profiled pass, so the driver gave every image memory of its own: " +
                                           "the measured pass's memory, and a little its GPU time, may differ from a plain run's; the profiled pass's numbers are kept apart");
         if (tools.Length > 0 && tools != "none")

@@ -75,19 +75,24 @@ public static partial class Program
                              the standard test of a change: the test (default mixed) at a fresh install's settings without Vsync, compared
                              with the baseline main of that test (or the last run of it that passed played so); exits with 1 when
                              screenshots differ
-          ./benchmark.sh measure [test] [--repeat n] [--sessions n] [--ab key=value] [options]
+          ./benchmark.sh measure [test] [--repeat n] [--sessions n] [--ab key=value] [--no-warm-up] [options]
                              numbers to judge a change by: a warm-up pass first (left out), then n passes (3) in one game
                              session, each part's median and range; --sessions plays more games of it; --ab is a study of two
-                             variants, the port setting key=value (B) and as the run has it (A), --sessions games each
+                             variants, the port setting key=value (B) and as the run has it (A), --sessions games each;
+                             --no-warm-up plays no warm-up (where a warm-up reads as a measured pass: the shaders cached;
+                             the first pass then takes the screenshots, pausing at each to let the view settle)
           ./benchmark.sh study <file> | study resume [study] | study report [study]
                              variants of one measure (or profile) command, each in game sessions of its own (5), played in
                              turn and set against the baseline variant by their sessions; the file's lines: measure
                              <options>, sessions <n>, variant <name> <options>, axis <option> <value>..., baseline <name>.
                              It waits while another game runs; Ctrl-C stops the session playing and the study, resume
                              plays the rest (default: the last study not done). Its folder: the benchmarks folder's studies/
-          ./benchmark.sh profile [test | places...] [options]
+          ./benchmark.sh profile [test | places...] [--no-warm-up | --profiled-only] [options]
                              where the time goes: a warm-up, a measured pass and a profiled pass in one game session; the
-                             profiled pass names the game's GPU zones in each part (profile.md), its own cost kept apart
+                             profiled pass names the game's GPU zones in each part (profile.md), its own cost kept apart;
+                             --no-warm-up leaves the warm-up out, --profiled-only plays the profiled pass alone (its frame
+                             times carry the zones' cost: compare them only with other runs played so); the first pass
+                             played then takes the screenshots
           ./benchmark.sh calibrate [test] [n]
                              how much the test moves between runs of the same build on this Mac: n runs (3) at a fresh
                              install's settings without Vsync, after one that warms the Mac up and is left out, the spread

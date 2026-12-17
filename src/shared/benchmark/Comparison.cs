@@ -221,23 +221,30 @@ public static class Ground
     private static readonly string[] MacFacts = ["Chip", "GPU cores", "Memory", "macOS", "Power", "Low Power Mode"];
     // What the run played in: a study's variant may set these on purpose; and how its GPU busy was measured
     private static readonly string[] PlayFacts = ["Window", "Vsync", "GPU time"];
+    // Whether its numbers are a profiled pass's (profile --profiled-only): unlike between any two runs, a study's variants too
+    private static readonly string[] PassFacts = ["Passes"];
 
     // The GPU time fact of a run that measured each frame's own; a run without the fact measured what completed between presents
     public const string OwnGpuTime = "each frame's own";
 
-    private static string FactOf(RunRecord r, string key) => r.Fact(key) ?? (key == "GPU time" ? "what completed between presents" : "?");
+    private static string FactOf(RunRecord r, string key) => r.Fact(key) ?? key switch
+    {
+        "GPU time" => "what completed between presents",
+        "Passes" => "the measured passes",
+        _ => "?",
+    };
     private static readonly string[] BuildFacts = ["Port", "KSA"];
 
     // The notes that move a run's numbers (Checks.cs)
     private static readonly HashSet<string> NumberNotes =
-        ["gpu-busy", "hot", "rested", "warming", "battery", "low-power", "swap", "pressure", "tools", "probe-cost", "profiled", "disturbed", "warp-stopped", "shaders", "in-game"];
+        ["gpu-busy", "hot", "rested", "warming", "battery", "low-power", "swap", "pressure", "tools", "probe-cost", "profiled", "profiled-only", "disturbed", "warp-stopped", "shaders", "in-game"];
 
     // The facts that differ between the runs, with each run's value: the Mac's, and with play what it played in (the window,
     // Vsync, the size of the images drawn), with build the app's versions
     public static List<(string Key, string[] Values)> Unlike(IReadOnlyList<RunRecord> runs, bool play = true, bool build = false)
     {
         var unlike = new List<(string, string[])>();
-        foreach (var key in MacFacts.Concat(play ? PlayFacts : []).Concat(build ? BuildFacts : []))
+        foreach (var key in MacFacts.Concat(PassFacts).Concat(play ? PlayFacts : []).Concat(build ? BuildFacts : []))
         {
             var values = runs.Select(r => FactOf(r, key)).ToArray();
             if (values.Distinct().Count() > 1)
