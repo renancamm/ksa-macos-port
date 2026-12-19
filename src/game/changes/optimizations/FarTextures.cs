@@ -24,17 +24,16 @@ namespace KsaMetal.Hooks.Optimizations;
 // renderer allocate, so they take the memory: an image freed later leaves a hole in the driver's blocks), made on a
 // worker thread when one of their bodies comes within 200,000 km of a view's camera, waited for before the views are
 // prepared when one is within 100,000 km (a jump: the uploads begin at the frame's start), and let go again when all
-// their bodies have been farther than 300,000 km for 5 s. An image is let go only when every texture the game bound to
-// its bindless slot (ModLibrary.Binders) is one of these and none is also elsewhere in a body's template (the home
-// body's, a far-seen layer's: the 2D clouds, the distant spheres' maps, the ring's own), so a texture particles or
-// frost use stays. Letting go points the slot and the textures at the game's empty texture of the same kind (cube or
-// 2D) and frees the image after the frames in flight; a biome map is also in sets written once, the body's TextureSet
-// (bindings 9, 10) and each view's MeshSets (10, 11), written again each time. Only TextureReference images, made as
-// their Bind makes them (size cap, reduction, mip chain); the others (a height map's, the streamer's) keep theirs.
-// Since KSA 5949 the game can switch systems while it runs (Program.SwapSystem): it disposes the planet renderer and
-// the bodies' render data before the new system loads, so the old system's images are made again then without writing
-// the sets that went with them (the new renderer writes its own from the textures' views), and the game's exit is
-// Program.Dispose, not the first texture freed (the switch frees the streamer's).
+// their bodies have been farther than 300,000 km for 5 s. A texture the game bound (ModLibrary.Binders) is let go only
+// when it is one of these and isn't also elsewhere in a body's template (the home body's, a far-seen layer's: the 2D
+// clouds, the distant spheres' maps, the ring's own). Letting go points the texture and its bindless slot at the game's
+// empty texture of the same kind (cube or 2D) and frees the image after the frames in flight; a biome map is also in
+// sets written once, the body's TextureSet (bindings 9, 10) and each view's MeshSets (10, 11), written again each time.
+// Only TextureReference images, made as their Bind makes them (size cap, reduction, mip chain); the others (a height
+// map's, the streamer's) keep theirs. Since KSA 5949 the game can switch systems while it runs (Program.SwapSystem): it
+// disposes the planet renderer and the bodies' render data before the new system loads, so the old system's images are
+// made again then without writing the sets that went with them (the new renderer writes its own from the textures'
+// views), and the game's exit is Program.Dispose, not the first texture freed (the switch frees the streamer's).
 [Hook(Phase.Default, Switch = nameof(Settings.UnloadFarTextures))]
 internal static class FarTextures
 {
@@ -44,18 +43,18 @@ internal static class FarTextures
     // More frames than the GPU can have in flight (the game's MaxFramesInFlight is 2)
     private const long QuietFrames = 10;
 
-    // One image the game made: its bindless slot, the textures that hold it, the bodies near which it is read
-    private sealed class Image(int handle, List<TextureReference> refs, bool cube)
+    // One image the game made: the texture that holds it, its bindless slot, the bodies near which it is read
+    private sealed class Image(TextureReference reference)
     {
-        public readonly int Handle = handle;
-        public readonly List<TextureReference> Refs = refs;
-        public readonly bool Cube = cube;
+        public readonly TextureReference Reference = reference;
+        public readonly int Handle = reference.BindlessHandle;
+        public readonly bool Cube = reference.TextureAsset.Texture.IsCubemap;
         public readonly HashSet<Celestial> Bodies = new(ReferenceEqualityComparer.Instance);
         public readonly List<(Celestial Body, int Index)> Biomes = new();  // CelestialRenderData's views 5, 6
         public SimpleVkTexture? Texture;  // null while let go
         public Task<SimpleVkTexture>? Making;
         public long NeededFrame = -1, FarSince = -1;
-        public string Name => System.IO.Path.GetFileName(Refs[0].LocalPath);
+        public string Name => System.IO.Path.GetFileName(Reference.LocalPath);
     }
 
     private static readonly List<Image> Images = new();
@@ -187,7 +186,7 @@ internal static class FarTextures
         }
     }
 
-    // The images of every body but the home body that only views near it read, by bindless slot
+    // The images of every body but the home body that only views near it read
     private static void Collect(CelestialSystem system)
     {
         var candidates = new Dictionary<TextureReference, HashSet<Celestial>>(ReferenceEqualityComparer.Instance);
@@ -232,26 +231,19 @@ internal static class FarTextures
         }
         foreach (var texture in kept)
             candidates.Remove(texture);
-        // Every texture the game bound, by slot: a slot is let go only when all of them are candidates
-        var slots = new Dictionary<int, List<TextureReference>>();
-        foreach (var binder in ModLibrary.Binders)
-            if (binder is TextureReference { Texture: not null } texture)
-            {
-                if (!slots.TryGetValue(texture.BindlessHandle, out var list))
-                    slots[texture.BindlessHandle] = list = new List<TextureReference>();
-                list.Add(texture);
-            }
+        // The candidates the game bound, each in a bindless slot of its own; a texture still let go (its restore failed
+        // at a switch) holds the game's empty texture
         long bytes = 0;
-        foreach (var (handle, refs) in slots)
+        foreach (var binder in ModLibrary.Binders)
         {
-            // A texture still let go (its restore failed at a switch) holds the game's empty texture
-            if (!refs.TrueForAll(r => candidates.ContainsKey(r) && TextureImages.MadeByBind(r) && !LetGo.Contains(r)))
+            if (binder is not TextureReference { Texture: not null } texture
+                || !candidates.TryGetValue(texture, out var bodies) || !TextureImages.MadeByBind(texture)
+                || LetGo.Contains(texture))
                 continue;
-            var image = new Image(handle, refs, refs[0].TextureAsset.Texture.IsCubemap) { Texture = refs[0].Texture };
-            foreach (var r in refs)
-                image.Bodies.UnionWith(candidates[r]);
-            foreach (var (texture, body, index) in biomes)
-                if (refs.Contains(texture))
+            var image = new Image(texture) { Texture = texture.Texture };
+            image.Bodies.UnionWith(bodies);
+            foreach (var (biome, body, index) in biomes)
+                if (ReferenceEquals(biome, texture))
                     image.Biomes.Add((body, index));
             Images.Add(image);
             bytes += TextureImages.Size(image.Texture);
@@ -414,7 +406,7 @@ internal static class FarTextures
     // The image as TextureReference.Bind makes it, on a worker thread
     private static Task<SimpleVkTexture> Make(Image image)
     {
-        var texture = image.Refs[0];
+        var texture = image.Reference;
         var renderer = Program.GetRenderer();
         return Task.Run(() =>
         {
@@ -458,8 +450,7 @@ internal static class FarTextures
         image.Making = null;
         image.Texture = texture;
         Point(image, texture, texture.ImageViewEx.VkImageView, writeSets);
-        foreach (var r in image.Refs)
-            LetGo.Remove(r);
+        LetGo.Remove(image.Reference);
         return TextureImages.Size(texture);
     }
 
@@ -470,19 +461,17 @@ internal static class FarTextures
         var empty = !image.Cube ? TextureReference.EmptyWhite
             : image.Biomes.Exists(b => b.Index == 5) ? TextureReference.EmptyZeroCubemap : TextureReference.EmptyCubemap;
         Point(image, empty.Texture, empty.ImageView);
-        foreach (var r in image.Refs)
-            LetGo.Add(r);
+        LetGo.Add(image.Reference);
         Dying.Add((image.Texture!, _frame));
         image.Texture = null;
         image.FarSince = -1;
     }
 
-    // The slot, the textures and the sets written once with the image's view (writeSets: false, the bodies' render data
+    // The texture, its slot and the sets written once with the image's view (writeSets: false, the bodies' render data
     // and the planet renderer are disposed)
     private static void Point(Image image, SimpleVkTexture texture, VkImageView view, bool writeSets = true)
     {
-        foreach (var r in image.Refs)
-            TextureImages.Set(r, texture, view);
+        TextureImages.Set(image.Reference, texture, view);
         Program.Instance.BindlessTextures.SetTexture(image.Handle, view);
         if (!writeSets)
             return;
