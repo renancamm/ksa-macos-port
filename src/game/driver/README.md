@@ -34,13 +34,6 @@ a pipeline, and Metal compiles the result. Translation and compilation take time
 - At startup, the shaders of the previous run are compiled in the background. Metal keeps compiled shaders in a
   system cache, which macOS clears when it updates; the background compile refills it.
 
-**Uniform structs read in place.** GLSL passes structs to functions by value, and SPIRV-Cross keeps that: a helper
-that takes one of the game's parameter blocks gets a copy of it, field by field, at every call. The smoke and explosion
-raymarch does this for its 1.2 KB of parameters several times per step, and a copy whose arrays a helper indexes has to
-live in memory. Before compiling, the driver turns those copies into references to the block itself and lets the
-helpers take the block's own type. A shader where that doesn't compile (a copy the shader writes to, a helper also
-called with a local struct) is compiled as translated.
-
 **Early fragment tests.** A fragment shader that stores to an image runs before the depth test, as Vulkan and Metal
 require for its stores, so every hidden fragment of its draws is shaded and the GPU's hidden surface removal can't skip
 it. With IVA Ray Tracing on, the cockpit view's shader stores only for selected parts, into the mask the selection
@@ -290,7 +283,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 | `resources/accel.mm` | acceleration structures for ray queries |
 | `resources/dynamicresolution.mm` | dynamic resolution (`dynamic_resolution`; `dynamic_level`, an experiment): the images of the main view's size and its fractions, a texture per level in the same memory, the level's changes |
 | `shaders/modules.mm` | shader modules |
-| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: uniform structs read in place, early fragment tests, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures, writes to 16-bit float images rounded to nearest: Apple GPUs round them toward zero, which darkens a history kept frame after frame) |
+| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: early fragment tests, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures, writes to 16-bit float images rounded to nearest: Apple GPUs round them toward zero, which darkens a history kept frame after frame) |
 | `shaders/translate.mm`, `translate.h` | a shader stage's translation from SPIR-V to MSL |
 | `shaders/shadercache.mm` | the translation cache on disk and the background compile |
 | `shaders/corpus.mm` | the shader corpus (`shader_corpus`): translations recorded for the tests |
@@ -365,7 +358,6 @@ These switches turn a feature off or change a default, to work around a problem 
 | `strict_sync` | on: run all GPU work strictly in order; slower, but rules out synchronization bugs |
 | `precise_math` | on: compile shaders without fast math; rules out precision problems |
 | `shader_constant_memory` | off: shaders read their resources from device memory instead of constant memory; a bit slower, try it when a shader fails to compile |
-| `in_place_shader_parameters` | off: helper functions get their own copy of each uniform struct they take, as SPIRV-Cross writes it ([Shaders](#shaders)); slower in the smoke raymarch, try it when a shader looks wrong |
 | `skip_gpu_texture_compression` | off: textures read at scattered positions (those the game only uploads and samples, 3D images, square power-of-two storage images of 64 to 256 such as the ocean's waves) are lossless-compressed, as Metal does by default; about 2-4 % slower over terrain, up to 10 % over clouds and the sea, try it when the terrain, clouds, smoke or the sea look wrong |
 | `iva_ray_search` | off: the cockpit's ray tracing finds each hit with a ray query, as SPIRV-Cross writes it, instead of Metal's intersector ([Ray tracing](#ray-tracing)); slower in the cockpit, try it when the cockpit looks wrong |
 | `dedicated_large_buffers` | off: buffers of 4 MB or more share Vulkan Memory Allocator's blocks (up to 256 MB) like smaller ones, so memory the game frees stays in its block (the Planetary Tour: the same on Earth, 0.05-0.34 GB more from the Moon on); try it when something looks wrong |

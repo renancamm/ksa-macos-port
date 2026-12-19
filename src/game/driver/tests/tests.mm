@@ -39,57 +39,15 @@ static bool expect(bool ok, const char* what) {
 
 static int msl() {
     bool ok = true;
-    // A uniform block's struct copied field by field into a local for a helper: the helper reads the block in place
-    const std::string uniforms = R"(#include <metal_stdlib>
+    // A kernel: no fragment function, no ray queries
+    const std::string kernel = R"(#include <metal_stdlib>
 using namespace metal;
 
-struct Params
+kernel void main0(device float* out [[buffer(0)]])
 {
-    float a;
-    float b;
-};
-
-struct Params_1
-{
-    float a;
-    float b;
-};
-
-struct Block
-{
-    Params_1 p;
-};
-
-static inline __attribute__((always_inline))
-float sum(thread const Params& p)
-{
-    return p.a + p.b;
-}
-
-kernel void main0(constant Block& ubo [[buffer(0)]], device float* out [[buffer(1)]])
-{
-    Params _12;
-    _12.a = ubo.p.a;
-    _12.b = ubo.p.b;
-    out[0] = sum(_12);
+    out[0] = 1.0;
 }
 )";
-    std::string refs = kmtlMslUniformRefs(uniforms);
-    ok &= expect(refs.find("float sum(constant Params_1& p)") != std::string::npos, "uniform refs: the helper takes the block");
-    ok &= expect(refs.find("    constant Params_1& _12 = ubo.p;\n") != std::string::npos &&
-                 refs.find("out[0] = sum(_12);") != std::string::npos, "uniform refs: the call reads the block in place");
-    ok &= expect(refs.find("Params _12;") == std::string::npos && refs.find("_12.a") == std::string::npos,
-                 "uniform refs: the copy is gone");
-    // A struct also read from a storage buffer stays a copy
-    std::string storage = uniforms;
-    storage.insert(storage.find("device float* out"), "device Block& ssbo [[buffer(2)]], ");
-    ok &= expect(kmtlMslUniformRefs(storage) == storage, "uniform refs: a struct a storage block holds is left as it is");
-    // A local initialised from the block becomes a reference to it
-    std::string local = uniforms;
-    local.replace(local.find("    Params _12;\n"), std::string("    Params _12;\n    _12.a = ubo.p.a;\n    _12.b = ubo.p.b;\n").size(),
-                  "    Params _12 = ubo.p;\n");
-    ok &= expect(kmtlMslUniformRefs(local).find("    constant Params_1& _12 = ubo.p;\n") != std::string::npos,
-                 "uniform refs: a local copy becomes a reference");
 
     // Early fragment tests: a fragment shader whose only stores are to the selection mask
     const std::string fragment = R"(#include <metal_stdlib>
@@ -107,7 +65,7 @@ fragment float4 main0(texture2d<float, access::write> selectedMap [[texture(0)]]
     ok &= expect(!kmtlMslStoresOnlySelection(discards), "early tests: not with a discard");
     ok &= expect(kmtlMslWithEarlyTests(fragment).find("\n[[early_fragment_tests]] fragment float4 main0(") != std::string::npos,
                  "early tests: the attribute before the fragment function");
-    ok &= expect(kmtlMslWithEarlyTests(uniforms).empty(), "early tests: none without a fragment function");
+    ok &= expect(kmtlMslWithEarlyTests(kernel).empty(), "early tests: none without a fragment function");
 
     // A shader override takes the translation's specialization values
     const std::string translated = "constant int kSteps_tmp [[function_constant(0)]];\n"
@@ -158,7 +116,7 @@ kernel void main0(raytracing::instance_acceleration_structure as [[buffer(0)]], 
     ok &= expect(traced.find("bool _20 = false;") != std::string::npos && traced.find("uint _21 = uint(_ksaRay0.type);") != std::string::npos &&
                      traced.find("out[0] = _ksaRay0.distance;") != std::string::npos && traced.find("rq.") == std::string::npos,
                  "intersectors: the query's results read from the intersection");
-    ok &= expect(kmtlMslRtIntersectors(uniforms) == uniforms, "intersectors: nothing to rewrite");
+    ok &= expect(kmtlMslRtIntersectors(kernel) == kernel, "intersectors: nothing to rewrite");
 
     // Tessellation: a struct's fields
     std::vector<std::string> names;
