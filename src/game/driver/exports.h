@@ -143,11 +143,11 @@ KMTL_EXPORT uint64_t ksaMtlDrainDropped();
 KMTL_EXPORT void ksaMtlDrainClose();
 
 // ---------------------------------------------------------------------------------------------------------------
-// Early fragment tests (pipelines/compile.mm). C#: src/game/changes/optimizations/HiddenPartsSkip.cs
+// Selection-free states (pipelines/compile.mm). C#: src/game/changes/optimizations/HiddenPartsSkip.cs
 
-// Whether draws bind the pipelines' states that test depth first: the hooks' Skip Hidden Vessel Parts, at the start of
-// each frame, while no part is selected
-KMTL_EXPORT void ksaMtlEarlyFragmentTests(bool on);
+// Whether draws bind the pipelines' states without the selection mask's stores: the hooks' Skip Hidden Vessel Parts,
+// at the start of each frame, while no part is selected
+KMTL_EXPORT void ksaMtlSelectionFreeStates(bool on);
 
 // ---------------------------------------------------------------------------------------------------------------
 // HDR output (presentation/hdr.mm). C#: src/game/changes/fixes/Hdr.cs

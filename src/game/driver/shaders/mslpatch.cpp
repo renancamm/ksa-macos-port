@@ -1,7 +1,7 @@
 // Text rewrites of translated MSL, and what they read in it: pure functions of the text, which need no device and no
 // driver state (the driver's tests call them on their own). Each gives the text back unchanged where what it looks for
-// isn't there, or isn't of the shape it expects. Who calls them: pipelines/compile.mm (early fragment tests, a shader
-// override's specialization values), pipelines/rtpipeline.mm (intersectors), pipelines/pipelines.mm (the records
+// isn't there, or isn't of the shape it expects. Who calls them: pipelines/compile.mm (the selection-free states, a
+// shader override's specialization values), pipelines/rtpipeline.mm (intersectors), pipelines/pipelines.mm (the records
 // tessellation's kernels exchange), shaders/translate.mm (its own edits).
 #include "shaders/mslpatch.h"
 #include <algorithm>
@@ -53,8 +53,8 @@ bool callArgs(const std::string& s, size_t open, std::vector<std::string>* args,
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------
-// Early fragment tests (pipelines/compile.mm): whether a fragment shader's every store is to the selection mask, and
-// the stage with the attribute
+// Selection-free states (pipelines/compile.mm): whether a fragment shader's every store is to the selection mask, and
+// the stage without those stores
 
 bool kmtlMslStoresOnlySelection(const std::string& msl) {
     size_t stores = countOf(msl, ".write(");
@@ -64,17 +64,27 @@ bool kmtlMslStoresOnlySelection(const std::string& msl) {
         if (!constant && msl.compare(at + 7, 14, "T& operator []") != 0) return false;
     }
     return msl.find("\nfragment ") != std::string::npos && stores > 0 && stores == countOf(msl, "selectedMap.write(") &&
-           msl.find("atomic_") == std::string::npos && msl.find("discard_fragment") == std::string::npos &&
-           msl.find("[[depth(") == std::string::npos && msl.find("[[sample_mask]]") == std::string::npos &&
-           msl.find("[[stencil]]") == std::string::npos && msl.find("early_fragment_tests") == std::string::npos;
+           msl.find("atomic_") == std::string::npos;
 }
 
-// A fragment stage's MSL with early fragment tests ("" without a fragment function)
-std::string kmtlMslWithEarlyTests(std::string msl) {
-    size_t at = msl.find("\nfragment ");
-    if (at == std::string::npos) return "";
-    msl.insert(at + 1, "[[early_fragment_tests]] ");
-    return msl;
+// A fragment stage's MSL without its stores to the selection mask ("" without a fragment function or such a store, or
+// with one it can't take out). SPIRV-Cross writes each store, a call that returns nothing, as a statement of its own;
+// the store's text goes and its ';' stays, an empty statement, so a store under an if without braces leaves the if
+// guarding nothing rather than the next statement
+std::string kmtlMslWithoutSelectionStores(std::string msl) {
+    if (msl.find("\nfragment ") == std::string::npos) return "";
+    const std::string call = "selectedMap.write(";
+    size_t removed = 0;
+    for (size_t at; (at = msl.find(call)) != std::string::npos; removed++) {
+        size_t start = msl.find_last_of(";{}\n", at);
+        start = msl.find_first_not_of(" \t", start == std::string::npos ? 0 : start + 1);
+        size_t end = at + call.size(), depth = 1;
+        for (; end < msl.size() && depth; end++) depth += msl[end] == '(' ? 1 : msl[end] == ')' ? -1 : 0;
+        size_t semi = depth ? std::string::npos : msl.find_first_not_of(" \t", end);
+        if (semi == std::string::npos || msl[semi] != ';') return "";
+        msl.erase(start, semi - start);
+    }
+    return removed ? msl : "";
 }
 
 // ---------------------------------------------------------------------------------------------------------------

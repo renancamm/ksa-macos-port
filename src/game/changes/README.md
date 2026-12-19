@@ -149,7 +149,7 @@ gives both the same bytes with a zero after them.
 |---|---|---|
 | [`TerrainCache`](#terraincache) | Terrain Cache | skips the terrain's height passes while nothing changed |
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
-| [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | tests depth before shading vessels' hidden parts |
+| [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | lets the GPU skip shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
 | [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
@@ -207,11 +207,12 @@ draw their translucent meshes in between. Same image; with MSAA x2 about 0.2-0.5
 [`HiddenPartsSkip.cs`](optimizations/HiddenPartsSkip.cs)
 
 With IVA Ray Tracing on, the cockpit view draws its parts with a shader that marks selected parts in the selection
-outline's mask, a store from the fragment shader, so it runs before the depth test and shades every hidden fragment
-too. The driver keeps a second state of such pipelines that tests depth first ([Shaders](../driver/README.md#shaders));
-the hook has each frame drawn with it while no part is selected, when the stores never run. Same image; on an M5 with
-the Balanced preset the Mixed Test's cockpit takes about 2 % less GPU time a frame. Elsewhere only the outline's own
-mask pass stores, drawn only for selected parts, and the hook changes nothing.
+outline's mask, a store from the fragment shader, so it runs before the depth test and shades every hidden fragment too.
+The driver keeps a second state of such pipelines with those stores taken out ([Shaders](../driver/README.md#shaders));
+the hook has each frame drawn with it while no part is selected, when the stores never run. Same image; on an M5 the
+cockpit's parts pass takes 0.47-0.70 ms against the game's 0.69-1.42 at Quality (MSAA x2), 0.28-0.41 against 0.42-0.89
+without MSAA. Elsewhere only the outline's own mask pass stores, drawn only for selected parts, and the hook changes
+nothing.
 
 ### `OceanBlendingSkip`
 
