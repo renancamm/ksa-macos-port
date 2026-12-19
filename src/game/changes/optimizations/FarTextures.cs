@@ -25,16 +25,16 @@ namespace KsaMetal.Hooks.Optimizations;
 // worker thread when one of their bodies comes within 200,000 km of a view's camera, waited for before the views are
 // prepared when one is within 100,000 km (a jump: the uploads begin at the frame's start), and let go again when all
 // their bodies have been farther than 300,000 km for 5 s. An image is let go only when every texture the game bound to
-// its bindless slot (ModLibrary.Binders; Load Textures Once puts several on one slot) is one of these and none is also
-// elsewhere in a body's template (the home body's, a far-seen layer's: the 2D clouds, the distant spheres' maps, the
-// ring's own), so a texture particles or frost use stays. Letting go points the slot and the textures at the game's
-// empty texture of the same kind (cube or 2D) and frees the image after the frames in flight; a biome map is also in
-// sets written once, the body's TextureSet (bindings 9, 10) and each view's MeshSets (10, 11), written again each time.
-// Only TextureReference images, made as their Bind makes them (size cap, reduction, mip chain); the others (a height
-// map's, the streamer's) keep theirs. Since KSA 5949 the game can switch systems while it runs (Program.SwapSystem): it
-// disposes the planet renderer and the bodies' render data before the new system loads, so the old system's images are
-// made again then without writing the sets that went with them (the new renderer writes its own from the textures'
-// views), and the game's exit is Program.Dispose, not the first texture freed (the switch frees the streamer's).
+// its bindless slot (ModLibrary.Binders) is one of these and none is also elsewhere in a body's template (the home
+// body's, a far-seen layer's: the 2D clouds, the distant spheres' maps, the ring's own), so a texture particles or
+// frost use stays. Letting go points the slot and the textures at the game's empty texture of the same kind (cube or
+// 2D) and frees the image after the frames in flight; a biome map is also in sets written once, the body's TextureSet
+// (bindings 9, 10) and each view's MeshSets (10, 11), written again each time. Only TextureReference images, made as
+// their Bind makes them (size cap, reduction, mip chain); the others (a height map's, the streamer's) keep theirs.
+// Since KSA 5949 the game can switch systems while it runs (Program.SwapSystem): it disposes the planet renderer and
+// the bodies' render data before the new system loads, so the old system's images are made again then without writing
+// the sets that went with them (the new renderer writes its own from the textures' views), and the game's exit is
+// Program.Dispose, not the first texture freed (the switch frees the streamer's).
 [Hook(Phase.Default, Switch = nameof(Settings.UnloadFarTextures))]
 internal static class FarTextures
 {
