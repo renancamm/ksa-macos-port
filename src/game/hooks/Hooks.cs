@@ -333,17 +333,12 @@ public static class Il
 // once, with its return type's default value. A prefix that returns false would skip the call, and with it every later
 // prefix that could change the call: a mod that draws from a prefix on SunbloomRenderer.Render would lose its drawing.
 // With the guard every prefix and postfix runs, and __runOriginal stays true. It goes in after every other transpiler,
-// which sees the game's own code. The guard's parameters are the method's, by name, and __instance. Several hooks can
-// guard one method: their guards run in the order the hooks applied, and the first that returns false skips the rest
-// and the body.
+// which sees the game's own code. The guard's parameters are the method's, by name, and __instance. A method takes one
+// hook's guard; the hook's Harmony owns the transpiler, so undoing the hook's patches takes it out.
 public static class Guard
 {
-    // The transpiler's owner: one transpiler a method, whichever hooks guard it (Harmony removes a patch method from
-    // every owner at once)
-    private static readonly Harmony Owner = new(Hooks.HarmonyId + nameof(Guard));
-    // Each guarded method, and its guards in the order they were added, with the Harmony id of the hook that added each
-    private static readonly Dictionary<RuntimeMethodHandle, (MethodBase Method, List<(string Hook, MethodInfo Guard)> Guards)>
-        Guarded = new();
+    // Each guarded method's guard, with the Harmony id of the hook that added it
+    private static readonly Dictionary<RuntimeMethodHandle, (string Hook, MethodInfo Guard)> Guards = new();
 
     public static void Patch(Harmony harmony, MethodInfo method, Type type, string name)
     {
@@ -353,63 +348,40 @@ public static class Guard
         if (method.ReturnType.IsByRef || !method.IsStatic && method.DeclaringType!.IsValueType)
             throw new ArgumentException($"{method.DeclaringType!.Name}.{method.Name} can't take a guard");
         Arguments(method, guard);
-        lock (Guarded)
-        {
-            if (!Guarded.TryGetValue(method.MethodHandle, out var entry))
-                Guarded[method.MethodHandle] = entry = (method, new());
-            if (entry.Guards.Exists(g => g.Hook == harmony.Id))
-                throw new InvalidOperationException($"{method.DeclaringType!.Name}.{method.Name} already has a guard of {harmony.Id}");
-            entry.Guards.Add((harmony.Id, guard));
-        }
-        // Harmony's lock is taken outside this one: the transpiler takes this one inside Harmony's. The method has the
-        // transpiler when Harmony says so, also after a guard's patch that threw
-        if (Harmony.GetPatchInfo(method)?.Transpilers.Any(p => p.owner == Owner.Id) == true)
-            Owner.CreateProcessor(method).Patch();
-        else
-            Owner.Patch(method, transpiler: new HarmonyMethod(typeof(Guard), nameof(Transpiler)) { priority = Priority.Last });
+        lock (Guards)
+            if (!Guards.TryAdd(method.MethodHandle, (harmony.Id, guard)))
+            {
+                var guarded = $"{method.DeclaringType!.Name}.{method.Name}";
+                throw new InvalidOperationException($"{guarded} already has a guard of {Guards[method.MethodHandle].Hook}");
+            }
+        var transpiler = new HarmonyMethod(typeof(Guard), nameof(Transpiler)) { priority = Priority.Last };
+        harmony.Patch(method, transpiler: transpiler);
     }
 
-    // Before a hook's patches are undone: its guards go, and the methods it guarded are built without them
+    // Before a hook's patches are undone: its guards go; the hook's UnpatchAll then builds the methods without them
     public static void Remove(Harmony harmony)
     {
-        var changed = new List<(MethodBase Method, bool Left)>();
-        lock (Guarded)
-            foreach (var (handle, (method, guards)) in Guarded.ToArray())
-                if (guards.RemoveAll(g => g.Hook == harmony.Id) > 0)
-                {
-                    changed.Add((method, guards.Count > 0));
-                    if (guards.Count == 0)
-                        Guarded.Remove(handle);
-                }
-        foreach (var (method, left) in changed)
-            if (left)
-                Owner.CreateProcessor(method).Patch();
-            else
-                Owner.Unpatch(method, HarmonyPatchType.Transpiler, Owner.Id);
+        lock (Guards)
+            foreach (var (handle, (hook, _)) in Guards.ToArray())
+                if (hook == harmony.Id)
+                    Guards.Remove(handle);
     }
 
-    // if (!guard(...) || !guard2(...)) return default; then the body
+    // if (!guard(...)) return default; then the body
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
         ILGenerator generator, MethodBase original)
     {
-        MethodInfo[] guards;
-        lock (Guarded)
-            guards = Guarded.TryGetValue(original.MethodHandle, out var entry) ? entry.Guards.Select(g => g.Guard).ToArray() : [];
+        MethodInfo? guard;
+        lock (Guards)
+            guard = Guards.TryGetValue(original.MethodHandle, out var entry) ? entry.Guard : null;
         var code = instructions.ToList();
-        if (guards.Length == 0)
+        if (guard == null)
             return code;
         var body = generator.DefineLabel();
-        var skip = generator.DefineLabel();
         code[0].labels.Add(body);
-        var check = new List<CodeInstruction>();
-        foreach (var guard in guards)
-        {
-            check.AddRange(Arguments(original, guard));
-            check.Add(new CodeInstruction(OpCodes.Call, guard));
-            check.Add(new CodeInstruction(OpCodes.Brfalse, skip));
-        }
-        check.Add(new CodeInstruction(OpCodes.Br, body));
-        int skipped = check.Count;
+        var check = Arguments(original, guard);
+        check.Add(new CodeInstruction(OpCodes.Call, guard));
+        check.Add(new CodeInstruction(OpCodes.Brtrue, body));
         if (original is MethodInfo { ReturnType: var result } && result != typeof(void))
         {
             var local = generator.DeclareLocal(result);
@@ -418,7 +390,6 @@ public static class Guard
             check.Add(new CodeInstruction(OpCodes.Ldloc, local));
         }
         check.Add(new CodeInstruction(OpCodes.Ret));
-        check[skipped].labels.Add(skip);
         code.InsertRange(0, check);
         return code;
     }
