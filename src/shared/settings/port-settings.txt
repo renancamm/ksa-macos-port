@@ -100,7 +100,6 @@ smoother_srb_flames | bool | true | | restart | hooks:SrbFlames | | | | Smoother
 background_shader_compiling | bool | true | | restart | driver | | | | Background Shader Compiling | Compiles shaders in the background, so the game doesn't stop for each one.
 shader_cache | bool | true | | restart | driver | | | | Shader Cache | Keeps translated shaders on disk, so later starts don't translate them again.
 shader_constant_memory | bool | true | | restart | driver | | | | Shader Constant Memory | Shaders read their data through a faster kind of memory.
-in_place_shader_parameters | bool | true | | restart | driver | | | | In-Place Shader Parameters | Shaders read the game's parameters in place instead of copying them. Faster in big explosions.
 idle_thread_sleep | bool | true | | restart | hooks:IdleThreadSleep | | | | Idle Thread Sleep | Background threads sleep while they wait, instead of keeping the CPU busy. Less CPU use.
 loading_screen_fps_cap | bool | true | | restart | hooks:LoadingScreenCap | | | | Loading Screen FPS Cap | Draws the loading screen at 30 FPS. The game loads about 2 seconds faster.
 

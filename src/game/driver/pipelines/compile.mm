@@ -54,7 +54,7 @@ static void dumpMSL(const std::string& name, const std::string& msl, const std::
 }
 
 // One compile per MSL text: a second caller (the game and the prewarm thread) waits for the first.
-static id<MTLLibrary> compileMSL(KDevice* dev, const std::string& msl, std::string* err) {
+id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err) {
     uint64_t h = kmtlHash(msl.data(), msl.size());
     std::shared_ptr<KDevice::LibraryEntry> entry;
     bool owner = false;
@@ -84,23 +84,6 @@ static id<MTLLibrary> compileMSL(KDevice* dev, const std::string& msl, std::stri
     entry->done = true;
     entry->cv.notify_all();
     return lib;
-}
-
-// A stage's MSL with its uniform structs read in place, or as translated when that doesn't compile
-id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err, std::string* compiled) {
-    if (compiled) *compiled = msl;
-    if (kmtlConfig().inPlaceShaderParameters) {
-        std::string refs = kmtlMslUniformRefs(msl);
-        if (refs != msl) {
-            std::string refErr;
-            if (id<MTLLibrary> lib = compileMSL(dev, refs, &refErr)) {
-                if (compiled) *compiled = refs;
-                return lib;
-            }
-            KLOG(1, "uniform struct references don't compile, the translation as it was instead: %s", refErr.c_str());
-        }
-    }
-    return compileMSL(dev, msl, err);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -196,19 +179,19 @@ id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::
     const KTranslated* tr = &t;
     const std::string dumpName = earlyTests ? nameStr + "_early" : nameStr;
     const char* name = dumpName.c_str();
-    std::string err, msl = tr->msl, used;
-    if (!compiled) compiled = &used;
+    std::string err, msl = tr->msl;
     if (earlyTests && (msl = kmtlMslWithEarlyTests(msl)).empty()) return nil;
     id<MTLLibrary> lib = nil;
     if (rtLaunch && kmtlConfig().ivaRaySearch) {
         std::string rt = kmtlMslRtIntersectors(msl), rtErr;
         if (rt != msl) {
-            if ((lib = kmtlCompileStageMSL(dev, rt, &rtErr, compiled))) msl = rt;
+            if ((lib = kmtlCompileStageMSL(dev, rt, &rtErr))) msl = rt;
             else KLOG(1, "ray tracing kernel with intersectors doesn't compile, the translation as it was instead: %s", rtErr.c_str());
         }
     }
-    if (!lib) lib = kmtlCompileStageMSL(dev, msl, &err, compiled);
-    dumpMSL(name, *compiled, err);
+    if (!lib) lib = kmtlCompileStageMSL(dev, msl, &err);
+    if (compiled) *compiled = msl;
+    dumpMSL(name, msl, err);
     if (!lib) {
         KERR("shader %s: MSL compile failed: %s", name, err.c_str());
         return nil;

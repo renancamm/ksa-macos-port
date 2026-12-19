@@ -5,9 +5,6 @@
 #include <string>
 #include <vector>
 
-// The stage with its uniform blocks' structs read in place: copies of a constant block's struct become references to
-// it, and the helpers that take one take a constant reference (KSA_MTL_IN_PLACE_SHADER_PARAMETERS)
-std::string kmtlMslUniformRefs(const std::string& msl);
 // Whether a fragment shader's every store is to the selection mask, so it gets a state with early fragment tests
 bool kmtlMslStoresOnlySelection(const std::string& msl);
 // The fragment stage with early fragment tests ("" without a fragment function)
