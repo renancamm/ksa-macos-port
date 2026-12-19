@@ -63,8 +63,8 @@ lower_rate_under_heavy_load | bool | true | steady_frame_rate!=off | restart | d
 frame_interpolation | bool | false | steady_frame_rate=60,upscaling=metalfx | restart | driver, hooks:RenderScale | false,false,false | | | Interpolate Above the Limit | Smoother motion at 60 FPS on a 120 Hz display: MetalFX adds a frame between each two while there's time to spare. Slightly more delay.
 
 [performance] Extra Performance | Faster, with small trade-offs.
-baked_milky_way | bool | false | | restart | hooks:BakedMilkyWay | true,true,true | | | Baked Milky Way | Draws the Milky Way's dust from a picture made at start. Faster with much sky in view, and slightly softer.
 simpler_pcss_shadows | bool | false | game:pcss | restart | hooks:PcssShadows | true,true,true | | | Simpler PCSS Shadows | With Cascaded Shadow Filter on Pcss (Graphics), nearby soft shadows are simpler. Faster in grass; shadows cast from high above can look sharper.
+baked_milky_way | bool | false | | restart | hooks:BakedMilkyWay | true,true,false | | | Baked Milky Way | Draws the Milky Way's dust from a picture made at start. Faster with much sky in view, and slightly softer.
 fewer_cloud_steps | bool | false | | restart | hooks:CloudSteps | true,true,false | | | Fewer Cloud Steps | Draws nearby clouds in fewer, longer steps. Faster with clouds in view.
 fewer_cloud_shadow_updates | bool | false | | restart | hooks:CloudShadows | true,true,false | | | Fewer Cloud Shadow Updates | Updates the shadows and light clouds cast on the ground less often. A little faster; both lag behind moving clouds.
 fewer_smoke_steps | bool | false | | restart | hooks:SmokeSteps | true,true,false | | | Fewer Smoke Steps | Draws rocket smoke in fewer, longer steps. Faster in big plumes and explosions; a launch's plume looks a little different up close.
