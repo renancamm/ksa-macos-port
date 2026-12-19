@@ -525,7 +525,6 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 | [`OrbitAmbientOcclusion`](#orbitambientocclusion) | No Orbit Ambient Occlusion | leaves out ambient occlusion in orbit with no vessel close by |
 | [`CloudShadows`](#cloudshadows) | Fewer Cloud Shadow Updates | refreshes a quarter of the cloud shadow slices a frame |
 | [`DebrisSettle`](#debrissettle) | Debris Settles in Warp | settles pieces nobody flies, which hold warp back |
-| [`SkyLighting`](#skylighting) | Fewer Sky Lighting Updates | filters the sky's light every fourth frame |
 | [`WarpCloudShadows`](#warpcloudshadows) | Lighter Warp Cloud Shadows | skips the full cloud shadow rebuilds of high warp |
 | [`CrewPortraits`](#crewportraits) | Skip Hidden Crew Portraits, Crew Portraits at 15 FPS | draws the crew's faces only while shown, or at 15 FPS |
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
@@ -774,23 +773,6 @@ Measured:
 - The Warp Test on an M5, five games a side, with Lighter Tumbling Physics, without -> with the falling pieces' step:
   about 50 pieces under the ground a game -> 0-5, all at x1 before the warp; the falling part's warp 6 % higher (its P99
   frame 56 -> 45 ms); in debris, frames over 1 s 0-2 a game -> none (its worst 0.7-2.0 -> 0.2-0.9 s).
-
-### `SkyLighting`
-
-**Row:** Fewer Sky Lighting Updates (`fewer_sky_lighting_updates`) · **File:**
-[`SkyLighting.cs`](features/SkyLighting.cs)
-
-Since KSA 5801 each view that draws an atmosphere filters its sky every frame into a prefiltered sky LUT
-(`AtmosphereRenderer.RenderPrefilteredSkyLut`, 64 x 64 x 6 texels): the sky light of the terrain, grass, buildings and
-vessels within 10 km of the camera and the ocean's sky reflection at any distance, at the same cost at every resolution.
-
-The hook filters it every fourth frame, and at once for a view's new LUT, another atmosphere, or a camera that has moved
-more than 1 km, relative to the planet's centre, since the last update (a cut, a jump, a vessel switch, and the planet's
-turning, which moves the sun: every frame at high warp). Between updates the sky light and the ocean's sky reflection
-trail by up to three frames; with the game paused and the camera still, the image is the game's.
-
-On an M5, five games a side at the Balanced preset, it saves about 0.2 ms, 1 % of the frame in the Mixed Test's kitten
-and cockpit views (the others within noise).
 
 ### `WarpCloudShadows`
 
