@@ -481,9 +481,9 @@ internal static partial class MacPortTab
         return (min, max);
     }
 
-    // A row's tag after its label (trade-off, warp), or after what follows the label (after: its right edge), a small
-    // chip: the captions' muted font in capitals on the sliders' inset fill with a frame's hairline, where the control
-    // and the note in front of it (none: "") leave room
+    // A row's tag after its label (trade-off, warp, image), or after what follows the label (after: its right edge), a
+    // small chip: the captions' muted font in capitals on the sliders' inset fill with a frame's hairline, where the
+    // control and the note in front of it (none: "") leave room
     private static void Tag(string label, string tag, string note, float after = 0f)
     {
         var at = ImGui.GetCursorScreenPos();

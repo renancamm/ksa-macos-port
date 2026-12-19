@@ -64,8 +64,9 @@ runs before the file exists, applies the tier rule to its one setting itself
 
 A row Auto Memory Saving sets has three values in the `memory` column, one per tier, the last its default. The tests
 check them, that the Memory section's rows are the ones that have them, and that none of those has presets' values.
-A Memory row with a cost a player can see (a pause, an effect not shown) has `trade-off` in the `tag` column, and an
-Extra Performance row that changes time warp has `warp`; the tab shows the tag after the row's label.
+A Memory row with a cost a player can see (a pause, an effect not shown) has `trade-off` in the `tag` column, an
+Extra Performance row that changes time warp has `warp`, and an Optimizations row that improves the picture rather than
+the speed has `image`; the tab shows the tag after the row's label.
 
 ## Rows that wait
 

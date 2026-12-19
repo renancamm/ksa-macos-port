@@ -36,7 +36,8 @@
 #             comma separated; Off gives the row its default, the last tier's. None for a setting Auto Memory Saving
 #             leaves alone (AutoMemorySaving.cs in this folder). A row has presets or memory values, never both
 #   tag       a word the tab shows after the row's label: trade-off, on a Memory row with a cost a player can see;
-#             warp, on an Extra Performance row that changes time warp
+#             warp, on an Extra Performance row that changes time warp; image, on an Optimizations row that improves
+#             the picture rather than the speed
 #   label     its row in the tab; help: the row's tooltip and the file's comment, which the values' help follows
 
 [presets] Presets | The game's graphics and this tab, set together.
@@ -95,7 +96,7 @@ skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | 
 shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.
 vsync_pacing | bool | true | game:vsync | restart | driver | | | | Vsync Pacing | With Vsync, starts each frame as soon as the GPU is ready for it. A higher frame rate in a window.
-smoother_srb_flames | bool | true | | restart | hooks:SrbFlames | | | | Smoother SRB Flames | Draws SRB flames with less grain while the rocket moves, mostly near the nozzles.
+smoother_srb_flames | bool | true | | restart | hooks:SrbFlames | | | image | Smoother SRB Flames | Draws SRB flames with less grain while the rocket moves, mostly near the nozzles.
 background_shader_compiling | bool | true | | restart | driver | | | | Background Shader Compiling | Compiles shaders in the background, so the game doesn't stop for each one.
 shader_cache | bool | true | | restart | driver | | | | Shader Cache | Keeps translated shaders on disk, so later starts don't translate them again.
 shader_constant_memory | bool | true | | restart | driver | | | | Shader Constant Memory | Shaders read their data through a faster kind of memory.
