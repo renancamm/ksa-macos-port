@@ -10,10 +10,10 @@
 // info, so it runs on the calling thread
 bool kmtlPrepareStage(const VkPipelineShaderStageCreateInfo* st, spv::ExecutionModel model, KPipelineLayout* layout,
                       const KStageOptions& so, KTranslated* tr, std::string* outName);
-// A translated stage's function: rtLaunch, a ray tracing kernel; earlyTests, a fragment function with early fragment
-// tests (kmtlMslStoresOnlySelection); compiled: the source it compiled
+// A translated stage's function: rtLaunch, a ray tracing kernel; selectionFree, a fragment function without its
+// stores to the selection mask (kmtlMslStoresOnlySelection); compiled: the source it compiled
 id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::string& nameStr, bool rtLaunch = false,
-                                 bool earlyTests = false, std::string* compiled = nullptr);
+                                 bool selectionFree = false, std::string* compiled = nullptr);
 // Both: a stage ready and compiled
 id<MTLFunction> kmtlMakeFunction(KDevice* dev, const VkPipelineShaderStageCreateInfo* st, spv::ExecutionModel model,
                                  KPipelineLayout* layout, const KStageOptions& so, KTranslated* tr);

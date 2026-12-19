@@ -5,10 +5,11 @@
 #include <string>
 #include <vector>
 
-// Whether a fragment shader's every store is to the selection mask, so it gets a state with early fragment tests
+// Whether a fragment shader's every store is to the selection mask, so it gets a state without them
 bool kmtlMslStoresOnlySelection(const std::string& msl);
-// The fragment stage with early fragment tests ("" without a fragment function)
-std::string kmtlMslWithEarlyTests(std::string msl);
+// The fragment stage without its stores to the selection mask ("" without a fragment function or such a store, or
+// with one it can't take out)
+std::string kmtlMslWithoutSelectionStores(std::string msl);
 // A shader override's MSL with the specialization values of the translation it replaces
 std::string kmtlMslKeepSpecialization(std::string msl, const std::string& translated);
 // A ray tracing kernel with its traces as intersector calls (KSA_MTL_IVA_RAY_SEARCH), or unchanged when a trace doesn't

@@ -1,6 +1,6 @@
 // A pipeline stage made ready and compiled: translated (shaders/translate.mm) or taken from the disk cache, overridden,
 // its MSL rewritten (shaders/mslpatch.cpp) and compiled (once per MSL text and device) into its function, on the
-// pipeline workers; the pipelines' creation cost; early fragment tests' switch.
+// pipeline workers; the pipelines' creation cost; the selection-free states' switch.
 #include "compile.h"
 #include "spirv_msl.hpp"
 #include <memory>
@@ -15,7 +15,7 @@ struct CompileState {
     // compiled), pipeline states made, and the microseconds they took
     std::atomic<int64_t> usCompile{0}, usPipeline{0};
     std::atomic<int> nCompile{0}, nCompileCached{0}, nPipeline{0};
-    std::atomic<bool> earlyFragmentTests{false};  // ksaMtlEarlyFragmentTests
+    std::atomic<bool> selectionFreeStates{false};  // ksaMtlSelectionFreeStates
 };
 CompileState& g_compile = *new CompileState;
 }  // namespace
@@ -156,31 +156,32 @@ bool kmtlPrepareStage(const VkPipelineShaderStageCreateInfo* st, spv::ExecutionM
     return true;
 }
 
-// Early fragment tests (KSA_MTL_EARLY_FRAGMENT_TESTS, on by default). A fragment shader that stores to an image runs
+// Selection-free states (KSA_MTL_SELECTION_FREE_STATES, on by default). A fragment shader that stores to an image runs
 // before the depth test, as Vulkan and Metal require for its stores, so every hidden fragment of its draws is shaded and
 // the GPU's hidden surface removal can't skip them. KSA's ray-traced cockpit shader and the outline's mask pass store
 // only for selected parts, into the mask the selection outline is drawn from (selectedMap). Such a pipeline also gets
-// a state whose fragment function tests depth first, which draws bind while the hooks say no part is selected; with
-// nothing selected the stores never run, so the image is the same. Only for shaders whose every store is to that
-// mask, without atomics, writable buffers, discard or outputs besides colour (depth, sample mask, stencil); the
-// pipeline checks alpha to coverage.
-KMTL_EXPORT void ksaMtlEarlyFragmentTests(bool on) {
+// a state whose fragment function has those stores taken out, which draws bind while the hooks say no part is
+// selected; with nothing selected the stores never run, so the image is the same. Only for shaders whose every store is
+// to that mask, without atomics or writable buffers (side effects that would keep the removal off). Forcing early
+// fragment tests on the shader with its stores instead costs under MSAA: on an M5 at x2 the cockpit's pass took about
+// 1.7 times the game's own, without the stores 0.6 times; early tests change nothing once the stores are out.
+KMTL_EXPORT void ksaMtlSelectionFreeStates(bool on) {
     KTRACE_FIRST_PLAIN();
-    g_compile.earlyFragmentTests.store(on, std::memory_order_relaxed);
+    g_compile.selectionFreeStates.store(on, std::memory_order_relaxed);
 }
 
-bool kmtlEarlyFragmentTests() { return g_compile.earlyFragmentTests.load(std::memory_order_relaxed); }
+bool kmtlSelectionFreeStates() { return g_compile.selectionFreeStates.load(std::memory_order_relaxed); }
 
 // MSL compile and function of a prepared stage: thread-safe, so asynchronous pipeline creation runs it on workers. A
 // ray tracing kernel traces with intersectors (KSA_MTL_IVA_RAY_SEARCH), or as translated when that doesn't compile;
-// earlyTests: a fragment function with early fragment tests (kmtlMslStoresOnlySelection)
+// selectionFree: a fragment function without its stores to the selection mask (kmtlMslStoresOnlySelection)
 id<MTLFunction> kmtlCompileStage(KDevice* dev, const KTranslated& t, const std::string& nameStr, bool rtLaunch,
-                                 bool earlyTests, std::string* compiled) {
+                                 bool selectionFree, std::string* compiled) {
     const KTranslated* tr = &t;
-    const std::string dumpName = earlyTests ? nameStr + "_early" : nameStr;
+    const std::string dumpName = selectionFree ? nameStr + "_selection_free" : nameStr;
     const char* name = dumpName.c_str();
     std::string err, msl = tr->msl;
-    if (earlyTests && (msl = kmtlMslWithEarlyTests(msl)).empty()) return nil;
+    if (selectionFree && (msl = kmtlMslWithoutSelectionStores(msl)).empty()) return nil;
     id<MTLLibrary> lib = nil;
     if (rtLaunch && kmtlConfig().ivaRaySearch) {
         std::string rt = kmtlMslRtIntersectors(msl), rtErr;

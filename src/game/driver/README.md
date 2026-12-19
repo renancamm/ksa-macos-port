@@ -34,14 +34,15 @@ a pipeline, and Metal compiles the result. Translation and compilation take time
 - At startup, the shaders of the previous run are compiled in the background. Metal keeps compiled shaders in a
   system cache, which macOS clears when it updates; the background compile refills it.
 
-**Early fragment tests.** A fragment shader that stores to an image runs before the depth test, as Vulkan and Metal
+**Selection-free states.** A fragment shader that stores to an image runs before the depth test, as Vulkan and Metal
 require for its stores, so every hidden fragment of its draws is shaded and the GPU's hidden surface removal can't skip
-it. With IVA Ray Tracing on, the cockpit view's shader stores only for selected parts, into the mask the selection
-outline is drawn from; the outline's own mask pass stores too, drawn only for selected parts. The driver gives each
-pipeline whose fragment shader stores only to that mask (and doesn't discard or write depth) a second state that tests
-depth first, and draws with it while `ksaMtlEarlyFragmentTests` says so: the hooks do while no part is selected, when
-the stores never run, so the image is the same. On an M5 with the Balanced preset the Mixed Test's cockpit takes about
-2 % less GPU time a frame.
+it. With IVA Ray Tracing on, the cockpit view's parts store only for selected parts, into the mask the selection outline
+is drawn from; the outline's own mask pass stores too, drawn only for selected parts. The driver gives each pipeline
+whose fragment shader stores only to that mask (without atomics or writable buffers) a second state with those stores
+taken out, and draws with it while `ksaMtlSelectionFreeStates` says so: the hooks do while no part is selected, when the
+stores never run, so the image is the same. Forcing early fragment tests on the shader with its stores, the way this
+began, costs under MSAA: on an M5 at x2 the cockpit's parts pass took about 1.7 times the game's own; without the stores
+it takes 0.6 times at x2 and the same as early tests without MSAA.
 
 **The port's shader edits.** The port's program also edits the game's GLSL when it makes the app
 ([`../changes/`](../changes/README.md#unlit-shadowsedits)). The edits that skip shadows where there is no light, and
@@ -282,7 +283,7 @@ order the driver's locks are taken in, and what Metal's handlers may do.
 | `resources/accel.mm` | acceleration structures for ray queries |
 | `resources/dynamicresolution.mm` | dynamic resolution (`dynamic_resolution`; `dynamic_level`, an experiment): the images of the main view's size and its fractions, a texture per level in the same memory, the level's changes |
 | `shaders/modules.mm` | shader modules |
-| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: early fragment tests, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures, writes to 16-bit float images rounded to nearest: Apple GPUs round them toward zero, which darkens a history kept frame after frame) |
+| `shaders/mslpatch.cpp`, `mslpatch.h` | text rewrites of translated MSL: the selection mask's stores taken out, an override's specialization values, intersectors; a struct's fields (tessellation); the translation's own edits (multiview's layer, arrays of acceleration structures, writes to 16-bit float images rounded to nearest: Apple GPUs round them toward zero, which darkens a history kept frame after frame) |
 | `shaders/translate.mm`, `translate.h` | a shader stage's translation from SPIR-V to MSL |
 | `shaders/shadercache.mm` | the translation cache on disk and the background compile |
 | `shaders/corpus.mm` | the shader corpus (`shader_corpus`): translations recorded for the tests |
@@ -362,7 +363,7 @@ These switches turn a feature off or change a default, to work around a problem 
 | `dedicated_large_buffers` | off: buffers of 4 MB or more share Vulkan Memory Allocator's blocks (up to 256 MB) like smaller ones, so memory the game frees stays in its block (the Planetary Tour: the same on Earth, 0.05-0.34 GB more from the Moon on); try it when something looks wrong |
 | `skip_shadows_on_unlit_sides` | off: the port's shader edits that skip shadows where there is no light ([Shaders](#shaders)) look them up everywhere, as the game does; slower, try it when a shadow looks wrong |
 | `shared_shadow_samples` | off: every pixel filters the terrain's sun shadow with all its samples, as the game does, instead of sharing them with its 2x2 quad ([Shaders](#shaders)); slower, try it when a shadow on the ground looks wrong |
-| `early_fragment_tests` | off: no second state that tests depth first for pipelines whose fragment shader stores to an image ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
+| `selection_free_states` | off: no second state without the selection mask's stores for pipelines whose fragment shader stores only there ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
 | `simpler_light_under_clouds` | on: Simpler Light Under Clouds, the clouds' light on the ground, the sea and vessels read with one trilinear lookup a volume instead of the game's tricubic filter ([Shaders](#shaders)) |
 | `simpler_distant_clutter` | on: Simpler Distant Clutter, the ground clutter's mesh levels picked by half their size on screen, the switch to the trees' cards as the game's ([Shaders](#shaders)) |
@@ -481,7 +482,7 @@ command buffer, `ksaMtl<Area>` does the rest):
 | `ksaMtlCapture`, `ksaMtlCaptureRunning` | an Xcode GPU frame capture of the next frames (with `MTL_CAPTURE_ENABLED=1`), and whether it is still being written |
 | `ksaMtlZoneMode` | how the game's GPU profiler's timestamps are answered: as they come (each one a tiny encoder with counter samples that waits for all the work before it, through a queue barrier; one inside a render pass is taken at the pass's end, so a zone inside a pass reads about 0), labels only (answered at once, no encoder), or split (a render pass splits before the next draw after them; needs `gpu_zones`) |
 | `ksaMtlZoneBegin`, `ksaMtlZoneEnd` | a zone of the game's GPU profiler begins or ends in a recording; with `labels`, each encoder is named after the zone its first draw or dispatch ran in |
-| `ksaMtlEarlyFragmentTests` | whether draws use the pipelines' states that test depth first ([Shaders](#shaders)); the hooks' Skip Hidden Vessel Parts sets it at the start of a frame |
+| `ksaMtlSelectionFreeStates` | whether draws use the pipelines' states without the selection mask's stores ([Shaders](#shaders)); the hooks' Skip Hidden Vessel Parts sets it at the start of a frame |
 | `ksaMtlHdrNits` | the game's HDR UI Brightness and HDR Peak Brightness in nits, which HDR output maps to the display ([HDR](#hdr)); the hooks pass them when the game applies its Display settings |
 | `ksaMtlMemory` | the bytes the driver holds now: device memory by type (private, shared write-combined, shared cached), then its own (descriptor pool chunks, upload rings) |
 | `ksaMtlFrameRateView`, `ksaMtlFrameRateSize`, `ksaMtlFrameRateBeginFrame` | the Frame Rate section's controller (`steady_frame_rate`, `dynamic_resolution`): the main window's swapchain, the main view's size and the display's after each rebuild; the main view's size at the level now; at the start of each frame, the rate's step and the frame's level |

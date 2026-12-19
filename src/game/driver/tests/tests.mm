@@ -49,7 +49,7 @@ kernel void main0(device float* out [[buffer(0)]])
 }
 )";
 
-    // Early fragment tests: a fragment shader whose only stores are to the selection mask
+    // Selection-free states: a fragment shader whose only stores are to the selection mask
     const std::string fragment = R"(#include <metal_stdlib>
 using namespace metal;
 
@@ -59,13 +59,35 @@ fragment float4 main0(texture2d<float, access::write> selectedMap [[texture(0)]]
     return float4(0.0);
 }
 )";
-    ok &= expect(kmtlMslStoresOnlySelection(fragment), "early tests: stores only to the selection mask");
+    ok &= expect(kmtlMslStoresOnlySelection(fragment), "selection-free: stores only to the selection mask");
+    std::string atomics = fragment;
+    atomics.insert(atomics.find("    return"),
+                   "    atomic_thread_fence(mem_flags::mem_device, memory_order_seq_cst);\n");
+    ok &= expect(!kmtlMslStoresOnlySelection(atomics), "selection-free: not with atomics");
+    const std::string freed = kmtlMslWithoutSelectionStores(fragment);
+    ok &= expect(freed.find("selectedMap.write(") == std::string::npos &&
+                     freed.find("    return float4(0.0);") != std::string::npos &&
+                     freed.find("uint2(pos.xy)") == std::string::npos,
+                 "selection-free: the store taken out, the rest kept");
+    std::string twice = fragment;
+    twice.insert(twice.find("    return"),
+                 "    if (pos.x > 1.0) { s.selectedMap.write(float4(f(1.0, 2.0)), uint2(pos.xy)); }\n");
+    const std::string freedTwice = kmtlMslWithoutSelectionStores(twice);
+    ok &= expect(freedTwice.find("selectedMap.write(") == std::string::npos &&
+                     freedTwice.find("if (pos.x > 1.0) { ; }") != std::string::npos,
+                 "selection-free: every store, a qualified one inside a block too, its ';' left");
+    std::string loose = fragment;
+    loose.insert(loose.find("    return"),
+                 "    if (pos.y > 1.0)\n        selectedMap.write(float4(0.5), uint2(pos.xy));\n");
+    ok &= expect(kmtlMslWithoutSelectionStores(loose).find("if (pos.y > 1.0)\n        ;") != std::string::npos,
+                 "selection-free: a store under an if without braces leaves an empty statement");
+    std::string unended = fragment;
+    unended.replace(unended.find("uint2(pos.xy));"), 15, "uint2(pos.xy))");
+    ok &= expect(kmtlMslWithoutSelectionStores(unended).empty(), "selection-free: none for a store it can't take out");
     std::string discards = fragment;
     discards.insert(discards.find("    return"), "    discard_fragment();\n");
-    ok &= expect(!kmtlMslStoresOnlySelection(discards), "early tests: not with a discard");
-    ok &= expect(kmtlMslWithEarlyTests(fragment).find("\n[[early_fragment_tests]] fragment float4 main0(") != std::string::npos,
-                 "early tests: the attribute before the fragment function");
-    ok &= expect(kmtlMslWithEarlyTests(kernel).empty(), "early tests: none without a fragment function");
+    ok &= expect(kmtlMslStoresOnlySelection(discards), "selection-free: also with a discard (the stores alone go)");
+    ok &= expect(kmtlMslWithoutSelectionStores(kernel).empty(), "selection-free: none without a fragment function");
 
     // A shader override takes the translation's specialization values
     const std::string translated = "constant int kSteps_tmp [[function_constant(0)]];\n"

@@ -151,7 +151,8 @@ static void encodePipeline(KCommandBuffer* cb, id<MTLRenderCommandEncoder> enc, 
         [enc setRenderPipelineState:p->withoutStencil()];
         [enc setDepthStencilState:p->depthStencilNoStencil ? p->depthStencilNoStencil : p->depthStencil];
     } else {
-        [enc setRenderPipelineState:p->renderEarly && kmtlEarlyFragmentTests() ? p->renderEarly : p->render];
+        bool selectionFree = p->renderSelectionFree && kmtlSelectionFreeStates();
+        [enc setRenderPipelineState:selectionFree ? p->renderSelectionFree : p->render];
         [enc setDepthStencilState:p->depthStencil];
     }
     [enc setCullMode:p->cull];

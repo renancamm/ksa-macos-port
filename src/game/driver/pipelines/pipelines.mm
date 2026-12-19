@@ -631,15 +631,14 @@ static KPipeline* createGraphicsPipeline(KDevice* dev, const VkGraphicsPipelineC
     id<MTLRenderPipelineState> ps = nil;
     if (!async && !(ps = makeState(d))) return nullptr;
 
-    bool early = fs && !tess && kmtlConfig().earlyFragmentTests && !(ms && ms->alphaToCoverageEnable) &&
-                 kmtlMslStoresOnlySelection(ftr.msl);
+    bool selectionFree = fs && !tess && kmtlConfig().selectionFreeStates && kmtlMslStoresOnlySelection(ftr.msl);
     auto* p = new KPipeline();
     p->render = ps;
     if (!async && ps) keepNoStencil(p, d);
-    if (!async && early) {
-        if (id<MTLFunction> fe = kmtlCompileStage(dev, ftr, fname, false, true)) {
-            d.fragmentFunction = fe;
-            p->renderEarly = makeState(d);
+    if (!async && selectionFree) {
+        if (id<MTLFunction> fsf = kmtlCompileStage(dev, ftr, fname, false, true)) {
+            d.fragmentFunction = fsf;
+            p->renderSelectionFree = makeState(d);
             d.fragmentFunction = ffn;
         }
     }
@@ -653,21 +652,21 @@ static KPipeline* createGraphicsPipeline(KDevice* dev, const VkGraphicsPipelineC
         kmtlRunPipelineJob([=] {
             id<MTLFunction> v = kmtlCompileStage(dev, vt, vn);
             id<MTLFunction> f = hasFs ? kmtlCompileStage(dev, ft, fn) : nil;
-            id<MTLRenderPipelineState> state = nil, earlyState = nil;
+            id<MTLRenderPipelineState> state = nil, selectionFreeState = nil;
             if (v && (f || !hasFs)) {
                 d.vertexFunction = v;
                 d.fragmentFunction = f;
                 state = makeState(d);
                 if (state) keepNoStencil(p, d);  // before the done flag below publishes it
-                id<MTLFunction> fe = state && early ? kmtlCompileStage(dev, ft, fn, false, true) : nil;
-                if (fe) {
-                    d.fragmentFunction = fe;
-                    earlyState = makeState(d);
+                id<MTLFunction> fsf = state && selectionFree ? kmtlCompileStage(dev, ft, fn, false, true) : nil;
+                if (fsf) {
+                    d.fragmentFunction = fsf;
+                    selectionFreeState = makeState(d);
                 }
             }
             std::lock_guard<std::mutex> lock(pending->m);
             p->render = state;
-            p->renderEarly = earlyState;
+            p->renderSelectionFree = selectionFreeState;
             pending->done.store(true, std::memory_order_release);
             pending->cv.notify_all();
         });

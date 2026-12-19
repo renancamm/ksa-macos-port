@@ -38,7 +38,8 @@ struct KPipeline {
     // Tessellation: the vertex and control stages as compute kernels
     bool tess = false;
     KTessStages tessStages;
-    id<MTLRenderPipelineState> renderEarly = nil;  // its fragment function tests depth first (kmtlEarlyFragmentTests)
+    // Its fragment function without the selection mask's stores (kmtlSelectionFreeStates)
+    id<MTLRenderPipelineState> renderSelectionFree = nil;
     uint32_t tessInCP = 3, tessOutCP = 3;
     bool tessQuads = false;
     bool tessPassthrough = false;  // control stage writes only tessellation factors; evaluation reads the vertex outputs
@@ -92,8 +93,8 @@ struct KPipeline {
     std::string captureSource, captureEntry;
 };
 
-// compile.mm: whether draws bind the early-test states of pipelines that have one (ksaMtlEarlyFragmentTests)
-bool kmtlEarlyFragmentTests();
+// compile.mm: whether draws bind the selection-free states of pipelines that have one (ksaMtlSelectionFreeStates)
+bool kmtlSelectionFreeStates();
 // compile.mm: a stage's MSL compiled, once per text and device
 id<MTLLibrary> kmtlCompileStageMSL(KDevice* dev, const std::string& msl, std::string* err);
 // compile.mm: threads per shader-compile pool (the pipeline workers, and the prewarm's own): all cores but two; the
