@@ -159,7 +159,6 @@ gives both the same bytes with a zero after them.
 | [`SrbFlames`](#srbflames) | Smoother SRB Flames | moves SRB flames with their vessel, for the upscaler |
 | [`IdleThreadSleep`](#idlethreadsleep) | Idle Thread Sleep | lets idle job workers sleep after 0.25 ms |
 | [`LoadingScreenCap`](#loadingscreencap) | Loading Screen FPS Cap | draws the loading screen at most every 33 ms |
-| [`TexturesOnce`](#texturesonce) | Load Textures Once | binds one GPU image for a file named twice |
 | [`FarTextures`](#fartextures) | Unload Far Textures | frees the images of worlds far from the camera |
 | [`FreedMemory`](#freedmemory) | Release Freed Memory | compacts the .NET heap once the game has loaded |
 | [`SoundsOnDisk`](#soundsondisk) | Sounds Kept on Disk | plays decoded sounds from files in the cache folder |
@@ -383,19 +382,6 @@ While the game loads, `Loading.OnFrame` draws the loading screen after every ste
 `Loading.State`), and each frame waits for the display (the previous present, then a drawable): with Vsync, steps
 shorter than a refresh wait for one each. The hook lets the main thread's frames through at most every 33 ms, and a call
 in between returns at once; a new `Loading.State` label always draws. On an M5 the game loads in 9 s instead of 11.
-
-### `TexturesOnce`
-
-**Row:** Load Textures Once (`load_textures_once`) · **File:** [`TexturesOnce.cs`](optimizations/TexturesOnce.cs)
-
-`TextureReference.Bind` makes a GPU image for each texture the game's files name, and some files are named more than
-once under other ids: the Moon's rock material also as Saturn's ring rocks, the ground textures of the Moon, Mars's snow
-and Pan's ice also as particles and frost (about 85 MB in the solar system).
-
-With the hook, a texture whose file is already bound with the same size cap and manifest takes the image, view and
-bindless slot of the first one bound; they are freed once, at exit. Height maps (`HeightReference`) and the maps the
-celestial streamer makes keep their own. With a Terrain texture cap below the rocks' 4096, the Moon's rocks are a
-smaller image than the rings' and both stay.
 
 ### `FarTextures`
 

@@ -3,13 +3,13 @@ using RenderCore;
 
 namespace KsaMetal.Hooks;
 
-// What the far textures and the textures loaded once hooks have in common about a TextureReference's image: the
-// setters Bind writes, whether Bind makes it, the size cap Bind applies, and an image's size
+// What the far textures hook knows about a TextureReference's image: the setters Bind writes, whether Bind makes it,
+// the size cap Bind applies, and an image's size
 internal static class TextureImages
 {
     private static System.Reflection.MethodInfo? _texture, _view;
 
-    // Looked up by each hook's Apply before it patches: Skip when the game's code moved
+    // Looked up by the hook's Apply before it patches: Skip when the game's code moved
     public static void Lookup()
     {
         _texture = Find.Setter(typeof(TextureReference), nameof(TextureReference.Texture));

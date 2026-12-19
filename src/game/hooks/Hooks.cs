@@ -207,8 +207,8 @@ public enum Phase
     // again, and the JIT can inline a small method it calls as it is then, so a patch made on it later never runs from it
     // (HiddenPartsSkip and EmptyCloudSpaceSkip: Program.RenderGame and RenderEditor, which call RenderAaPreparePasses,
     // patched by RenderScale's Upscale: MetalFX Spatial drew nothing; UiViewSize: Program.OnFrame, which calls
-    // Program.Render, patched by DynamicResolution; FreedMemory: Program's constructor, which calls Loading.State,
-    // ModLibrary.Bind and SetCameraUbo, patched by LoadingScreenCap, TexturesOnce and RenderScale)
+    // Program.Render, patched by DynamicResolution; FreedMemory: Program's constructor, which calls Loading.State and
+    // SetCameraUbo, patched by LoadingScreenCap and RenderScale)
     AfterCallees,
     // The port's own parts of the game (Restart, HDR, the Mac Port tab and its presets, the benchmark's runs), after the
     // patches: the tab's transpiler on GameSettings.OnDrawUi works on the code ResolutionList's made of it. Restart and
