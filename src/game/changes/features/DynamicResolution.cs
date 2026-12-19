@@ -371,8 +371,16 @@ internal static class DynamicResolution
         _bloomSizes = AccessTools.FieldRefAccess<KawaseBloomRenderer, int2[]>(Find.Field(typeof(KawaseBloomRenderer), "_renderingTargetSizes"));
         var update = Find.Method(typeof(KawaseBloomRenderer), nameof(KawaseBloomRenderer.UpdateShaderPass));
         Guard.Patch(harmony, update, typeof(DynamicResolution), nameof(BloomUpdateGuard));
-        harmony.Patch(update, prefix: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdatePrefix)),
-            finalizer: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdateFinalizer)));
+        try
+        {
+            harmony.Patch(update, prefix: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdatePrefix)),
+                finalizer: new HarmonyMethod(typeof(DynamicResolution), nameof(BloomUpdateFinalizer)));
+        }
+        catch
+        {
+            Guard.Unpatch(harmony, update);
+            throw;
+        }
     }
 
     // false, with levels, for a slot other than the frame's: its data waits for the frame that uses it

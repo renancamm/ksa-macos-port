@@ -355,7 +355,29 @@ public static class Guard
                 throw new InvalidOperationException($"{guarded} already has a guard of {Guards[method.MethodHandle].Hook}");
             }
         var transpiler = new HarmonyMethod(typeof(Guard), nameof(Transpiler)) { priority = Priority.Last };
-        harmony.Patch(method, transpiler: transpiler);
+        try
+        {
+            harmony.Patch(method, transpiler: transpiler);
+        }
+        catch
+        {
+            lock (Guards)
+                Guards.Remove(method.MethodHandle);
+            throw;
+        }
+    }
+
+    // A part of a hook that stops halfway: the hook's guard on the method goes, and the method is built without it
+    // (Harmony takes a patch method off a method whoever owns it: only the hook's own)
+    public static void Unpatch(Harmony harmony, MethodInfo method)
+    {
+        lock (Guards)
+        {
+            if (!Guards.TryGetValue(method.MethodHandle, out var entry) || entry.Hook != harmony.Id)
+                return;
+            Guards.Remove(method.MethodHandle);
+        }
+        harmony.Unpatch(method, AccessTools.Method(typeof(Guard), nameof(Transpiler)));
     }
 
     // Before a hook's patches are undone: its guards go; the hook's UnpatchAll then builds the methods without them
