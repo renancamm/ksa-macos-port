@@ -568,17 +568,17 @@ about 8, 30 or 85 m above can get a sharper edge; none of the views tried showed
 **Row:** Baked Milky Way (`baked_milky_way`) · **File:** [`BakedMilkyWay.cs`](features/BakedMilkyWay.cs)
 
 `MilkyWay.frag` works out the Milky Way's dust clouds for every pixel of its band from the view direction alone, about
-90 lookups of a noise texture each, 1-2 ms of a frame with much sky on an M5 (5-7 at the game's Milky Way Quality
-Ultra).
+90 lookups of a noise texture each: on KSA 6067 at the game's Milky Way Quality High, about 0.3-0.5 ms of a frame with
+much sky on an M5 (5-7 ms at Ultra on an earlier version).
 
 The hook bakes the clouds once into an 8192 x 512 strip over the band (8 MB), and again when the game's Milky Way
 Quality changes; with the port's shader edit ([`baked-milky-way.edits`](features/baked-milky-way.edits)) the shader
 reads the clouds from the strip.
 
-At the default field of view (50°) on a Retina display a texel of the strip is about 1.7 pixels, and the sky's pixels
-change by at most 1 of 255 in the views tried; zoomed in or in a larger window the clouds' finest grain can look softer.
-With the strip, at the Performance and Balanced presets, Milky Way Quality High costs what Low and Medium do (every view
-within 0.1 ms; Ultra not measured).
+At the default field of view (50°) on a Retina display a texel of the strip is about 1.7 pixels: the clouds' finest
+grain looks softer, most where the sky fills the view (at Saturn, a tenth of the pixels change, by up to 46 of 255), so
+the Quality preset leaves the row off. With the strip, at the Performance and Balanced presets, Milky Way Quality High
+costs what Low and Medium do (every view within 0.1 ms; Ultra not measured).
 
 ### `TumblingPhysics`
 

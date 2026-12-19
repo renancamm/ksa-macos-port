@@ -74,7 +74,7 @@ public static class TabPresets
                 rayTracing: true, exhausts: "High", indirectLight: 25)),
         new("quality", "Quality", "Best looking, a little faster.",
             "The game's image at the window's size, with its anti-aliasing and soft shadows. Only what costs much " +
-            "and barely shows is lighter: shadow sizes, nearby soft shadows, cockpit ray tracing, the Milky Way.",
+            "and barely shows is lighter: shadow sizes, nearby soft shadows, cockpit ray tracing.",
             2,
             Game(antiAliasing: "MultisampleX2", filter: "Pcss", cascades: 2048, terrain: 4096, milkyWay: "High", clouds: "High",
                 cloudShadows: "High", effects: "High", godrays: true, clutterShadows: true, plumeShadows: true,
@@ -113,11 +113,10 @@ public static class TabPresets
 
     // The port settings a preset gives, from the table's presets column (Performance, Balanced, Quality; -1: the
     // defaults), without the render scale when it doesn't upscale. Every Extra Performance row is on in Performance, and
-    // in Balanced where its change is small; Quality keeps the game's own image but for what costs much and barely shows:
-    // Baked Milky Way (sky pixels at most 1 of 255 apart, the game's Milky Way High at no cost) and the simpler PCSS
-    // search. The tumbling physics, the debris settling and the warp cloud shadows change warp, not the image, and are on
-    // in Balanced too: warp is too much of the game to leave to Performance. The slower crew portraits are on in
-    // Performance only
+    // in Balanced where its change is small; Quality keeps the game's own image but for what costs much and barely
+    // shows: the simpler PCSS search. The tumbling physics, the debris settling and the warp cloud shadows change warp,
+    // not the image, and are on in Balanced too: warp is too much of the game to leave to Performance. The slower crew
+    // portraits are on in Performance only
     public static Dictionary<string, string> Port(Preset preset)
     {
         var port = PortSettings.All.Where(s => s.Presets.Length > 0)
@@ -140,8 +139,9 @@ public static class TabPresets
         // keeps those at Medium. Its clouds are at High: Medium's grain at cloud edges shows in motion, and High costs
         // 0.1-0.6 ms more near the ground (the Tour's descent to earth4)
         exhausts ??= effects;
-        // With Baked Milky Way (Performance, Balanced and Quality), Milky Way High costs what Low and Medium do (M5,
-        // fast run: every view within 0.1 ms). Cloud Shadows Low costs what Medium does, so no preset goes below Medium.
+        // With Baked Milky Way (Performance and Balanced), Milky Way High costs what Low and Medium do (M5, fast run:
+        // every view within 0.1 ms); Quality draws it without the bake, about 0.3 ms more where the sky fills the view.
+        // Cloud Shadows Low costs what Medium does, so no preset goes below Medium.
         //
         // Ambient occlusion, the ocean and fur cost little (0-3 %): lower in Performance only
         string small = effects == "Low" ? "Low" : "High";
