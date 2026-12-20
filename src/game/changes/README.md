@@ -519,6 +519,7 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
+| [`TrackpadGestures`](#trackpadgestures) | Trackpad Gestures | turns, moves and zooms the cameras with trackpad gestures |
 | [`ResolutionList`](#resolutionlist) | none (always on) | lists the Display tab's resolutions in pixels |
 
 | Shader edit | What it does |
@@ -846,6 +847,31 @@ beside the notch. The hook passes the setting to the shim, when the game starts 
 A fresh install has no Resolution, and `GameSettings.ApplyTo` saves the window's size as one: the hook first gives such
 settings the selected screen's mode, not the size below the notch, which no display mode has. The benchmark's fixed
 settings leave the row off, so its runs keep the display's whole size.
+
+### `TrackpadGestures`
+
+**Row:** Trackpad Gestures (`trackpad_gestures`) · **File:** [`TrackpadGestures.cs`](features/TrackpadGestures.cs)
+
+The game's cameras take every scroll event as one mouse-wheel notch, whatever its size, and a trackpad sends dozens of
+small ones a swipe, more after the fingers lift. In the Vehicle Editor each one moves the camera 1 m up or down and
+restarts its jump to a new focus, so a swipe stutters and overshoots; in flight each one zooms 10 %. A sideways swipe
+counts as down. Turning the view takes a right-drag, panning the map a middle-drag, and the game reads no pinch.
+
+With `trackpad_gestures`, the hook takes a gesture's scroll events before the orbit camera and the map: a trackpad's
+or a Magic Mouse's, whose deltas are precise and carry a phase (a smooth-scrolling mouse's have none and stay the
+game's). It goes by the fingers' travel:
+
+| Gesture | Orbit camera (flight) | Vehicle Editor | Map |
+|---|---|---|---|
+| two-finger swipe | turns | turns | turns |
+| Shift + swipe | turns | moves the camera up or down, the vessel following the fingers | pans |
+| Control + swipe | zooms | zooms | zooms |
+| pinch | zooms | zooms | zooms |
+
+A swipe turns the view as much as a right-drag of the same length. Control + swipe is the Magic Mouse's zoom, which has
+no pinch; in the editor, Control + scroll on a grabbed part still moves the part. With macOS's zoom (Accessibility) set
+to Control + scroll, macOS takes that gesture first. The events after the fingers lift are dropped. A mouse wheel, the
+free camera and scrolling over the game's windows stay the game's. The setting changes while the game runs.
 
 ### `ResolutionList`
 
