@@ -418,7 +418,8 @@ Vorbis at about ten times their size).
 
 The hook decodes such a sound once as the game does, writes its PCM to a copy in KSA Metal's cache folder (`sounds/`),
 and has FMOD play that copy mapped from its file: the same samples, in pages macOS can let go of. Later starts map the
-copy without decoding. A sound whose copy can't be used loads as the game loads it.
+copy without decoding. A copy is named after its sound file's content, so every app and install with the same game
+shares one set. A sound whose copy can't be used loads as the game loads it.
 
 ### `unlit-shadows.edits`
 

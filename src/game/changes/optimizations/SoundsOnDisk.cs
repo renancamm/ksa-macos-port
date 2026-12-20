@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Brutal.FmodApi;
 using HarmonyLib;
@@ -14,13 +15,14 @@ namespace KsaMetal.Hooks.Optimizations;
 // disk (GameAudio.CreateFmodSound) as FMOD samples: FMOD decodes each file into PCM held in memory of its own for the
 // session, about 145 MB in all (the engines', the wind's and the interior's loops, decoded from Ogg Vorbis at about ten
 // times their size). A prefix decodes such a sound once as the game does, keeps its PCM in a copy in KSA Metal's cache
-// folder (sounds/, named after the file's path, size and date and FMOD's version), and gives FMOD that copy mapped from
-// the file (Mode.OpenMemoryPoint and OpenRaw, with the PCM's format, channels and rate): FMOD plays it in place, the
-// same samples, and macOS can let go of the pages and read them back. Later starts map the copy without decoding. A
-// sound whose copy can't be written or read, doesn't match, or that FMOD won't take mapped loads as the game loads it
-// (the first is logged), and its copy is made again at the next start; an error of the hook's own fails it, and that
-// sound and every one after it load as the game loads them. Copies unused for 60 days (an older game) are deleted when
-// the game starts, as the KTX shim's are.
+// folder (sounds/, named after the file's content, the mode the game decodes it with and FMOD's version, so every app
+// and install with the same sound shares one copy), and gives FMOD that copy mapped from the file (Mode.OpenMemoryPoint
+// and OpenRaw, with the PCM's format, channels and rate): FMOD plays it in place, the same samples, and macOS can let
+// go of the pages and read them back. Later starts map the copy without decoding. A sound whose copy can't be written
+// or read, doesn't match, or that FMOD won't take mapped loads as the game loads it (the first is logged), and its copy
+// is made again at the next start; an error of the hook's own fails it, and that sound and every one after it load as
+// the game loads them. Copies unused for 60 days (an older game) are deleted when the game starts, as the KTX shim's
+// are.
 [Hook(Phase.Default, Switch = nameof(Settings.SoundsKeptOnDisk))]
 internal static class SoundsOnDisk
 {
@@ -56,7 +58,7 @@ internal static class SoundsOnDisk
             if (_version == 0 && GameAudio.System.TryGetVersion(out var version, out _) == Result.Ok)
                 _version = version;
             var path = soundReference.ModPath;
-            file = CopyPath(path);
+            file = CopyPath(path, soundReference.Mode);
             if (file == null || !(File.Exists(file) || Decode(path, soundReference.Mode, file)))
                 return true;
             var (pcm, header, mapping) = Map(file);
@@ -134,19 +136,16 @@ internal static class SoundsOnDisk
 
     private const uint Magic = 0x444E534B;  // "KSND"
 
-    // The copy's name: the file's path, size and date, and FMOD's version
-    private static string? CopyPath(string path)
+    // The copy's name: the file's content (SHA-256, the first 16 bytes), the mode the game decodes it with and FMOD's
+    // version. Read whole at every start: about 30 MB for the game's sounds, about 20 ms on an M5
+    private static string? CopyPath(string path, Mode mode)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists)
+        if (!File.Exists(path))
             return null;
-        ulong h = 1469598103934665603ul;  // FNV-1a
-        foreach (char c in Path.GetFullPath(path))
-            h = (h ^ c) * 1099511628211ul;
-        h = (h ^ (ulong)info.Length) * 1099511628211ul;
-        h = (h ^ (ulong)info.LastWriteTimeUtc.Ticks) * 1099511628211ul;
-        h = (h ^ _version) * 1099511628211ul;
-        return Path.Combine(_folder, $"{h:x16}");
+        Span<byte> hash = stackalloc byte[32];
+        using (var stream = File.OpenRead(path))
+            SHA256.HashData(stream, hash);
+        return Path.Combine(_folder, $"{Convert.ToHexStringLower(hash[..16])}-{(uint)mode:x}-{_version:x}");
     }
 
     // FMOD decodes the file as the game has it decode it (a sample in memory); its PCM goes to the copy
