@@ -47,7 +47,6 @@ Always on: no fix has a row in the Mac Port tab.
 | [`cloud-edges.edits`](fixes/cloud-edges.edits) | the clouds' upscaler counts a pixel's history only when its last place lies between the outermost pixels' centres: with the camera moving, those pixels start again each frame, a pixel's line flickering along the screen's edges over clouds |
 | [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
-| [`ocean-refraction.edits`](fixes/ocean-refraction.edits) | the ocean's refraction accepts a place where nothing was drawn, and there the image it copies before drawing holds the starfield: shallow water shows a dark band of "deep" sea with stair-stepped edges, and notches beside a vessel |
 
 ### `DescriptorRefresh`
 
@@ -166,7 +165,6 @@ gives both the same bytes with a zero after them.
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
-| [`opaque-ocean.edits`](#opaque-oceanedits) | the ocean's refraction only where light comes through the water: the same image |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
@@ -486,17 +484,6 @@ and fades that detail in with the camera's distance: on Earth it is gone from 3,
 colour is the planet's colour map and its normal and maps go in times zero, yet every texture was still read. The edit
 skips the reads where the detail is gone and adds the colour map at each material's weight, with the same image. On
 an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views unchanged.
-
-### `opaque-ocean.edits`
-
-**Row:** none (always on) · **File:** [`opaque-ocean.edits`](optimizations/opaque-ocean.edits)
-
-The ocean adds what lies behind the water times its transmittance, which its depth sets and which the shore filter
-takes to 0 from 10 to 20 km up, where the depth is unreliable. The refraction still read the scene's depth five or six
-times and the colour behind once wherever the transmittance is 0: every pixel of the ocean seen from 20 km or higher,
-and deep water from anywhere. The edit makes the search and the read only where some light comes through, with the
-same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame wherever the sea is in view from 200 to
-36,000 km, 0.6 ms (3 %) over the open sea from 1 km and from 15 km.
 
 ## Features
 
