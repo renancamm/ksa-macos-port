@@ -2,7 +2,7 @@
 # KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES=0.
 #
 # The vessels', the kitten's and the buildings' shaders multiply the sun's light by the cascaded shadows for every
-# pixel, also where that light is already zero (surfaces turned away from the sun): the soft shadows' 32 taps for
+# pixel, also where that light is already zero (surfaces turned away from the sun): the soft shadows' taps for
 # nothing, about half of a cockpit's frame. The edits look a shadow up only where the light isn't zero (zero times a
 # shadow, at most 1, is zero). The terrain's sun shadow, the clouds' and the trails' shadows likewise only multiply
 # light that can be zero: the sun's on the buildings, the planet's own shadow on the ground clutter (for its light and
@@ -14,13 +14,12 @@
 # or the shadow pre-pass's value. The game looks the terrain's and the deferred materials' (the g-buffer's) shadows up
 # in pre-passes whose value only multiplies the sun's direct light: with one sample a pixel (no MSAA), they skip the
 # terrain where the planet's own shadow is zero (per quad, with a margin) and the materials where they face away from
-# the sun; at any sample count, the materials' other shadows where the planets' shadow is zero. Multisampled, the
-# resolve averages a pixel's samples, so a skipped sample would change its lit neighbours: the driver sets
-# PORT_SINGLE_SAMPLE (id 905) to false in a multisampled pipeline. The godrays' march, which the clouds' raymarch runs
-# too, multiplies the light reaching each step by the terrain's, the trails' and the clouds' shadows: they are looked
-# up only where that light isn't zero, and the clouds' only where the others let some through. The cockpit's ray
-# tracing traces a shadow ray towards each light that casts shadows, also from surfaces turned away from it: only
-# where the light isn't zero.
+# the sun. Multisampled, the resolve averages a pixel's samples, so a skipped sample would change its lit neighbours:
+# the driver sets PORT_SINGLE_SAMPLE (id 905) to false in a multisampled pipeline. The godrays' march, which the
+# clouds' raymarch runs too, multiplies the light reaching each step by the terrain's, the trails' and the clouds'
+# shadows: they are looked up only where that light isn't zero, and the clouds' only where the others let some
+# through. The cockpit's ray tracing traces a shadow ray towards each light that casts shadows, also from surfaces
+# turned away from it: only where the light isn't zero.
 #
 # The edits read PORT_SKIP_UNLIT_SHADOWS, a specialization constant (id 900) that the driver sets to false when
 # KSA_MTL_SKIP_SHADOWS_ON_UNLIT_SIDES is 0. Each shader that uses it declares it first (switch-*), behind a guard, as
@@ -70,10 +69,10 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ what looked the shadows up only where there is sunlight
 @@ needs switch-cascaded
 @@ find
-    sunlight *= GetCascadedShadow(inWorldPos, N, dotNL, viewDepth);
+    sunlight *= min(GetCascadedShadow(inWorldPos, N, dotNL, viewDepth), GetScreenSpaceShadow(gl_FragCoord));
 @@ replace
     if (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(sunlight, vec3(0.0))))  // macOS port: no shadow where there is no light
-        sunlight *= GetCascadedShadow(inWorldPos, N, dotNL, viewDepth);
+        sunlight *= min(GetCascadedShadow(inWorldPos, N, dotNL, viewDepth), GetScreenSpaceShadow(gl_FragCoord));
 
 @@ edit mesh-translucent Mesh/ModelTranslucent.frag
 @@ what looked the shadows up only where there is sunlight
@@ -118,8 +117,9 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ what looked the shadows up only where there is sunlight
 @@ needs quad-buildings
 @@ find
-        lightColor *= getSunShadowFiltered(terrainShadowUbo, inWorldPosition, geometricNormal)
-                    * GetCascadedShadow(inWorldPosition, geometricNormal, dotNL, viewDepth)
+        lightColor *= min(getSunShadowFiltered(terrainShadowUbo, inWorldPosition, geometricNormal)
+                        * GetCascadedShadow(inWorldPosition, geometricNormal, dotNL, viewDepth),
+                        GetScreenSpaceShadow(gl_FragCoord))
                     * GetScreenCloudShadows(gl_FragCoord)
                     * GetTrailShadowTransmittance(inWorldPosition)
                     * celestialShadow;
@@ -130,16 +130,19 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
         uint portLit = portSunlit ? 1u : 0u;
         portLit |= subgroupQuadSwapHorizontal(portLit);  // every lane swaps: no branch before the swaps
         portLit |= subgroupQuadSwapVertical(portLit);
-        float portTerrainShadow = 1.0, portCascadeShadow = 1.0, portCloudShadow = 1.0, portTrailShadow = 1.0;
+        float portTerrainShadow = 1.0, portCascadeShadow = 1.0, portScreenShadow = 1.0;
+        float portCloudShadow = 1.0, portTrailShadow = 1.0;
         if (portLit != 0u)
             portTerrainShadow = getSunShadowFiltered(terrainShadowUbo, inWorldPosition, geometricNormal);
         if (portSunlit)
         {
             portCascadeShadow = GetCascadedShadow(inWorldPosition, geometricNormal, dotNL, viewDepth);
+            portScreenShadow = GetScreenSpaceShadow(gl_FragCoord);
             portCloudShadow = GetScreenCloudShadows(gl_FragCoord);
             portTrailShadow = GetTrailShadowTransmittance(inWorldPosition);
         }
-        lightColor *= portTerrainShadow * portCascadeShadow * portCloudShadow * portTrailShadow * celestialShadow;
+        lightColor *= min(portTerrainShadow * portCascadeShadow, portScreenShadow) * portCloudShadow * portTrailShadow
+                    * celestialShadow;
 
 @@ check terrain-uses Planet/Planet.frag
 @@ what the terrain's shadows where there is no sunlight
@@ -311,24 +314,15 @@ layout(constant_id = 900) const bool PORT_SKIP_UNLIT_SHADOWS = true;  // macOS p
 @@ contains
 void main()
 {
+    float depthVS = -(global.camera.view * vec4(inWorldPosition.xyz, 1.0)).z;
     // Points out from the planet center
     vec3 sphereVector = inWorldPosition.xyz - inCelestialPosition.xyz;
     vec3 sphereWorldNormal = normalize(sphereVector);
-    vec3 sphereTextureNormal = normalize(inTexturePosition.xyz);
-
-    vec4 sunPosition = global.lighting.sunPosition;
-@@ contains
-    vec4 sampledNormalMap = texture(samplerCube(globalTextureCubes[uboPlanet.normalMapId], linearRepeatSampler), sphereTextureNormal).rgba;
-@@ contains
-    vec3 worldNormal = normalize(TBN * sampledNormal);
-
-    vec3 directionToSun = normalize(sunPosition.xyz - inWorldPosition.xyz);
-    float dotNL = clamp(dot(worldNormal, directionToSun), 0.0, 1.0);
-    float cascadeShadowFactor = GetCascadedShadow(inWorldPosition.xyz, worldNormal, dotNL, -(global.camera.view * inWorldPosition).z);
 @@ contains
     float cloudShadows = GetScreenCloudShadows(gl_FragCoord);
     float trailShadows = GetTrailShadowTransmittance(inWorldPosition.xyz);
-    float combinedShadowFactor = sunShadowFactor * cloudShadows * cascadeShadowFactor * trailShadows;
+    float occluderShadow = min(cascadeShadowFactor * sunShadowFactor, GetScreenSpaceShadow(gl_FragCoord));
+    float combinedShadowFactor = occluderShadow * cloudShadows * trailShadows;
 
     outColor = vec4(combinedShadowFactor, 0.0, 0.0, 1.0);
 }
@@ -379,11 +373,10 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
 @@ what skipped the terrain's shadow pre-pass where the planet's own shadow lets no sunlight through
 @@ needs quad-prepass terrain-black-reuse
 @@ find
-    vec4 sunPosition = global.lighting.sunPosition;
-
-    vec4 sampledNormalMap
+    vec3 sphereWorldNormal = normalize(sphereVector);
+    float cascadeShadowFactor =
 @@ replace
-    vec4 sunPosition = global.lighting.sunPosition;
+    vec3 sphereWorldNormal = normalize(sphereVector);
 
     // macOS port: the terrain multiplies this pass's value only by its sun light times the planet's own shadow, which
     // is zero where the ground faces away from the sun by 0.2 or more (getSelfCelestialShadow): no lookups there, with
@@ -394,7 +387,7 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
     if (PORT_SKIP_UNLIT_SHADOWS && PORT_SINGLE_SAMPLE && portBody >= 0 && portBody < global.celestial.bodyCount)
     {
         vec3 portBodyPos = global.celestial.bodies[portBody].xyz;
-        vec3 portToBody = portBodyPos - inWorldPosition.xyz, portBodyToSun = sunPosition.xyz - portBodyPos;
+        vec3 portToBody = portBodyPos - inWorldPosition.xyz, portBodyToSun = global.lighting.sunPosition.xyz - portBodyPos;
         if (dot(portToBody, portToBody) < 0.99 * dot(portBodyToSun, portBodyToSun) &&
             dot(sphereWorldNormal, normalize(portBodyToSun)) + 0.2 < -1e-3)
             portDark = 1u;
@@ -407,7 +400,7 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
         return;
     }
 
-    vec4 sampledNormalMap
+    float cascadeShadowFactor =
 
 @@ check material-prepass-uses PbrMaterialShadowPrePass.frag
 @@ what the materials' shadow pre-pass where there is no sunlight
@@ -431,7 +424,7 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
 
     outColor = vec4(shadowColor, 0.0, 0.0, 1.0);
 }
-@@ counts shadowColor=5,7 outColor=2 discard=0
+@@ counts shadowColor=5,6 outColor=2 discard=0
 @@ contains PbrMaterial.frag
     vec3 sampledNormal = DecodeNormal(GBUFFER_FETCH(global.lighting.gbufferNormalHandle));
 @@ contains PbrMaterial.frag
@@ -528,42 +521,17 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
     else if (SHOW_SUN != 0u)
     {
 
-@@ edit material-prepass-planets PbrMaterialShadowPrePass.frag
-@@ what looked the materials' other shadows up only where the planets' shadow lets sunlight through
-@@ needs material-prepass
-@@ find
-        shadowColor *= GetCascadedShadow(worldPos, N, dotNL, viewDepth);
-
-        if (celestialShadow) {
-            shadowColor *= GetScreenCloudShadows(vec4(gl_FragCoord.xy, depth, gl_FragCoord.w));
-            shadowColor *= getCelestialShadow(worldPos, sunPosition);
-        }
-@@ replace
-        // macOS port: the planets' shadow first: where it is zero, so is the product (the other shadows are at most
-        // 1), at any sample count, without their lookups
-        float portCelestial = celestialShadow ? getCelestialShadow(worldPos, sunPosition) : 1.0;
-        if (!PORT_SKIP_UNLIT_SHADOWS || portCelestial != 0.0)
-        {
-            shadowColor *= GetCascadedShadow(worldPos, N, dotNL, viewDepth);
-
-            if (celestialShadow) {
-                shadowColor *= GetScreenCloudShadows(vec4(gl_FragCoord.xy, depth, gl_FragCoord.w));
-                shadowColor *= portCelestial;
-            }
-        }
-        else
-            shadowColor = 0.0;
-
 @@ check grass-uses Planet/GroundClutter/Solid.frag
 @@ what the grass's shadows where there is no sunlight
 @@ needs switch-cascaded
 @@ contains
-        combinedShadowFactor = shadowFactor * cascadeShadowFactor * cloudShadows * sunShadowFactor * trailShadows;
+        float occluderShadow = min(cascadeShadowFactor * sunShadowFactor, GetScreenSpaceShadow(gl_FragCoord));
+        combinedShadowFactor = shadowFactor * occluderShadow * cloudShadows * trailShadows;
 @@ contains
     outColor = vec4(lightColor * combinedShadowFactor + environmentLighting * ao + punctualLighting, 1);
 @@ contains
         vec3 fLt = vec3(combinedShadowFactor * (fLTDot + ltAmbient) * (1-thicknessSample));
-@@ counts combinedShadowFactor=4 shadowFactor=2,3,4 sunShadowFactor=2,3,4 cloudShadows=2,3,4 trailShadows=2,3,4 cascadeShadowFactor=2,3
+@@ counts combinedShadowFactor=4 shadowFactor=2,3,4 sunShadowFactor=3,5 cloudShadows=2,3,4 trailShadows=2,3,4 cascadeShadowFactor=2,3
 
 @@ edit quad-grass Planet/GroundClutter/Solid.frag
 @@ what enabled the quad operations for the shadows' skip
@@ -582,7 +550,12 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
 @@ needs quad-grass
 @@ done-if sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port
 @@ find
+        #if defined (BIAS_NORMALS_UP)
+        // A blade's slope cannot predict the terrain depth at neighbouring PCSS taps.
+        float sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, terrainWorldNormal, SHADOW_FILTER_LINEAR);
+        #else
         float sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal);
+        #endif
         float cascadeShadowFactor = GetCascadedShadow(inWorldPosition.xyz, meshWorldNormal, dotNL, viewDepth);
         float cloudShadows = GetScreenCloudShadows(gl_FragCoord);
         float trailShadows = GetTrailShadowTransmittance(inWorldPosition.xyz);
@@ -597,7 +570,12 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
         float sunShadowFactor = 1.0, cloudShadows = 1.0, trailShadows = 1.0;
         if (portLit != 0u)
         {
+            #if defined (BIAS_NORMALS_UP)
+            // A blade's slope cannot predict the terrain depth at neighbouring PCSS taps.
+            sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, terrainWorldNormal, SHADOW_FILTER_LINEAR);
+            #else
             sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal);
+            #endif
         }
         if (portSunlit)
         {
@@ -741,7 +719,7 @@ mix(cloudShadow, 1.0, 0.5));
 @@ contains
     oceanColor = oceanColor * (1.0 - foam) + foamColor;
 @@ contains
-    outColor = vec4(oceanColor + (1.0 - fresnel) * transmittance * backGroundColor.rgb, 0.0);
+    outColor = vec4(oceanColor + (1.0 - fresnel) * transmittance * backgroundColor, 0.0);
 @@ counts cloudShadow=4,5 sunSpecular=5 foamColor=2 oceanColor=5 outColor=4
 
 @@ edit ocean Water/Ocean.frag
