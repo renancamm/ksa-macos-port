@@ -813,9 +813,9 @@ have the whole mechanism:
   `dynamic_level`): the driver draws the main view at a level of the render size each frame ([dynamic
   resolution](../driver/resources/dynamicresolution.mm)), and the file gives that level's size to what the game works
   out from the view's size itself: the clouds' upscaling data, the ambient occlusion's constants, the exhausts' pass
-  sizes, the atmosphere's start pixel, the screen-space particles' grid, the cockpit's ray tracing's image sizes, the
-  bloom's last step. If one of them can't take it, no level is drawn. The driver picks the level when the frame starts;
-  Steady Frame Rate's rate steps there too, with or without MetalFX.
+  sizes, the atmosphere's start pixel, the screen-space particles' grid, the screen-space shadows' output size, the
+  cockpit's ray tracing's image sizes, the bloom's last step. If one of them can't take it, no level is drawn. The
+  driver picks the level when the frame starts; Steady Frame Rate's rate steps there too, with or without MetalFX.
 
 On a display without Retina at a render scale of 1 the game draws as it does without the hook.
 
