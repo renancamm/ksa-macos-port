@@ -327,14 +327,14 @@ void copyPassImages(KCommandBuffer* cb, MTLRenderPassDescriptor* pass, const std
         else sources.push_back({a.texture, a.level, a.slice, a.depthPlane});
     }
     if (sources.empty()) return;
-    id<MTLBlitCommandEncoder> blit = [cb->mtl blitCommandEncoder];
+    id<MTLBlitCommandEncoder> blit = [cb->metal() blitCommandEncoder];
     blit.label = @"pass dump";
     kmtlBarrierAfterAll(blit);
     std::vector<Item> items;
     for (const Source& s : sources) copyTexture(blit, s.texture, s.level, s.slice, s.plane, "[" + name + "]", dir, items);
     [blit endEncoding];
     cb->orderAfterAll();
-    writeWhenDone(cb->mtl, std::move(items));
+    writeWhenDone(cb->metal(), std::move(items));
 }
 
 // The buffers bound for a draw, as its sets say, in a blit of their own
@@ -371,7 +371,7 @@ void copyDrawBuffers(KCommandBuffer* cb, KPipeline* pipeline, const std::string&
         }
     }
     if (sources.empty()) return;
-    id<MTLBlitCommandEncoder> blit = [cb->mtl blitCommandEncoder];
+    id<MTLBlitCommandEncoder> blit = [cb->metal() blitCommandEncoder];
     blit.label = @"pass dump";
     kmtlBarrierAfterAll(blit);
     std::vector<Item> items;
@@ -394,7 +394,7 @@ void copyDrawBuffers(KCommandBuffer* cb, KPipeline* pipeline, const std::string&
     }
     [blit endEncoding];
     cb->orderAfterAll();
-    writeWhenDone(cb->mtl, std::move(items));
+    writeWhenDone(cb->metal(), std::move(items));
 }
 
 // Past the limit, a dump that didn't end (no present, a recording that never ran) gives way to the next; copies still to

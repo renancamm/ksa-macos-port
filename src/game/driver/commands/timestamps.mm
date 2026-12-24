@@ -92,7 +92,7 @@ void KCommandBuffer::stampTimestamp(KQueryPool* pool, uint32_t query) {
     d.sampleBufferAttachments[0].sampleBuffer = ts.samples;
     d.sampleBufferAttachments[0].startOfEncoderSampleIndex = ts.used;
     d.sampleBufferAttachments[0].endOfEncoderSampleIndex = ts.used + 1;
-    id<MTLBlitCommandEncoder> b = [mtl blitCommandEncoderWithDescriptor:d];
+    id<MTLBlitCommandEncoder> b = [metal() blitCommandEncoderWithDescriptor:d];
     // After all earlier work, and every class's next encoder after it (the zones' times). It takes none of the pending
     // waits: the order runs past it, not through it (under fences, work after a blit with counter samples started before
     // the work before it was done; that a queue barrier's order runs through one is unproven)

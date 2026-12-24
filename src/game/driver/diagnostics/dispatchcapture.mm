@@ -462,7 +462,7 @@ void* kmtlDispatchCaptureBefore(KCommandBuffer* cb, KBuffer* indirect, VkDeviceS
     // Everything before this dispatch done, then the copies, then everything after: the copies see what it reads. The
     // encoder ends without g_cap.m held (ending a render pass may take the pass dump's lock)
     cb->endEncoder();
-    id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
+    id<MTLBlitCommandEncoder> b = [cb->metal() blitCommandEncoder];
     b.label = @"dispatch capture";
     kmtlBarrierAfterAll(b);
     Dispatch* d = record(cb, b, p, hash, msl, entry, indirect, indirectOffset);
@@ -676,7 +676,7 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     std::string dn = "d" + std::to_string(d->n);
     // The game's result: the storage resources again, after the dispatch and before anything else
     cb->endEncoder();
-    id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
+    id<MTLBlitCommandEncoder> b = [cb->metal() blitCommandEncoder];
     b.label = @"dispatch capture: result";
     kmtlBarrierAfterAll(b);
     std::lock_guard<std::mutex> lock(g_cap.m);
@@ -702,7 +702,7 @@ void kmtlDispatchCaptureAfter(KCommandBuffer* cb, void* handle, MTLSize threadgr
     cb->orderAfterAll();
     std::string dir = g_cap.dir;
     std::shared_ptr<Dispatch> keep(d);
-    [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+    [cb->metal() addCompletedHandler:^(id<MTLCommandBuffer> completed) {
         bool failed = completed.status == MTLCommandBufferStatusError;
         dispatch_async(kmtlPassDumpWriter(), ^{
             uint32_t session = keep->session;

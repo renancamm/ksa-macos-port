@@ -201,7 +201,7 @@ VKFN(void) vkCmdMarkUiKSA(VkCommandBuffer commandBuffer) {
     std::lock_guard<std::mutex> lock(g_fi.m);
     sceneTextures(cb->device->mtl, src.width, src.height, src.pixelFormat);
     cb->suspendRender();
-    id<MTLBlitCommandEncoder> b = [cb->mtl blitCommandEncoder];
+    id<MTLBlitCommandEncoder> b = [cb->metal() blitCommandEncoder];
     b.label = @"scene before the UI";
     kmtlBarrierAfterAll(b);
     [b copyFromTexture:src toTexture:g_fi.scene];

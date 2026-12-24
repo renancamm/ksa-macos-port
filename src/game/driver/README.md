@@ -75,6 +75,10 @@ reads it by mistake reads zeros, not what the allocator has put in that memory s
 
 Vulkan programs record commands into command buffers and submit them; Metal works the same way with
 `MTLCommandBuffer`. The driver encodes Metal commands immediately while the game records, so submitting is cheap.
+Buffer copies at the start of a recording are the exception. The game begins thousands of recordings of one copy each
+before it submits them, and Metal's queue stops at its limit of command buffers. So the driver holds these copies until
+the recording does other work. Recordings of nothing but copies, one after another in a submit, share one command
+buffer, made there.
 Render passes become Metal render pass descriptors.
 
 ### Synchronization
@@ -232,7 +236,7 @@ M5). It runs in the driver's own encoder ordering, as a compute pass after a bar
 | Dynamic offsets | the set is copied into a per-command-buffer ring with the offsets added (so is a set holding a dynamic image's texture, with the frame's level's textures: `dynamic_resolution`) |
 | Push constants | `set*Bytes` at buffer index 10 |
 | Shader module, pipeline | SPIR-V -> MSL with SPIRV-Cross per pipeline, `newLibraryWithSource`, compiled on worker threads |
-| Command buffer | `MTLCommandBuffer`, encoded while recording |
+| Command buffer | `MTLCommandBuffer`, encoded while recording; recordings of only buffer copies share one, encoded at submit |
 | Barriers | a queue barrier per encoder, after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
 | MSAA resolves | store actions, fragment-stage work: covered by the barriers after the fragment stage |
 | Render pass, dynamic rendering | `MTLRenderPassDescriptor` |

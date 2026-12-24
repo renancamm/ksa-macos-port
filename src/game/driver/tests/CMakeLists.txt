@@ -6,6 +6,7 @@ target_link_libraries(ksa-metal-tests PRIVATE ksa-metal-objects)
 target_link_options(ksa-metal-tests PRIVATE -fobjc-arc)
 
 add_test(NAME driver-smoke COMMAND ksa-metal-tests smoke)
+set_tests_properties(driver-smoke PROPERTIES TIMEOUT 60)  # a full Metal queue blocks for good
 add_test(NAME msl-patches COMMAND ksa-metal-tests msl)
 add_test(NAME frame-rate COMMAND ksa-metal-tests frame-rate)
 set(KSA_MTL_CORPUS_DIR "$ENV{HOME}/Library/Caches/Kitten Space Agency/corpus" CACHE PATH "The shader corpus the corpus test runs on")

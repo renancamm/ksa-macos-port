@@ -35,11 +35,26 @@ struct KUploadRing {
 struct KCommandBuffer : KDispatchable {
     KDevice* device = nullptr;
     KQueue* queue = nullptr;  // the queue of its pool's family
+    // The recording's Metal command buffer, made by its first work that isn't a buffer copy (metal): KSA's mesh atlases
+    // begin a recording for each copy, thousands before one submit. Until then the recording's copies and barriers are
+    // held; one of nothing else gets its Metal command buffer at submit, shared with those next to it (takeHeld)
     id<MTLCommandBuffer> mtl = nil;
+    struct Held {
+        id<MTLBuffer> src = nil, dst = nil;  // nil: a barrier
+        NSUInteger srcOffset = 0, dstOffset = 0, size = 0;
+        uint32_t srcClasses = 0, dstClasses = 0;
+    };
+    std::vector<Held> held;
+    id<MTLCommandBuffer> metal();
+    void copyBuffer(id<MTLBuffer> src, NSUInteger srcOffset, id<MTLBuffer> dst, NSUInteger dstOffset, NSUInteger size);
+    void encodeHeld(std::vector<Held>& commands);
+    void takeHeld(KCommandBuffer* next);  // the held commands of the recording submitted after this one, into this one's
+    void finish();                        // the end of the recording's work, its Metal command buffer made
     id<MTLRenderCommandEncoder> render = nil;
     id<MTLComputeCommandEncoder> compute = nil;
     id<MTLBlitCommandEncoder> blit = nil;
     KUploadRing ring;
+    bool recorded = false;  // begun, and not submitted or dropped since
     bool submittedOnce = false;
 
     // Encoder ordering (encoders.mm): every encoder has stage classes (roles). A Vulkan barrier adds its source classes

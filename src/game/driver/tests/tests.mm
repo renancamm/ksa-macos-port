@@ -2,7 +2,8 @@
 //
 //   ksa-metal-tests smoke
 //       The driver on its own: an instance, a device, buffers in host-visible memory, a command buffer that fills one
-//       and copies it into the other, a submit and a fence, and the copy read back.
+//       and copies it into the other, a submit and a fence, and the copy read back. Then more recordings than Metal's
+//       queue takes command buffers, begun before one submit, each copying a word on by two.
 //   ksa-metal-tests msl
 //       The text rewrites of translated MSL (shaders/mslpatch.cpp) on small shaders written for them: each rewrite
 //       where its pattern is, and the text unchanged where it isn't.
@@ -191,6 +192,68 @@ static bool hostBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize 
            vkMapMemory(device, *memory, 0, size, 0, (void**)mapped) == VK_SUCCESS;
 }
 
+// More recordings begun than Metal's queue takes command buffers (KSA's mesh atlases begin one per copy), in one submit:
+// each copies a word of the buffer on to the next word and that one on again, so the first word reaches the last only when
+// the copies run in order, within a recording and from one to the next. A few recordings also fill, before or after
+// their copies, and the last is empty
+static bool manyCopies(VkDevice device, VkQueue queue, VkCommandPool pool, VkBuffer buffer, uint32_t* words) {
+    const uint32_t count = 20000, other = 5000;
+    memset(words, 0, (2 * count + 1) * 4);
+    words[0] = 0x4b534131u;
+    std::vector<VkCommandBuffer> cbs(count);
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = pool;
+    cai.commandBufferCount = count;
+    if (vkAllocateCommandBuffers(device, &cai, cbs.data()) != VK_SUCCESS) return false;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    for (uint32_t i = 0; i < count; i++) {
+        vkBeginCommandBuffer(cbs[i], &begin);
+        if (i % other == other - 2) {  // the word replaced, by a fill before its copy
+            vkCmdFillBuffer(cbs[i], buffer, i * 8, 4, 0x4b534132u + i / other);
+            vkCmdPipelineBarrier(cbs[i], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }
+        for (uint32_t k = 2 * i; k < 2 * i + 2; k++) {
+            VkBufferCopy region{k * 4, (k + 1) * 4, 4};
+            vkCmdCopyBuffer(cbs[i], buffer, buffer, 1, &region);
+            vkCmdPipelineBarrier(cbs[i], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }
+        if (i % other == other / 2) {  // a copy, then other work: the word filled over after it was copied on
+            vkCmdFillBuffer(cbs[i], buffer, i * 8, 4, 7);
+            vkCmdPipelineBarrier(cbs[i], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }
+        if (vkEndCommandBuffer(cbs[i]) != VK_SUCCESS) return false;
+    }
+    VkCommandBuffer empty;
+    cai.commandBufferCount = 1;
+    if (vkAllocateCommandBuffers(device, &cai, &empty) != VK_SUCCESS) return false;
+    vkBeginCommandBuffer(empty, &begin);
+    vkEndCommandBuffer(empty);
+    cbs.push_back(empty);
+    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkFence fence;
+    vkCreateFence(device, &fci, nullptr, &fence);
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.commandBufferCount = (uint32_t)cbs.size();
+    submit.pCommandBuffers = cbs.data();
+    if (vkQueueSubmit(queue, 1, &submit, fence) != VK_SUCCESS) return false;
+    if (vkWaitForFences(device, 1, &fence, VK_TRUE, 10ull * 1000 * 1000 * 1000) != VK_SUCCESS) return false;
+    vkDestroyFence(device, fence, nullptr);
+    uint32_t want = 0x4b534131u;
+    for (uint32_t k = 0; k <= 2 * count; k++) {
+        uint32_t i = k / 2;
+        bool first = k % 2 == 0 && i < count;  // the word its recording's first copy reads
+        if (first && i % other == other - 2) want = 0x4b534132u + i / other;
+        uint32_t is = first && i % other == other / 2 ? 7 : want;
+        if (words[k] == is) continue;
+        fprintf(stderr, "word %u of %u: %08x, not %08x\n", k, 2 * count, words[k], is);
+        return false;
+    }
+    return true;
+}
+
 static int smoke() {
     VkInstance instance;
     VkPhysicalDevice physical;
@@ -240,6 +303,7 @@ static int smoke() {
         }
     }
     vkDestroyFence(device, fence, nullptr);
+    if (!manyCopies(device, queue, pool, a, ap)) return fail("copies recorded one a command buffer read back wrong");
     vkDestroyCommandPool(device, pool, nullptr);
     vkDestroyBuffer(device, a, nullptr);
     vkDestroyBuffer(device, b, nullptr);
@@ -247,7 +311,7 @@ static int smoke() {
     vkFreeMemory(device, bm, nullptr);
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
-    printf("smoke: a fill and a copy on the GPU read back right\n");
+    printf("smoke: a fill and a copy on the GPU read back right, and 40,000 copies in 20,000 recordings, in order\n");
     return 0;
 }
 
