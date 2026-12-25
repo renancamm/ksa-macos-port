@@ -19,7 +19,7 @@
 #             setting's values. The variable is set only when the setting isn't at its default: on is 1 and off 0,
 #             other types their value
 #   needs     the settings it depends on (comma separated): <key> (on, or not empty), <key>=<value>, <key>!=<value>,
-#             game:vsync, game:plume_trail_shadows or game:pcss (the game's own settings, which only the tab checks).
+#             game:vsync or game:plume_trail_shadows (the game's own settings, which only the tab checks).
 #             While one isn't met, it keeps its default, and the tab greys it out: indented under the row above it
 #             that it needs, on a line from it, with a lock for what else it waits for
 #   applies   live: on Apply, in the running game (the hooks read it while the game runs); restart: when the game
@@ -63,7 +63,6 @@ lower_rate_under_heavy_load | bool | true | steady_frame_rate!=off | restart | d
 frame_interpolation | bool | false | steady_frame_rate=60,upscaling=metalfx | restart | driver, hooks:RenderScale | false,false,false | | | Interpolate Above the Limit | Smoother motion at 60 FPS on a 120 Hz display: MetalFX adds a frame between each two while there's time to spare. Slightly more delay.
 
 [performance] Extra Performance | Faster, with small trade-offs.
-simpler_pcss_shadows | bool | false | game:pcss | restart | hooks:PcssShadows | true,true,true | | | Simpler PCSS Shadows | With Cascaded Shadow Filter on Pcss (Graphics), nearby soft shadows are simpler. Faster in grass; shadows cast from high above can look sharper.
 baked_milky_way | bool | false | | restart | hooks:BakedMilkyWay | true,true,false | | | Baked Milky Way | Draws the Milky Way's dust from a picture made at start. Faster with much sky in view, and slightly softer.
 fewer_cloud_steps | bool | false | | restart | hooks:CloudSteps | true,true,false | | | Fewer Cloud Steps | Draws nearby clouds in fewer, longer steps. Faster with clouds in view.
 fewer_cloud_shadow_updates | bool | false | | restart | hooks:CloudShadows | true,true,false | | | Fewer Cloud Shadow Updates | Updates the shadows and light clouds cast on the ground less often. A little faster; both lag behind moving clouds.

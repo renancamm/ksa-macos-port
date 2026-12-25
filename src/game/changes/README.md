@@ -3,8 +3,8 @@
 Everything the port changes in KSA itself, sorted by what it does for the player. A change is a hook, a class that
 KSA Metal Hooks ([`../hooks/`](../hooks/)) apply to the game's C# code in memory when the game starts, a shader edit,
 an `.edits` file the port's program ([`../../player/port-cli/`](../../player/port-cli/)) makes in the game's shader
-sources when it makes the app, or both: a hook and the edit it needs sit side by side, named alike (`PcssShadows.cs`,
-`pcss-shadows.edits`). The changes KSA Metal's driver makes itself are in its README
+sources when it makes the app, or both: a hook and the edit it needs sit side by side, named alike (`SmokeSteps.cs`,
+`smoke-steps.edits`). The changes KSA Metal's driver makes itself are in its README
 ([`../driver/`](../driver/)).
 
 | Folder | Holds | Without them |
@@ -488,7 +488,6 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 
 | Hook | Tab row | What it does |
 |---|---|---|
-| [`PcssShadows`](#pcssshadows) | Simpler PCSS Shadows | ends the soft shadows' blocker search at 32 texels |
 | [`BakedMilkyWay`](#bakedmilkyway) | Baked Milky Way | reads the Milky Way's dust clouds from a baked strip |
 | [`TumblingPhysics`](#tumblingphysics) | Lighter Tumbling Physics | takes longer physics steps for spinning vehicles |
 | [`CloudSteps`](#cloudsteps) | Fewer Cloud Steps | takes 1.5 times larger steps through nearby clouds |
@@ -514,27 +513,12 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
 | [`distant-clutter.edits`](#distant-clutteredits) | Simpler Distant Clutter: the ground clutter's mesh levels picked by half their size on screen, where the driver asks |
 | [`light-under-clouds.edits`](#light-under-cloudsedits) | Simpler Light Under Clouds: the light under clouds in one trilinear lookup a volume, where the driver asks |
-| [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
 | [`upscale.edits`](features/upscale.edits) | MetalFX Temporal: the cockpit's ray tracing seeded by the jitter's frame, which `Upscale` passes, so its light on the walls doesn't flicker |
 | [`window-size.edits`](features/window-size.edits) | the render scale: the sizes that mean pixels on the window use the window's size, which `RenderScale` sets |
 
 The MetalFX entry points are the driver's own ([`../driver/presentation/`](../driver/presentation/): `upscale.mm`,
 `interpolate.mm`, `rayhistory.mm`).
-
-### `PcssShadows`
-
-**Row:** Simpler PCSS Shadows (`simpler_pcss_shadows`) · **File:** [`PcssShadows.cs`](features/PcssShadows.cs)
-
-With the game's soft shadows (PCSS), each pixel searches the shadow cascades for blockers as far as the widest penumbra
-the sun casts, 1 m: hundreds of texels in the cascades near the camera, 16 taps that miss the GPU's caches. The hook
-ends the search at 32 texels, a limit the port's shader edit ([`pcss-shadows.edits`](features/pcss-shadows.edits))
-reads; cascades whose texels are 3 cm or more search as before.
-
-On an M5 at the Quality preset, with the edit that skips shadows where there is no sunlight already in, it takes about 8
-% off the GPU time of grass (fur 32.4 -> 29.7 ms) and 3 % off views with shadows near the camera; the cockpit doesn't
-change. A penumbra is about 1/200 of its caster's height, so in the three nearest cascades a shadow cast from more than
-about 8, 30 or 85 m above can get a sharper edge; none of the views tried showed a change.
 
 ### `BakedMilkyWay`
 

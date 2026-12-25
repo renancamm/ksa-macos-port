@@ -8,7 +8,6 @@ using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using HarmonyLib;
 using KSA;
-using KSA.Rendering.Lighting;
 using KsaPort.Common;
 
 namespace KsaMetal.Hooks.Tab;
@@ -287,7 +286,6 @@ internal static partial class MacPortTab
         {
             "vsync" => game?.Vsync ?? true,
             "plume_trail_shadows" => game?.Graphics is not { } g || g.PlumeTrails && g.PlumeTrailShadows,
-            "pcss" => game?.Graphics is not { } g || g.CascadedShadowMapFilter == CascadedShadowSystem.Filter.Pcss,
             _ => true
         };
     }
