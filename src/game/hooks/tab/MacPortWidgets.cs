@@ -512,9 +512,9 @@ internal static partial class MacPortTab
         ConsoleStyle.PopFont();
     }
 
-    // A row's tooltip, drawn after its row ends (a greyed-out row would fade it). The game's Tooltip is a printf format
-    // to ImGui: a % is doubled, or "10-20 % faster" prints a number
-    private static void Tooltip(string text) => ConsoleWidgets.Tooltip(Wrap(text).Replace("%", "%%"));
+    // A row's tooltip, drawn after its row ends (a greyed-out row would fade it). The game's Tooltip draws the text as
+    // it is: no printf format, so a % stays single
+    private static void Tooltip(string text) => ConsoleWidgets.Tooltip(Wrap(text));
 
     // Tooltips are as wide as their longest line
     private static string Wrap(string text, int width = 72)
