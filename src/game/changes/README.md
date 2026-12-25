@@ -138,7 +138,7 @@ gives both the same bytes with a zero after them.
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | lets the GPU skip shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
-| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
+| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays and the clouds the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds over the deep night side |
@@ -156,7 +156,7 @@ gives both the same bytes with a zero after them.
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
-| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
+| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' and the clouds' marches skip the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-clouds.edits`](optimizations/unlit-clouds.edits) | Skip Unlit Clouds: the march skips a pixel whose ray lies deep in the night, past the bound `UnlitCloudsSkip` writes |
@@ -223,14 +223,17 @@ The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terra
 is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air, where no
 mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
 [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to the
-sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' own godray march
-(`RaymarchCloud.comp`) shares the code but looks up as before.
+sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' march (`RaymarchCloud.comp`)
+marches the same godrays in front of each cloud, 25 steps, and skips with the same test. Since KSA 6121 the shadow map
+is a curved grid, or from high up one of the whole body, so coarse far from the camera that it shades air high above
+every mountain: on these the lookup is skipped only within 400 km of the camera, to keep the game's image.
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
 captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun beside five SRB columns), the same image
 bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four;
-the Mixed Test the same image and no change shown, the godrays there a small part of the frame. Same image. The hook
-skips when the godrays' data or `RenderGodrays` changed.
+the Mixed Test the same image and no change shown, the godrays there a small part of the frame. The clouds' march, 3
+games a side: 0.10-0.18 ms less in four views under a low sun, no change from orbit or looking straight down. Same
+image. The hook skips when the data or the methods it writes them before changed.
 
 ### `EmptyCloudSpaceSkip`
 

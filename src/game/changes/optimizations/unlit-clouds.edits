@@ -21,10 +21,9 @@
         cloudColor.rgb = cloudColor.rgb * eyeToCloudTransmittance + inscatter * atmosphereInscatterWeight;
 @@ counts imageStore=8
 @@ contains Clouds/CloudData.glsl
+    float twoDimensionalFlowMapPhase;
     float padding0;
     float padding1;
-
-} uboCloudLayerDynamicData;
 
 @@ edit unlit-clouds-test Clouds/RaymarchCloud.comp
 @@ what declared the test for a pixel whose clouds are unlit

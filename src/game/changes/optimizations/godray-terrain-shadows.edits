@@ -2,16 +2,45 @@
 # terrain's sun shadow at each of its steps; a step whose ray to the sun stays above the highest terrain is lit
 # without one. The godrays' uniform data gets a second member after the game's matrix, the terrain's top as a radius
 # from the planet's centre, which the hook writes (0 without it: every lookup made, as in the game); the block moves
-# above the include of Godrays.glsl, which reads it through PORT_TERRAIN_TOP_RADIUS. The clouds' march includes
-# Godrays.glsl without defining it: 0, its lookups as in the game. The edits need the shadow edits of the same lines
-# (unlit-shadows.edits), whose text they find: their needs put this file after it.
+# above the include of Godrays.glsl, which reads it through PORT_TERRAIN_TOP_RADIUS. The clouds' march
+# (RaymarchCloud.comp) marches the same godrays in front of each cloud, 25 steps, and looks the shadow up once more at
+# the cloud: its top is a member after the game's in the layer's per-frame data (CloudData.glsl), which only it
+# declares. The edits need the shadow edits of the same lines (unlit-shadows.edits), whose text they find: their needs
+# put this file after it.
 
 @@ edit godray-terrain-shadows-test Atmosphere/Godrays.glsl
 @@ what declared the test for the terrain's top, above which the godrays' steps are lit
-@@ done-if PortTerrainShadow(
+@@ done-if PortAboveTerrain(
 @@ find
 #include "../Clouds/ShadowVolume/ShadowVolume.glsl"
 @@ replace
+#include "../Clouds/ShadowVolume/ShadowVolume.glsl"
+
+// macOS port: Skip Godray Terrain Shadows. The terrain's sun shadow is 1 (lit) at a point whose ray to the sun stays
+// above the terrain's top (a radius from the planet's centre, 0 for none): from above it with the sun over the
+// point's horizon the ray only climbs; with the sun below it the ray's lowest point is at radius x
+// sqrt(1 - sunCosine^2). Only where the game's map says so too: within its depth range (beyond its far plane the
+// comparison fails, in shadow), and within 400 km of the camera on its curved grid (terrainWarp.z below 0) and on its
+// map of the whole body (bodyFit.w above 0): further out their texels are so coarse that the map shades points high
+// above every mountain.
+#ifndef PORT_TERRAIN_TOP_RADIUS
+#define PORT_TERRAIN_TOP_RADIUS 0.0
+#endif
+bool PortAboveTerrain(ShadowUBO shadowUbo, vec3 position, float radius, float sunCosine)
+{
+    float top = PORT_TERRAIN_TOP_RADIUS;
+    if ((shadowUbo.terrainWarp.z < 0.0 || shadowUbo.bodyFit.w > 0.0) && dot(position, position) > 400e3 * 400e3)
+        return false;
+    return top > 0.0 && radius > top && (sunCosine >= 0.0 || radius * radius * (1.0 - sunCosine * sunCosine) > top * top)
+        && GetShadowCoord(shadowUbo.viewProj, position).z <= 1.0;
+}
+float PortTerrainShadow(ShadowUBO shadowUbo, vec3 position, vec3 zenith, float radius, float sunCosine)
+{
+    if (PortAboveTerrain(shadowUbo, position, radius, sunCosine))
+        return 1.0;
+    return getSunShadow(shadowUbo, position, zenith);
+}
+@@ earlier
 #include "../Clouds/ShadowVolume/ShadowVolume.glsl"
 
 // macOS port: Skip Godray Terrain Shadows. The terrain's sun shadow is 1 (lit) at a point whose ray to the sun stays
@@ -94,3 +123,49 @@ layout(set = 4, binding = 0) uniform GodrayReprojectionData
 } uboGodrayReprojectionData;
 #define PORT_TERRAIN_TOP_RADIUS uboGodrayReprojectionData.portTerrainTop.x
 #include "Godrays.glsl"
+
+@@ edit godray-terrain-shadows-cloud-data Clouds/CloudData.glsl
+@@ what the terrain's top in the cloud layers' data, for the clouds' march
+@@ needs godray-terrain-shadows-test
+@@ find
+    float padding0;
+    float padding1;
+
+} uboCloudLayerDynamicData;
+@@ replace
+    float padding0;
+    float padding1;
+#ifdef PORT_CLOUD_TERRAIN_TOP
+    vec4 portTerrainTop;  // macOS port: Skip Godray Terrain Shadows (RaymarchCloud.comp), written by the hook
+#endif
+
+} uboCloudLayerDynamicData;
+
+@@ edit godray-terrain-shadows-cloud-declare Clouds/RaymarchCloud.comp
+@@ what declared the terrain's top for the clouds' march
+@@ needs godray-terrain-shadows-cloud-data
+@@ find
+#include "../Atmosphere/AtmosphereFunctions.glsl"
+@@ replace
+#define PORT_CLOUD_TERRAIN_TOP  // macOS port: Skip Godray Terrain Shadows
+#include "../Atmosphere/AtmosphereFunctions.glsl"
+
+@@ edit godray-terrain-shadows-cloud-include Clouds/RaymarchCloud.comp
+@@ what gave the clouds' godrays the terrain's top
+@@ needs godray-terrain-shadows-cloud-declare
+@@ find
+#include "../Atmosphere/Godrays.glsl"
+@@ replace
+#define PORT_TERRAIN_TOP_RADIUS uboCloudLayerDynamicData.portTerrainTop.x
+#include "../Atmosphere/Godrays.glsl"
+
+@@ edit godray-terrain-shadows-cloud Clouds/RaymarchCloud.comp
+@@ what the clouds' own terrain shadow looked up only below the terrain's top
+@@ needs godray-terrain-shadows-cloud-include
+@@ find
+            sunToCloudTransmittance *= getSunShadowFiltered(terrainShadowUbo, averageCloudPosition, worldNormal, SHADOW_FILTER_PCF);
+@@ replace
+            // macOS port: Skip Godray Terrain Shadows
+            if (!PortAboveTerrain(terrainShadowUbo, averageCloudPosition, length(positionRelativeToPlanet),
+                dot(worldNormal, lightDirection)))
+                sunToCloudTransmittance *= getSunShadowFiltered(terrainShadowUbo, averageCloudPosition, worldNormal, SHADOW_FILTER_PCF);
