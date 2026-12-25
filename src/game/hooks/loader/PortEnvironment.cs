@@ -14,10 +14,9 @@ using KsaPort.Common;
 //
 // It also puts the game's output in console.log in the documents folder's logs (unless it goes to a terminal), copies
 // the commented template there when the player has no port-settings.toml: a fresh install's first start, where Auto
-// Memory Saving, on by default, gives this Mac's Memory rows (AutoMemorySaving) and tells the hooks of it
-// (KSA_PORT_FRESH: the game's own settings, Presets.FirstStart). For the Mac Port tab it sets KSA_PORT_SETTINGS (the
-// file) and KSA_PORT_OUTSIDE (the variables set already), and for Restart KSA_PORT_SET (those it set, which the new
-// game sets again).
+// Memory Saving, on by default, gives this Mac's Memory rows (AutoMemorySaving). For the Mac Port tab it sets
+// KSA_PORT_SETTINGS (the file) and KSA_PORT_OUTSIDE (the variables set already), and for Restart KSA_PORT_SET (those it
+// set, which the new game sets again).
 internal static class PortEnvironment
 {
     [DllImport("libc", SetLastError = true)]
@@ -37,9 +36,6 @@ internal static class PortEnvironment
 
         PortSettings.LoadTable(resources);
         PortSettings.FilePath = Path.Combine(documents, "port-settings.toml");
-        // Only the start that makes the file is a first start: a game started again (Restart) inherits this game's
-        // environment
-        Set("KSA_PORT_FRESH", "0");
         if (!File.Exists(PortSettings.FilePath) && File.Exists(PortSettings.TemplatePath))
         {
             try
@@ -73,7 +69,6 @@ internal static class PortEnvironment
     // A fresh install's first start: Auto Memory Saving, on in the template, sets this Mac's Memory rows
     private static void FirstStart()
     {
-        Set("KSA_PORT_FRESH", "1");
         if ((PortSettings.ReadFile().GetValueOrDefault(AutoMemorySaving.Key) ?? PortSettings.Get(AutoMemorySaving.Key)?.Default) != "true")
             return;
         var tier = AutoMemorySaving.ThisMac();

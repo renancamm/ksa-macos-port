@@ -45,29 +45,18 @@ public static partial class Program
                 start.Add("vsync=false");
             if (_preset.Length > 0)
                 start.AddRange(PresetCommon.Concat(Presets[_preset]));
-            // --defaults is a fresh install's first start, with Auto Memory Saving on: with 8 GB or less, the game's
-            // textures and shadow maps at most 2048 pixels wide, texture streaming at most 512 MB (the hooks do it on
-            // a player's first start)
-            else if (_defaults && AutoMemorySaving.ThisMac() == AutoMemorySaving.Tier.Small)
-                start.AddRange(AutoMemorySaving.SmallGame.Select(g => $"{g.Key}={g.AtMost}"));
             foreach (var kv in start)
                 SetSetting(kv[..kv.IndexOf('=')], kv[(kv.IndexOf('=') + 1)..]);
-            // --tab-preset: the Mac Port tab's card, its game settings with Auto Memory Saving's limits where the tab gives
-            // them; Game Defaults' are the game's own, which the file then leaves out
+            // --tab-preset: the Mac Port tab's card, its game settings; Game Defaults' are the game's own, which the file
+            // then leaves out
             if (TabPresets.Find(_tabPreset) is { } tab)
             {
-                bool small = AutoMemorySaving.ThisMac() == AutoMemorySaving.Tier.Small && MemorySavingOn();
-                if (TabPresets.GameValues(tab, small) is { } game)
+                if (tab.Game is { } game)
                     foreach (var (field, value) in game)
-                        SetSetting(TabPresets.KeyOf(field), TomlValue(value));
+                        SetSetting(TabPresets.Keys[field], TomlValue(value));
                 else
-                {
-                    foreach (var key in TabPresets.Keys.Values.Where(k => !small || AutoMemorySaving.SmallGame.All(g => g.Key != k)))
+                    foreach (var key in TabPresets.Keys.Values)
                         RemoveSetting(key);
-                    if (small)
-                        foreach (var (_, key, atMost) in AutoMemorySaving.SmallGame)
-                            SetSetting(key, atMost.ToString(CultureInfo.InvariantCulture));
-                }
             }
             // --settings: its "key = value" lines
             if (_settingsFile.Length > 0)
@@ -146,10 +135,15 @@ public static partial class Program
             }
             PortSettings.FilePath = portSettings;
             // --defaults is a fresh install's first start, with Auto Memory Saving on: this Mac's Memory rows, under
-            // --port. A preset's run gets them too (without them an 8 GB Mac runs out of memory), not the game's
-            // limits, which change the image
+            // --port. A preset's run gets them too (without them an 8 GB Mac runs out of memory), but not Smaller
+            // Textures and Shadows, which changes the image: a preset has its own sizes
             if (_defaults || _preset.Length > 0)
-                PortSettings.Save(AutoMemorySaving.Port(AutoMemorySaving.ThisMac()));
+            {
+                var memory = AutoMemorySaving.Port(AutoMemorySaving.ThisMac());
+                if (_preset.Length > 0)
+                    memory.Remove(SmallerSizesKey);
+                PortSettings.Save(memory);
+            }
             // --tab-preset: the card's port settings, and the card picked last, as the tab keeps it
             if (TabPresets.Find(_tabPreset) is { } tabPort)
                 PortSettings.Save(new Dictionary<string, string>(TabPresets.Port(tabPort)) { [TabPresets.Key] = tabPort.Id });
@@ -213,7 +207,7 @@ public static partial class Program
         }
 
         private static readonly Need Vsync = Need.Parse("game:vsync");
-        private const string NotchKey = "fit_below_the_notch";
+        private const string NotchKey = "fit_below_the_notch", SmallerSizesKey = "smaller_textures_and_shadows";
 
         // Whether the run's game settings have one of the game's own a port setting needs (game:vsync: Vsync on)
         private bool GameHas(string what) => what switch
@@ -243,7 +237,7 @@ public static partial class Program
             {
                 // One of the keys --tab-preset's Game Defaults leaves out: back in its section
                 if (!lines.Any(l => l.StartsWith(key + " = ")) &&
-                    TabPresets.Keys.Values.Concat(AutoMemorySaving.SmallGame.Select(g => g.Key)).FirstOrDefault(k => k.EndsWith("." + key, StringComparison.Ordinal)) is { } known)
+                    TabPresets.Keys.Values.FirstOrDefault(k => k.EndsWith("." + key, StringComparison.Ordinal)) is { } known)
                 {
                     SetSetting(known, value);
                     return;
@@ -275,31 +269,6 @@ public static partial class Program
             }
             File.WriteAllText(_settings, string.Join('\n', lines) + "\n");
             _setKeys += key + " ";
-        }
-
-        // Whether the run plays with Auto Memory Saving on: a fresh install's (--defaults, or no file of yours) is, yours
-        // unless it says off
-        private bool MemorySavingOn()
-        {
-            var yours = Path.Combine(Yours, "port-settings.toml");
-            if (_defaults || !File.Exists(yours))
-                return true;
-            // Read from the player's file, and the path back: a Save after it must not write there
-            var path = PortSettings.FilePath;
-            try
-            {
-                PortSettings.LoadTable(_res);
-                PortSettings.FilePath = yours;
-                return PortSettings.ReadFile().GetValueOrDefault(AutoMemorySaving.Key) != "false";
-            }
-            catch (Exception e) when (e is IOException or FormatException)
-            {
-                return true;
-            }
-            finally
-            {
-                PortSettings.FilePath = path;
-            }
         }
 
         // A line of settings.toml gone, <section>.<key> in that section, so that the game gives it its default

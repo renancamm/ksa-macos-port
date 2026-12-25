@@ -5,14 +5,13 @@ using System.Linq;
 namespace KsaPort.Common;
 
 // Auto Memory Saving, the Presets section's second preset (auto_memory_saving), beside the graphics presets. On, it
-// gives the rows with values in the table's memory column the values for this Mac's memory, in three tiers: with 8 GB
-// or less it also limits the game's texture and shadow sizes and its texture streaming budget (the solar system
-// doesn't fit an 8 GB Mac's GPU memory otherwise); with more than 16 GB the game keeps its own memory use, nothing
-// gained, no part of the port's left in the way. Off gives the rows their defaults, the game's own, and the budget
-// back. Its rows are the Memory section's, which the graphics presets never touch. Picked like a preset: in the tab,
-// on a fresh install's first start (the hooks' loader, as it writes port-settings.toml), on the game's Reset, and in a
-// benchmark run with --defaults. A row changed by hand afterwards keeps its value; with 8 GB or less every graphics
-// preset's texture and shadow sizes take the limits.
+// gives the rows with values in the table's memory column the values for this Mac's memory, in three tiers: 8 GB or
+// less, where every row is on (the solar system doesn't fit such a Mac's GPU memory otherwise), 16 GB or less, and
+// more, where the game keeps its own memory use, nothing gained, no part of the port's left in the way. Off gives the
+// rows their defaults, the game's own. Its rows are the Memory section's, which the graphics presets never touch, and
+// they are all it changes. Picked like a preset: in the tab, on a fresh install's first start (the hooks' loader, as it
+// writes port-settings.toml), on the game's Reset, and in a benchmark run with --defaults. A row changed by hand
+// afterwards keeps its value.
 public static class AutoMemorySaving
 {
     public const string Key = "auto_memory_saving";
@@ -22,24 +21,6 @@ public static class AutoMemorySaving
 
     // The rows Auto Memory Saving sets: those with values in the table's memory column
     public static IEnumerable<PortSetting> Rows => PortSettings.All.Where(s => s.Memory.Length > 0);
-
-    // The game's settings with 8 GB or less: the field of GameSettings or GameSettings.Graphics, its key in
-    // settings.toml (<section>.<key>), and the largest value it keeps (0, none or automatic, becomes it). The texture
-    // streamer's budget, on automatic, is live: every frame, 90 % of the GPU budget the driver reports, less the rest of
-    // the game's GPU memory; a value set caps that live budget. With an 8 GB Mac's GPU budget (5.3 GB) and the caps
-    // below, the solar system tour's footprint is 60-550 MB higher on automatic than at 512, so 512 stays
-    public static readonly (string Field, string Key, int AtMost)[] SmallGame =
-    [
-        ("TerrainTextureCap", "graphics.celestialTextureCap", 2048),
-        ("VesselTextureCap", "graphics.vesselTextureCap", 2048),
-        ("TerrainShadowMapSize", "graphics.terrainShadowMapSize", 2048),
-        ("CascadedShadowMapSize", "graphics.cascadedShadowMapSize", 2048),
-        ("TextureStreamingBudget", "graphics.textureStreamingBudgetMb", 512),
-    ];
-
-    // Of those, the ones the game's tabs can't change (its Graphics tab shows the streaming budget, without a control):
-    // Off gives them the game's own values again, as it does the rows
-    public static readonly string[] OffRestores = ["TextureStreamingBudget"];
 
     // This Mac's memory in GB (hw.memsize, rounded); KSA_PORT_MEMORY_GB stands in for it, to try another tier
     public static int MemoryGb()
@@ -67,7 +48,4 @@ public static class AutoMemorySaving
 
     // The rows' values when off: their defaults, the game's own
     public static Dictionary<string, string> Off() => Rows.ToDictionary(s => s.Key, s => s.Default);
-
-    // A size or cap with the small tier's limit
-    public static int Limit(int value, int atMost) => value == 0 || value > atMost ? atMost : value;
 }

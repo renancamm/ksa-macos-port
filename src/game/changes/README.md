@@ -32,7 +32,6 @@ Always on: no fix has a row in the Mac Port tab.
 | Hook | What it fixes |
 |---|---|
 | [`DescriptorRefresh`](#descriptorrefresh) | every other frame white, about 1 start in 10 |
-| [`CascadeCount`](#cascadecount) | a changed shadow cascade count applied without the restart it needs |
 | [`Restart`](#restart) | Restart starting the game outside the app, without its mod loader |
 | [`Hdr`](#hdr) | the HDR brightness settings not reaching the display |
 | [`UiViewSize`](#uiviewsize) | panels and mods' overlays sized from the render size |
@@ -60,16 +59,6 @@ collected: with Loading Screen FPS Cap that is about 21 ms after the glow's firs
 ms after it, so about 1 session in 10 misses it and every other frame comes out white. The hook stamps a move of the
 vector and a new buffer of the pool with a version that rises with every change, in place of the frame number, so no
 change compares equal.
-
-### `CascadeCount`
-
-**File:** [`CascadeCount.cs`](fixes/CascadeCount.cs)
-
-The game builds its shadow cascades once, at its start, but the settings window's restart check
-(`RequiresRestartOnApply`) leaves their count (the start popup's Cascade Count, 3 to 6) out. The window doesn't show it,
-so a preset that changes it alone (Performance sets 4) would apply without the restart popup.
-
-The hook asks for the restart when the count changes, and skips once the game does.
 
 ### `Restart`
 
@@ -160,6 +149,7 @@ gives both the same bytes with a zero after them.
 | [`FarTextures`](#fartextures) | Unload Far Textures | frees the images of worlds far from the camera |
 | [`FreedMemory`](#freedmemory) | Release Freed Memory | compacts the .NET heap once the game has loaded |
 | [`SoundsOnDisk`](#soundsondisk) | Sounds Kept on Disk | plays decoded sounds from files in the cache folder |
+| [`TextureAndShadowSizes`](#textureandshadowsizes) | Smaller Textures and Shadows | limits the sizes of textures and shadow maps, and texture streaming |
 
 | Shader edit | What it does |
 |---|---|
@@ -418,6 +408,18 @@ and has FMOD play that copy mapped from its file: the same samples, in pages mac
 copy without decoding. A copy is named after its sound file's content, so every app and install with the same game
 shares one set. A sound whose copy can't be used loads as the game loads it.
 
+### `TextureAndShadowSizes`
+
+**Row:** Smaller Textures and Shadows (`smaller_textures_and_shadows`) · **File:**
+[`TextureAndShadowSizes.cs`](optimizations/TextureAndShadowSizes.cs)
+
+The solar system at the game's own sizes doesn't fit the GPU memory of a Mac with 8 GB. The hook limits what the game
+reads, not its settings: the planets' and vessels' textures and the terrain's and the sun's shadow maps are at most 2048
+pixels wide, and the planets' streamed textures at most 512 MB. On automatic, the game's default, that budget follows
+the GPU budget the driver reports, and with an 8 GB Mac's the solar system tour's footprint is 60-550 MB higher than at
+512 MB. The planets' height, normal and biome maps keep their size, as with the game's own caps. Lighter Sun Shadows
+([`SunShadows`](#sunshadows)) limits the sun's shadow maps to the same size.
+
 ### `unlit-shadows.edits`
 
 **Rows:** Skip Shadows on Unlit Sides (`skip_shadows_on_unlit_sides`), Shared Shadow Samples (`shared_shadow_samples`)
@@ -502,6 +504,7 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 | [`CrewPortraits`](#crewportraits) | Skip Hidden Crew Portraits, Crew Portraits at 15 FPS | draws the crew's faces only while shown, or at 15 FPS |
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
+| [`SunShadows`](#sunshadows) | Lighter Sun Shadows | draws the sun's shadow cascades smaller |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
@@ -754,6 +757,17 @@ setting of the file's Experiments, sets them directly.
 On an M5, five games a side at the Balanced preset, the Mixed Test's liftoff, view from above and explosion are 2-4 %
 faster, the other views within noise. The smoke's shadows on the ground are coarser and end 3 km from the camera; the
 raymarch's own self-shadow samples stay, so smoke beyond the cascades is still shaded.
+
+### `SunShadows`
+
+**Row:** Lighter Sun Shadows (`lighter_sun_shadows`) · **File:** [`SunShadows.cs`](features/SunShadows.cs)
+
+The game draws the shadows of vessels, buildings and trees into 6 cascades of 4096^2, about 390 MB. The hook limits the
+size the game reads, not its setting: the maps are at most 2048 pixels wide, about 100 MB. The terrain's own shadows are
+another map, which it leaves alone.
+
+On an M5 in the Mixed Test, two games a side: 4-8 % less GPU time a frame at the Performance preset, 2-15 % at Quality
+(most at liftoff, among trees), with shadows that look the same.
 
 ### `RenderScale`
 

@@ -42,7 +42,7 @@
 
 [presets] Presets | The game's graphics and this tab, set together.
 preset | choice:performance=Performance/balanced=Balanced/quality=Quality/game_defaults=Game Defaults | game_defaults | | live | tab | | | | Preset | The preset card picked last. Its name gets a * when settings differ from it.
-auto_memory_saving | bool | true | | live | tab | | | | Auto Memory Saving | Sets the Memory rows for this Mac's memory. With 8 GB or less, it also lowers texture and shadow sizes.
+auto_memory_saving | bool | true | | live | tab | | | | Auto Memory Saving | Sets the Memory rows for this Mac's memory. Above 16 GB they stay off.
 
 [upscaling] Upscaling | A smaller 3D view, scaled up to the display.
 upscaling | choice:off=Off/metalfx=Temporal/spatial=Spatial | off | | restart | hooks:RenderScale | spatial,metalfx,off | | | MetalFX | Draws the 3D view at the Render Scale and scales it up with Apple's MetalFX.
@@ -68,6 +68,7 @@ fewer_cloud_steps | bool | false | | restart | hooks:CloudSteps | true,true,fals
 fewer_cloud_shadow_updates | bool | false | | restart | hooks:CloudShadows | true,true,false | | | Fewer Cloud Shadow Updates | Updates the shadows and light clouds cast on the ground less often. A little faster; both lag behind moving clouds.
 fewer_smoke_steps | bool | false | | restart | hooks:SmokeSteps | true,true,false | | | Fewer Smoke Steps | Draws rocket smoke in fewer, longer steps. Faster in big plumes and explosions; a launch's plume looks a little different up close.
 lighter_plume_shadows | bool | false | game:plume_trail_shadows | restart | hooks:PlumeShadows | true,true,false | | | Lighter Plume Shadows | With Plume trail shadows (Graphics), rocket smoke casts coarser shadows, only within 3 km. Frames with rocket smoke are a few percent faster.
+lighter_sun_shadows | bool | false | | restart | hooks:SunShadows | true,true,false | | | Lighter Sun Shadows | Limits the sun's shadow maps to 2048 pixels, even if Cascaded Shadow Map (Graphics) is higher. Faster, with less memory.
 lighter_warp_cloud_shadows | bool | false | | restart | hooks:WarpCloudShadows | true,true,false | | warp | Lighter Warp Cloud Shadows | At very high time warp, cloud shadows aren't rebuilt every frame, so warp keeps its speed. They fall out of place, then catch up.
 lighter_tumbling_physics | bool | false | | restart | hooks:TumblingPhysics | true,true,false | | warp | Lighter Tumbling Physics | Tumbling pieces, such as falling boosters, take longer physics steps. Time warp slows down less while they fall.
 debris_settles_in_warp | bool | false | | restart | hooks:DebrisSettle | true,true,false | | warp | Debris Settles in Warp | At time warp x8 and above, pieces nobody flies settle where they lie and pass through each other. Any inside the planet are removed.
@@ -105,6 +106,7 @@ textures_kept_on_disk | bool | false | | restart | ktx-shim | | true,true,false 
 release_freed_memory | bool | false | | restart | launcher, hooks:FreedMemory | | true,true,false | | Release Freed Memory | Gives memory the game frees back to macOS at once, instead of keeping it for reuse.
 sounds_kept_on_disk | bool | false | | restart | hooks:SoundsOnDisk | | true,true,false | | Sounds Kept on Disk | Plays sounds such as engines and wind from disk, so macOS can drop them from memory. About 0.15 GB less.
 unload_far_textures | bool | false | | restart | hooks:FarTextures | | true,true,false | trade-off | Unload Far Textures | Unloads far worlds' ground, rock and cloud textures and reloads them on approach. About 0.25 GB less; a jump can pause a moment.
+smaller_textures_and_shadows | bool | false | | restart | hooks:TextureAndShadowSizes | | true,false,false | trade-off | Smaller Textures and Shadows | Limits textures and the sun's and terrain's shadow maps to 2048 pixels, even if Graphics is higher, and texture streaming. Less detail up close.
 
 [interface] Interface | Additional interface features.
 fit_hud_to_display | bool | true | | live | hooks:HudFit | | | | Fit HUD to Display | Keeps the flight HUD's fullscreen size in a window, scaled to fit narrower displays. If panels overlap, lower HUD Scale (Interface).

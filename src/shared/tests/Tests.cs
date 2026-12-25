@@ -354,7 +354,7 @@ internal static class Tests
         }
     }
 
-    // Auto Memory Saving: the tiers, the rows' values on and off, the small tier's limits
+    // Auto Memory Saving: the tiers, the rows' values on and off
     private static void Memory()
     {
         Equal(AutoMemorySaving.Tier.Large, AutoMemorySaving.TierOf(0), "unknown memory");
@@ -368,17 +368,15 @@ internal static class Tests
         Check(small.Count == rows.Count && small.Values.All(v => v == "true"), "with 8 GB every row on");
         var medium = AutoMemorySaving.Port(AutoMemorySaving.Tier.Medium);
         Equal("true", medium.GetValueOrDefault("unload_far_textures"), "far textures with 16 GB");
+        Equal("false", medium.GetValueOrDefault("smaller_textures_and_shadows"), "smaller textures and shadows with 16 GB");
         var large = AutoMemorySaving.Port(AutoMemorySaving.Tier.Large);
         Check(large.Count == rows.Count && large.All(kv => kv.Value == Setting(kv.Key).Default), "with more than 16 GB: the defaults");
         var off = AutoMemorySaving.Off();
         Check(off.Count == rows.Count && off.All(kv => kv.Value == Setting(kv.Key).Default), "Off: the defaults");
-        Equal(2048, AutoMemorySaving.Limit(0, 2048), "automatic takes the limit");
-        Equal(2048, AutoMemorySaving.Limit(4096, 2048), "above the limit");
-        Equal(1024, AutoMemorySaving.Limit(1024, 2048), "below the limit");
     }
 
     // The tab's presets: every one gives every game setting (Game Defaults the game's), each with its key, their ids the
-    // preset setting's values, their port values the table's, and Auto Memory Saving's limits on top with 8 GB or less
+    // preset setting's values, their port values the table's
     private static void TabPresetValues()
     {
         Check(TabPresets.All.Select(p => p.Id).ToHashSet().SetEquals(Setting(TabPresets.Key).Choices.Select(c => c.Value)),
@@ -386,8 +384,8 @@ internal static class Tests
         Equal("game_defaults", TabPresets.All[^1].Id, "Game Defaults last");
         foreach (var preset in TabPresets.All)
         {
-            var game = TabPresets.GameValues(preset, false);
-            Check(preset.Game == null == (preset.Index < 0), $"{preset.Id}: game values only with a column of the table");
+            var game = preset.Game;
+            Check(game == null == (preset.Index < 0), $"{preset.Id}: game values only with a column of the table");
             if (game != null)
                 Check(game.Keys.ToHashSet().SetEquals(TabPresets.Keys.Keys), $"{preset.Id} doesn't give every game setting with a key");
             foreach (var (key, value) in TabPresets.Port(preset))
@@ -398,13 +396,13 @@ internal static class Tests
         Equal("off", TabPresets.Port(quality)["upscaling"], "Quality's upscaling");
         Check(!TabPresets.Port(quality).ContainsKey("render_scale"), "no render scale without upscaling");
         Equal("1.0", TabPresets.Port(TabPresets.Find("balanced")!)["render_scale"], "Balanced's render scale");
-        var small = TabPresets.GameValues(quality, true)!;
-        foreach (var (field, key, atMost) in AutoMemorySaving.SmallGame)
-        {
-            Check(int.Parse(small[field], CultureInfo.InvariantCulture) is var v && v > 0 && v <= atMost, $"Quality with 8 GB: {field} = {small[field]}");
-            Equal(key, TabPresets.KeyOf(field), $"{field}'s key");
-        }
-        Equal("4096", quality.Game!["TerrainShadowMapSize"], "Quality's own terrain shadows, without the limits");
+        // What a row limits is the row's alone, and what the game's settings window doesn't show (the cascade count) is
+        // no card's: a card that set it would change it unseen
+        foreach (var field in new[] { "CascadedShadowMapSize", "ShadowMapCascadeCount", "TerrainShadowMapSize", "TerrainTextureCap",
+                     "VesselTextureCap", "TextureStreamingBudget" })
+            Check(!TabPresets.Keys.ContainsKey(field), $"the presets set {field}, which would change unseen");
+        Equal("true,true,false,false", string.Join(',', TabPresets.All.Select(p => TabPresets.Port(p)["lighter_sun_shadows"])),
+            "the cards' sun shadows");
         Check(TabPresets.Find("high") == null, "a benchmark preset isn't a tab preset");
     }
 

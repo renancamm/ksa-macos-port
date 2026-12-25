@@ -97,7 +97,7 @@ hook's guard, and undoing the hook's patches takes it out.
 
 | Hook | What it is |
 |---|---|
-| [`Presets`](#presets) | the tab's preset cards, and Auto Memory Saving's part in the game's settings |
+| [`Presets`](#presets) | the tab's preset cards |
 | [`MacPortTab`](#macporttab) | the Mac Port tab in the game's settings window |
 | [`GenericDetours`](#genericdetours) | mods' Harmony patches on generic methods, fixed for arm64 |
 | [`ModPatchesReachable`](#modpatchesreachable) | Harmony patches also run where the methods the hooks patch call them |
@@ -112,13 +112,8 @@ The tab's Performance, Balanced and Quality, and Game Defaults with the same set
 of `GameSettings` and `GameSettings.Graphics`, found by name when the game starts, each value checked against its type)
 and its port settings, the settings table's presets column.
 
-Performance caps the game's terrain textures at 2048 (`TerrainTextureCap`: the planets' textures loaded whole, the
-streamed colour maps' finest level, ground clutter; about 0.3 GB less graphics memory in the solar system).
-
 Auto Memory Saving, the second preset ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving)), is
-drawn with them and is independent of them: its values become pending as a card's do, with 8 GB of memory or less its
-limits on the game's texture and shadow sizes apply on top of any card, and a postfix on `GameSettings.LoadFromFile`
-applies them on a fresh install's first start (`KSA_PORT_FRESH`).
+drawn with them and is independent of them: its rows' values become pending as a card's do.
 
 In Fullscreen each also sets the Resolution to the size of the screen's desktop ([`Displays.cs`](Displays.cs): the GLFW
 shim's answer, the display's current mode or, while the game's Fullscreen has it switched, the one it had before), so
@@ -214,10 +209,10 @@ setting; those of the hooks:
 | `skip_game_anti_aliasing` | off: with MetalFX, the game's anti-aliasing setting applies (but CMAA2) |
 | `steady_frame_rate` | `30`, `40` or `60`: the frame's start calls the driver, which steps the rate, also without MetalFX (the driver paces the frames) |
 | `dynamic_resolution`, `dynamic_level` | on, or a level: with MetalFX, the game's own sizes for the main view follow the driver's level each frame (none drawn if one of them can't) |
-| `fewer_cloud_steps`, `fewer_cloud_light_samples`, `flat_clouds_in_high_orbit`, `fewer_smoke_steps`, `fewer_cloud_shadow_updates`, `lighter_warp_cloud_shadows`, `lighter_plume_shadows`, `no_orbit_ambient_occlusion`, `baked_milky_way`, `crew_portraits_at_15_fps`, `lighter_tumbling_physics`, `debris_settles_in_warp` | on: the Extra Performance rows |
+| `fewer_cloud_steps`, `fewer_cloud_light_samples`, `flat_clouds_in_high_orbit`, `fewer_smoke_steps`, `fewer_cloud_shadow_updates`, `lighter_warp_cloud_shadows`, `lighter_plume_shadows`, `lighter_sun_shadows`, `no_orbit_ambient_occlusion`, `baked_milky_way`, `crew_portraits_at_15_fps`, `lighter_tumbling_physics`, `debris_settles_in_warp` | on: the Extra Performance rows |
 | `skip_hidden_crew_portraits`, `fit_hud_to_display`, `fit_below_the_notch`, `trackpad_gestures` | off: the game's own crew portraits, flight HUD, window beside the camera notch and camera controls; they change while the game runs |
 | `terrain_cache`, `skip_unused_overlays`, `skip_hidden_vessel_parts`, `skip_unused_ocean_blending`, `skip_godray_terrain_shadows`, `skip_empty_cloud_space`, `lighter_orbit_cloud_shadows`, `skip_unlit_clouds`, `skip_unseen_sun_bloom`, `idle_thread_sleep`, `loading_screen_fps_cap`, `smoother_srb_flames` | off: leave out that patch |
-| `unload_far_textures`, `release_freed_memory`, `sounds_kept_on_disk` | on: that patch; off, the default: the game's own ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving) sets them) |
+| `unload_far_textures`, `release_freed_memory`, `sounds_kept_on_disk`, `smaller_textures_and_shadows` | on: that patch; off, the default: the game's own ([Auto Memory Saving](../../shared/settings/README.md#auto-memory-saving) sets them) |
 | `cache_dir` | a folder: KSA Metal's cache, where Sounds Kept on Disk keeps its copies in `sounds/` (default: `~/Library/Caches/Kitten Space Agency`) |
 | `idle_thread_sleep_ms` | milliseconds: how long an idle job worker spins before it sleeps (0.25) |
 | `trail_caches` | `<large>,<small>,<tiny>[,<segments>]`: the smoke's volume cache budgets in MiB (Experiments; unset: the game's) |

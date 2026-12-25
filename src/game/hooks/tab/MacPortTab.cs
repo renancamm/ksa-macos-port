@@ -176,12 +176,8 @@ internal static partial class MacPortTab
         try
         {
             Sync();
-            // The card picked last alone is no change: what the settings are based on is worked out again from them.
-            // The shadow cascade count is the cards' game setting that none of the game's tabs shows: a change to it is
-            // this tab's, so the footer counts it, offers Discard and asks before Close
-            __result = Shown.Any(s => Pending[s.Key] != s.Saved && s.Key != Presets.Key) ||
-                (_bound is GameSettings pending &&
-                 pending.Graphics.ShadowMapCascadeCount != GameSettings.Current.Graphics.ShadowMapCascadeCount);
+            // The card picked last alone is no change: what the settings are based on is worked out again from them
+            __result = Shown.Any(s => Pending[s.Key] != s.Saved && s.Key != Presets.Key);
         }
         catch (Exception e)
         {
@@ -270,7 +266,7 @@ internal static partial class MacPortTab
             Pending[s.Key] = _reset && s.InTab && s.Outside == null ? s.Default : s.Saved;
         // Reset turns Auto Memory Saving on, as a fresh install has it
         if (_reset && Pending[AutoMemorySaving.Key] == "true")
-            AutoMemorySavingPicked("true", temporary as GameSettings);
+            AutoMemorySavingPicked("true");
         _reset = false;
     }
 
@@ -491,16 +487,6 @@ internal static partial class MacPortTab
             DrawMemoryBanner(memory, pending);
             return;
         }
-        var mac = Presets.ThisMac;
-        bool saving = Value(memory) == "true";
-        if (saving != _presetsSaving)
-        {
-            Presets.Refresh(saving);
-            _summaries = null;
-            _presetsSaving = saving;
-        }
-        var limits = saving && mac.Tier == AutoMemorySaving.Tier.Small
-            ? $"With Auto Memory Saving on this {mac.MemoryGb} GB Mac, textures and shadow maps are at most 2048 wide. " : "";
         var inUse = Presets.All.FirstOrDefault(p => Presets.Matches(p, GameSettings.Current, key => PortSettings.Get(key)!.Saved)) ??
             Presets.Picked(PortSettings.Get(Presets.Key)!.Saved);
         var based = pending == null ? inUse : Based(pending);
@@ -521,7 +507,7 @@ internal static partial class MacPortTab
             Hooks.Log($"MacPortTab: {Presets.All[clicked].Name} preset pending");
         }
         if (hovered >= 0)
-            Tooltip(Presets.All[hovered].Help + "\n\n" + limits + "Apply keeps the changes.");
+            Tooltip(Presets.All[hovered].Help + "\n\nApply keeps the changes.");
         if (count > 0)
             Footnote(Differs(count, based.Name), ConsoleWidgets.RowLabelInsetPx);
         DrawMemoryBanner(memory, pending);
@@ -536,8 +522,6 @@ internal static partial class MacPortTab
     // The presets know the game's settings they set (unavailable: a KSA update moved one)
     private static bool PresetsAvailable =>
         Hooks.Unavailable(nameof(Presets)) == null && Presets.All.All(p => p.Port.Count > 0);
-
-    private static bool? _presetsSaving;
 
     // A card a benchmark run clicks (@settings pick), taken as the player's click the next time the cards are drawn, and
     // only with the pending copy of the window open then (_pickIn): a pick the window closed on is dropped
@@ -568,7 +552,7 @@ internal static partial class MacPortTab
         float control = ConsoleStyle.FrameHeightPx * 1.1538461f + ConsoleWidgets.CheckboxStateGapPx + ImGui.CalcTextSize("OFF").X;
         ConsoleStyle.PopFont();
         bool on = Value(memory) == "true";
-        int count = on && pending != null && PresetsAvailable ? Presets.MemoryDifferences(pending, Value) : 0;
+        int count = on && pending != null && PresetsAvailable ? Presets.MemoryDifferences(Value) : 0;
         var title = count > 0 ? memory.Label + " *" : memory.Label;
         // The switch past the panel's right edge rather than over the name, with a very large interface scale
         float left = MathF.Max(width - padX * 2f - gap - control, LabelWidth(title));
@@ -607,7 +591,7 @@ internal static partial class MacPortTab
         if (switched && pending != null)
         {
             Pending[memory.Key] = on ? "true" : "false";
-            AutoMemorySavingPicked(Pending[memory.Key], pending);
+            AutoMemorySavingPicked(Pending[memory.Key]);
             Hooks.Log($"MacPortTab: Auto Memory Saving {memory.LabelOf(Pending[memory.Key])} pending");
         }
         bool hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(in at, in end);
@@ -619,19 +603,12 @@ internal static partial class MacPortTab
             Tooltip(memory.Help);
     }
 
-    // Auto Memory Saving's values for this Mac (on) or the game's own (off) become the pending changes, here and,
-    // with 8 GB or less, in the game's tabs (off: only the texture streaming budget, which those tabs can't change)
-    private static void AutoMemorySavingPicked(string value, GameSettings? pending)
+    // Auto Memory Saving's values for this Mac (on) or the rows' defaults (off) become the pending changes
+    private static void AutoMemorySavingPicked(string value)
     {
         var rows = value == "true" ? AutoMemorySaving.Port(Presets.ThisMac.Tier) : AutoMemorySaving.Off();
         foreach (var (key, v) in rows)
             if (Presets.Settable(key))
                 Pending[key] = v;
-        if (pending == null || !PresetsAvailable)
-            return;
-        if (value == "true")
-            Presets.UseMemory(pending);
-        else
-            Presets.UseGameMemory(pending);
     }
 }

@@ -12,13 +12,11 @@ namespace KsaMetal.Hooks.Tab;
 // The Mac Port tab's presets: Performance, Balanced and Quality, and Game Defaults, whose values are the shared
 // library's (TabPresets, which benchmark.sh's --tab-preset reads too): here they become the game's fields, found by
 // name, and the cards. Auto Memory Saving (AutoMemorySaving, in the shared library) is the second preset beside them:
-// the Memory rows are its own, which these leave alone, but on a Mac with 8 GB of memory or less and Auto Memory Saving
-// on, every preset's textures and shadow maps are at most 2048 pixels wide and its texture streaming budget at most
-// 512 MB. A preset's card in the tab makes its values pending changes, in the game's tabs and in this one, as if the
-// player had set each row; the game's Apply keeps them, Discard drops them. Nothing else changes a setting, but a fresh
-// install's first start, where Auto Memory Saving, on by default, sets its values (the loader the port settings,
-// FirstStart here the game's). The card picked last is kept in the file (preset): the tab counts the settings that
-// differ from it, unless they are another preset's. With Auto Memory Saving on, its limits sit on top of every card's.
+// the Memory rows are its own, which these leave alone. A preset's card in the tab makes its values pending changes, in
+// the game's tabs and in this one, as if the player had set each row; the game's Apply keeps them, Discard drops them.
+// Nothing else changes a setting, but a fresh install's first start, where Auto Memory Saving, on by default, sets its
+// rows (the loader). The card picked last is kept in the file (preset): the tab counts the settings that differ from
+// it, unless they are another preset's.
 //
 // Every preset gives every setting any preset sets, so a preset after another leaves nothing of the first, except
 // the port rows the tab can't change (set outside, their hook unavailable) and the render scale without upscaling,
@@ -44,14 +42,13 @@ internal static class Presets
         // What its card says, and its tooltip
         public string Short => data.Short;
         public string Help => data.Help;
-        // The values for this Mac, from when the game starts
-        public Dictionary<string, string> Game { get; private set; } = new();
+        // The values, from when the game starts
+        public IReadOnlyDictionary<string, string> Game { get; private set; } = new Dictionary<string, string>();
         public Dictionary<string, string> Port { get; private set; } = new();
 
-        public void For(Mac mac, bool memorySaving)
+        public void Read()
         {
-            bool small = memorySaving && mac.Tier == AutoMemorySaving.Tier.Small;
-            Game = TabPresets.GameValues(data, small) ?? GameDefaultValues(small);
+            Game = data.Game ?? GameDefaultValues();
             Port = TabPresets.Port(data);
         }
     }
@@ -64,7 +61,6 @@ internal static class Presets
 
     public static readonly Preset[] All = TabPresets.All.Select(p => new Preset(p)).ToArray();
 
-    // The game's defaults are the same on every Mac, but for Auto Memory Saving's
     public static Preset GameDefaults => All[^1];
 
     // The port setting that keeps the card picked last, and the preset a value of it names
@@ -72,16 +68,13 @@ internal static class Presets
     public static Preset Picked(string value) => All.FirstOrDefault(p => p.Id == value) ?? GameDefaults;
 
     // Game Defaults' game settings: those the other presets give, at the values of a new GameSettings (the game's
-    // Reset), with Auto Memory Saving's limits when small
-    private static Dictionary<string, string> GameDefaultValues(bool small)
+    // Reset): read, never changed
+    private static Dictionary<string, string> GameDefaultValues()
     {
-        var game = TabPresets.Keys.Keys.ToDictionary(name => name, name => Text(Field(name).GetValue(Owner(Field(name), GameDefaultSettings))));
-        if (small)
-            TabPresets.Limit(game);
-        return game;
+        var defaults = new GameSettings();
+        return TabPresets.Keys.Keys.ToDictionary(name => name, name => Text(Field(name).GetValue(Owner(Field(name), defaults))));
     }
 
-    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
     private static string Text(bool value) => value ? "true" : "false";
     private static string Text(object? value) => value is bool b ? Text(b) : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
 
@@ -93,91 +86,17 @@ internal static class Presets
         ThisMac = Detect();
         foreach (var preset in All)
         {
-            // Every tier's values are checked on every Mac
-            foreach (int gb in new[] { 8, 16, 32 })
-            {
-                preset.For(ThisMac with { MemoryGb = gb }, true);
-                Check(preset);
-            }
-            preset.For(ThisMac, false);
+            preset.Read();
             Check(preset);
         }
         if (!Settings.Get(Key).Choices.Select(c => c.Value).ToHashSet().SetEquals(All.Select(p => p.Id)))
             throw new InvalidOperationException($"{Key}'s values aren't the presets'");
-        Refresh(Settings.Get(AutoMemorySaving.Key).Saved == "true");
-        foreach (var (field, _, _) in AutoMemorySaving.SmallGame)
-            Field(field);
-        harmony.Patch(Find.Method(typeof(GameSettings), nameof(GameSettings.LoadFromFile)),
-            postfix: new HarmonyMethod(typeof(Presets), nameof(FirstStart)));
         return $"on, {ThisMac.Chip}, {ThisMac.MemoryGb} GB, memory {AutoMemorySaving.Describe(ThisMac.Tier)}";
     }
 
-    // The presets' values with Auto Memory Saving on or not
-    public static void Refresh(bool memorySaving)
-    {
-        foreach (var preset in All)
-            preset.For(ThisMac, memorySaving);
-    }
-
-    // A fresh install's first start (the loader made port-settings.toml, KSA_PORT_FRESH), Auto Memory Saving on, 8 GB
-    // or less: the game's settings, just loaded, take the limits before anything is drawn, and are saved with them
-    private static void FirstStart()
-    {
-        try
-        {
-            if (Environment.GetEnvironmentVariable("KSA_PORT_FRESH") != "1" || Settings.Get(AutoMemorySaving.Key).Saved != "true" ||
-                ThisMac.Tier != AutoMemorySaving.Tier.Small)
-                return;
-            UseMemory(GameSettings.Current);
-            GameSettings.Current.Save();
-            Hooks.Log($"{nameof(Presets)}: first start, textures and shadow maps at most 2048 pixels wide, streaming at most 512 MB, for {ThisMac.MemoryGb} GB");
-        }
-        catch (Exception e)
-        {
-            Hooks.Log($"{nameof(Presets)}: first start, {Hooks.Describe(e)}");
-        }
-    }
-
-    // Auto Memory Saving's limits for this Mac on these game settings (8 GB or less); the Memory rows' values when on
-    public static void UseMemory(GameSettings game)
-    {
-        if (ThisMac.Tier != AutoMemorySaving.Tier.Small)
-            return;
-        foreach (var (name, _, atMost) in AutoMemorySaving.SmallGame)
-        {
-            var field = Fields[name];
-            int value = Convert.ToInt32(field.GetValue(Owner(field, game)), CultureInfo.InvariantCulture);
-            field.SetValue(Owner(field, game), Parse(field, Text(AutoMemorySaving.Limit(value, atMost))));
-        }
-    }
-
-    // The game's own settings, as its Reset makes them: read, never changed
-    private static GameSettings? _gameDefaults;
-    private static GameSettings GameDefaultSettings => _gameDefaults ??= new GameSettings();
-
-    // Auto Memory Saving off, 8 GB or less: the game's own values for the limits its tabs can't change
-    public static void UseGameMemory(GameSettings game)
-    {
-        if (ThisMac.Tier != AutoMemorySaving.Tier.Small)
-            return;
-        foreach (var name in AutoMemorySaving.OffRestores)
-        {
-            var field = Field(name);
-            field.SetValue(Owner(field, game), field.GetValue(Owner(field, GameDefaultSettings)));
-        }
-    }
-
-    // How many of Auto Memory Saving's values for this Mac have another value here: its rows, and with 8 GB or less
-    // the game's limits
-    public static int MemoryDifferences(GameSettings game, Func<string, string> port)
-    {
-        int count = AutoMemorySaving.Port(ThisMac.Tier).Where(kv => Settable(kv.Key)).Count(kv => port(kv.Key) != kv.Value);
-        if (ThisMac.Tier != AutoMemorySaving.Tier.Small)
-            return count;
-        return count + AutoMemorySaving.SmallGame.Count(g =>
-            Convert.ToInt32(Fields[g.Field].GetValue(Owner(Fields[g.Field], game)), CultureInfo.InvariantCulture) is var v &&
-            AutoMemorySaving.Limit(v, g.AtMost) != v);
-    }
+    // How many of Auto Memory Saving's rows have another value here than its for this Mac
+    public static int MemoryDifferences(Func<string, string> port) =>
+        AutoMemorySaving.Port(ThisMac.Tier).Where(kv => Settable(kv.Key)).Count(kv => port(kv.Key) != kv.Value);
 
     private static void Check(Preset preset)
     {
@@ -187,8 +106,8 @@ internal static class Presets
             if (Parse(field, value) == null)
                 throw new Skip($"{field.DeclaringType!.Name}.{name} has no value {value}");
             // The key matters to benchmark.sh's --tab-preset alone: the presets here set the field, so they stay on
-            if (TomlKey(field) is { } key && key != TabPresets.KeyOf(name))
-                Hooks.Log($"{nameof(Presets)}: {field.DeclaringType!.Name}.{name} is {key} in settings.toml, not {TabPresets.KeyOf(name)} (TabPresets)");
+            if (TomlKey(field) is { } key && key != TabPresets.Keys[name])
+                Hooks.Log($"{nameof(Presets)}: {field.DeclaringType!.Name}.{name} is {key} in settings.toml, not {TabPresets.Keys[name]} (TabPresets)");
         }
         foreach (var (key, value) in preset.Port)
             if (!Settings.Get(key).Valid(value))
@@ -210,23 +129,22 @@ internal static class Presets
         return field;
     }
 
-    // What a preset's card shows, from its values for this Mac. Shadows are one word for the filter and the terrain's
-    // shadow map, which go up in steps together: the simple filter at 2048 or 4096, the soft one up to 4096 or at 8192.
-    // Dynamic Res is on where the preset gives it what it needs, MetalFX and a steady rate (the game's Vsync aside,
-    // which the presets leave alone). No MSAA line: it only follows MetalFX (off with it, the game's x2 without)
+    // What a preset's card shows, from its values. Shadows are one word for the filter and what casts them: the
+    // soft filter, or the simple one with shadows of trees and rocks or without. Dynamic Res is on where the preset
+    // gives it what it needs, MetalFX and a steady rate (the game's Vsync aside, which the presets leave alone). No
+    // MSAA line: it only follows MetalFX (off with it, the game's x2 without)
     public static (string Label, string Value)[] Summary(Preset preset)
     {
         var (game, port) = (preset.Game, preset.Port);
         var upscaling = port["upscaling"];
         var scale = port.TryGetValue("render_scale", out var value) ? double.Parse(value, CultureInfo.InvariantCulture) : 1.0;
         bool soft = game["CascadedShadowMapFilter"] == "Pcss";
-        int terrain = int.Parse(game["TerrainShadowMapSize"], CultureInfo.InvariantCulture);
         return
         [
             ("Render Scale", $"{Math.Round(scale * 100)} %"),
             ("MetalFX", Settings.Get("upscaling").LabelOf(upscaling)),
             ("Dynamic Res", port["dynamic_resolution"] == "true" && upscaling != "off" && port["steady_frame_rate"] != "off" ? "On" : "Off"),
-            ("Shadows", soft ? terrain >= 8192 ? "Very High" : "High" : terrain >= 4096 ? "Medium" : "Low"),
+            ("Shadows", soft ? "High" : game["GroundClutterShadowCasting"] == "true" ? "Medium" : "Low"),
             ("Clouds", game["CloudUpscaling"]),
             ("Effects", game["ExplosionQuality"]),
             ("Ray Trace", game["IVARayTracing"] != "true" ? "Off" : game["RaytracedOpaqueReflectionResolutionScale"] == "100" ? "On" : "Lighter"),

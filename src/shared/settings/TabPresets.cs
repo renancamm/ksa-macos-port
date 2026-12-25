@@ -8,8 +8,8 @@ namespace KsaPort.Common;
 // and of port settings (the settings table's presets column), and Game Defaults, the game's defaults of the same
 // settings and the table's defaults. Two read them: the tab (the hooks' Presets, src/game/hooks/tab/), which sets the
 // game's fields by name and draws the cards, and benchmark.sh (--tab-preset), which writes the same values into a run's
-// settings.toml by key and its port-settings.toml. With Auto Memory Saving on and 8 GB or less, its limits sit on top
-// of every preset's (Limit).
+// settings.toml by key and its port-settings.toml. A preset gives only game settings the game's own tabs show; what those
+// don't show, or a limit on one of them, is a row of the table.
 public static class TabPresets
 {
     // The port setting that keeps the card picked last; its values are the presets' ids
@@ -26,9 +26,6 @@ public static class TabPresets
     {
         ["AntiAliasingMethod"] = "display.antialiasing",
         ["CascadedShadowMapFilter"] = "graphics.cascadedShadowMapFilter",
-        ["CascadedShadowMapSize"] = "graphics.cascadedShadowMapSize",
-        ["ShadowMapCascadeCount"] = "graphics.shadowMapCascadeCount",
-        ["TerrainShadowMapSize"] = "graphics.terrainShadowMapSize",
         ["MilkyWayQuality"] = "graphics.milkyWayQuality",
         ["CloudUpscaling"] = "graphics.cloudUpscale",
         ["CloudShadows"] = "graphics.cloudShadows",
@@ -47,7 +44,6 @@ public static class TabPresets
         ["RaytracedShadowResolutionScale"] = "graphics.raytracedResolutionScale",
         ["RaytracedReflectionBounces"] = "graphics.raytracedReflectionBounces",
         ["RaytracedIndirectResolutionScale"] = "graphics.raytracedIndirectResolutionScale",
-        ["TerrainTextureCap"] = "graphics.celestialTextureCap",
     };
 
     public static readonly Preset[] All =
@@ -62,21 +58,21 @@ public static class TabPresets
             "in heavy moments, without the game's Anti-Aliasing, with simpler shadows, clouds and effects and no " +
             "cockpit ray tracing. Time warp slows down less.",
             0,
-            Game(antiAliasing: "Disabled", filter: "Pcf", cascades: 2048, terrain: 2048, milkyWay: "High", clouds: "Low",
+            Game(antiAliasing: "Disabled", filter: "Pcf", milkyWay: "High", clouds: "Low",
                 cloudShadows: "Medium", effects: "Low", godrays: false, clutterShadows: false, plumeShadows: false,
-                rayTracing: false, planetTextures: 2048, cascadeCount: 4)),
+                rayTracing: false)),
         new("balanced", "Balanced", "Faster, with little visible change.",
             "60 FPS, or 40 in heavy moments, with MetalFX Temporal at the window's size, down to two thirds of it on a " +
             "Retina display, with simpler shadow filtering and lighter cockpit ray tracing. Time warp slows down less.",
             1,
-            Game(antiAliasing: "MultisampleX2", filter: "Pcf", cascades: 2048, terrain: 4096, milkyWay: "High", clouds: "High",
+            Game(antiAliasing: "MultisampleX2", filter: "Pcf", milkyWay: "High", clouds: "High",
                 cloudShadows: "Medium", effects: "Medium", godrays: true, clutterShadows: true, plumeShadows: true,
                 rayTracing: true, exhausts: "High", indirectLight: 25)),
         new("quality", "Quality", "Best looking, a little faster.",
             "The game's image at the window's size, with its anti-aliasing and soft shadows. Only what costs much " +
-            "and barely shows is lighter: shadow sizes and cockpit ray tracing.",
+            "and barely shows is lighter: cockpit ray tracing.",
             2,
-            Game(antiAliasing: "MultisampleX2", filter: "Pcss", cascades: 2048, terrain: 4096, milkyWay: "High", clouds: "High",
+            Game(antiAliasing: "MultisampleX2", filter: "Pcss", milkyWay: "High", clouds: "High",
                 cloudShadows: "High", effects: "High", godrays: true, clutterShadows: true, plumeShadows: true,
                 rayTracing: true)),
         new("game_defaults", "Game Defaults", "The game's own graphics settings.",
@@ -87,29 +83,6 @@ public static class TabPresets
 
     // The preset of an id, or null
     public static Preset? Find(string id) => All.FirstOrDefault(p => p.Id == id);
-
-    // A preset's game settings by field, with Auto Memory Saving's limits when it is on with 8 GB or less (small); null
-    // for Game Defaults, whose values are the game's
-    public static Dictionary<string, string>? GameValues(Preset preset, bool small)
-    {
-        if (preset.Game == null)
-            return null;
-        var game = new Dictionary<string, string>(preset.Game);
-        if (small)
-            Limit(game);
-        return game;
-    }
-
-    // Auto Memory Saving's limits with 8 GB or less on a preset's game settings: those it gives, and vessel textures
-    public static void Limit(Dictionary<string, string> game)
-    {
-        foreach (var (field, _, atMost) in AutoMemorySaving.SmallGame)
-            game[field] = Text(AutoMemorySaving.Limit(game.TryGetValue(field, out var v) ? int.Parse(v, CultureInfo.InvariantCulture) : 0, atMost));
-    }
-
-    // A field's key in settings.toml: a preset's, or one of Auto Memory Saving's limits
-    public static string KeyOf(string field) =>
-        Keys.TryGetValue(field, out var key) ? key : AutoMemorySaving.SmallGame.First(g => g.Field == field).Key;
 
     // The port settings a preset gives, from the table's presets column (Performance, Balanced, Quality; -1: the
     // defaults), without the render scale when it doesn't upscale. Every Extra Performance row is on in Performance, and
@@ -127,10 +100,9 @@ public static class TabPresets
 
     // The game's settings, by field name: GameSettings' own (anti-aliasing: the game's, which MetalFX Temporal turns
     // off), the rest in GameSettings.Graphics
-    private static Dictionary<string, string> Game(string antiAliasing, string filter, int cascades, int terrain,
-        string milkyWay, string clouds, string cloudShadows, string effects, bool godrays, bool clutterShadows,
-        bool plumeShadows, bool rayTracing, int planetTextures = 0, string? exhausts = null, int indirectLight = 50,
-        int cascadeCount = 6)
+    private static Dictionary<string, string> Game(string antiAliasing, string filter, string milkyWay,
+        string clouds, string cloudShadows, string effects, bool godrays, bool clutterShadows,
+        bool plumeShadows, bool rayTracing, string? exhausts = null, int indirectLight = 50)
     {
         // Exhausts and particles at High cost about nothing under MetalFX Temporal 0.75 (High vs Low: exhausts ~0 ms,
         // particles under 1, M5, Mixed Test in a 1440x900 window), and the exhaust's blocks are visibly smaller in
@@ -153,16 +125,6 @@ public static class TabPresets
         {
             ["AntiAliasingMethod"] = antiAliasing,
             ["CascadedShadowMapFilter"] = filter,
-            ["CascadedShadowMapSize"] = Text(cascades),
-            // The sun's shadow cascades (the game's 6, 3 to 6; KSA 5909 on): their count is how far the shadows of
-            // vessels, buildings and trees reach, as the game's split distances are fixed (0.1, 2, 8, 24, 80, 250, 1500 m)
-            // and the shadows fade out a little past the last one's start: about 400 m with 6, 100 m with 5, 31 m with 4,
-            // 10 m with 3 (the terrain's own shadows are another map). Performance's 4 (M5, Mixed at the game's own
-            // settings, one run a side): liftoff and explosion 12-14 % faster, about 0.2 GB less memory; in the Tour's
-            // forest the trees past about 30 m lose their shadows and look flat. 3 also took the rocket's shadow from the
-            // chase camera, and Balanced keeps the game's 6 for its "little visible change"
-            ["ShadowMapCascadeCount"] = Text(cascadeCount),
-            ["TerrainShadowMapSize"] = Text(terrain),
             ["MilkyWayQuality"] = milkyWay,
             ["CloudUpscaling"] = clouds,
             ["CloudShadows"] = cloudShadows,
@@ -190,13 +152,6 @@ public static class TabPresets
             // the history (Quality draws at the window's size, without MetalFX) its blotches at 25 % move from frame to
             // frame, so the others keep the game's
             ["RaytracedIndirectResolutionScale"] = Text(indirectLight),
-            // The game's terrain textures at most this many pixels wide (0: the game's, none), in every preset, so that
-            // each one sets it: the planets' textures loaded whole (Earth's clouds, tiling and biome maps, the moons'
-            // rock), the finest level the streamer gives the planets' colour maps (Earth, the Moon, Mars; not their
-            // heights and normals), ground clutter and rock particles. Performance's 2048 saves about 0.3 GB of graphics
-            // memory in the solar system (M5, Mixed Test views, at an 8 GB Mac's texture budget). With 8 GB or less,
-            // Auto Memory Saving limits it in every preset, and the vessels' textures and the shadow maps too (Limit)
-            ["TerrainTextureCap"] = Text(planetTextures),
         };
     }
 

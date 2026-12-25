@@ -14,7 +14,7 @@ its class's name, in the table as in the log.
 | Path | What it holds |
 |---|---|
 | [`port-settings.txt`](port-settings.txt) | the table |
-| [`AutoMemorySaving.cs`](AutoMemorySaving.cs) | Auto Memory Saving, the second preset ([below](#auto-memory-saving)): the rows the table's `memory` column marks, the tiers, the game's limits with 8 GB or less |
+| [`AutoMemorySaving.cs`](AutoMemorySaving.cs) | Auto Memory Saving, the second preset ([below](#auto-memory-saving)): the rows the table's `memory` column marks, and the tiers |
 | [`PortSettings.cs`](PortSettings.cs), [`PortSetting.cs`](PortSetting.cs) | the settings in the port's shared library, `KsaPort.Common.dll` ([`../`](../)): the table, `port-settings.toml`, the needs, and the environment the game runs with |
 | [`../../build-tools/settings-generator/`](../../build-tools/settings-generator/) | the generator: the file's template, the native code's and the hooks' typed settings, and the checks that keep the repository in step with the table |
 | [`../tests/`](../tests/) | the settings' tests |
@@ -38,7 +38,8 @@ values, or belongs to a setting whose needs aren't met means the default.
 
 [`TabPresets.cs`](TabPresets.cs) holds the Presets section's cards as data: each one's game settings, by the field
 the hooks set and by its key in `settings.toml`, and its column of the table's `presets` (Game Defaults: the game's
-own values and the table's defaults). The tab reads it
+own values and the table's defaults). They set only what the game's own tabs show; a limit on one of the game's settings,
+or a change those tabs don't show, is a row of the table. The tab reads it
 ([`../../game/hooks/tab/Presets.cs`](../../game/hooks/tab/Presets.cs), which checks each key against the game's own
 when the game starts), and so does `benchmark.sh --tab-preset`, which writes the same values into a run's files.
 
@@ -48,19 +49,13 @@ Auto Memory Saving (`auto_memory_saving`, [`AutoMemorySaving.cs`](AutoMemorySavi
 second preset, beside the graphics presets. The Memory section's rows are its own, which the graphics presets never
 touch. On, it gives the rows with values in the table's `memory` column the values for this Mac's memory, in three
 tiers by `hw.memsize` (`KSA_PORT_MEMORY_GB` stands in for it, to try another tier): 8 GB or less, 16 GB or less, more.
-With 8 GB or less it also limits the game's own settings, the terrain and vessel texture caps and both shadow map
-sizes to 2048 and the texture streaming budget to 512 MB (`AutoMemorySaving.SmallGame`; on automatic the budget follows
-the GPU budget the driver reports, every frame, and with an 8 GB Mac's the solar system tour's footprint is 60-550 MB
-higher than at 512). Off, it gives the
-rows their defaults, the game's own, and the budget back (`OffRestores`); the texture and shadow sizes stay as they
-are, the game's tabs change those.
+Off, it gives the rows their defaults, the game's own. The rows are all it changes.
 
 It acts as a preset does: when switched on or off in the Mac Port tab (its values become pending changes, kept by the
-game's Apply), on a fresh install's first start (the loader writes the rows as it makes `port-settings.toml`, and the
-hooks' presets limit the game's settings just loaded), on the game's Reset, and in a benchmark run with `--defaults`.
-A row changed by hand afterwards keeps its value; while it is on, the tab says how many differ. The launcher, which
-runs before the file exists, applies the tier rule to its one setting itself
-([`../../game/launcher/`](../../game/launcher/)).
+game's Apply), on a fresh install's first start (the loader writes the rows as it makes `port-settings.toml`), on the
+game's Reset, and in a benchmark run with `--defaults`. A row changed by hand afterwards keeps its value; while it is
+on, the tab says how many differ. The launcher, which runs before the file exists, applies the tier rule to its one
+setting itself ([`../../game/launcher/`](../../game/launcher/)).
 
 A row Auto Memory Saving sets has three values in the `memory` column, one per tier, the last its default. The tests
 check them, that the Memory section's rows are the ones that have them, and that none of those has presets' values.
