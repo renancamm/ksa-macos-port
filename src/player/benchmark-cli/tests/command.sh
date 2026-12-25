@@ -62,6 +62,7 @@ mkdir -p "${STARMAP_INSTANCE_PATH}/logs"
 echo "==> port settings: defaults" > "${STARMAP_INSTANCE_PATH}/logs/console.log"
 case "${FAKE_GAME:-pass}" in
     nothing) exit 134 ;;
+    frozen) sleep 60; exit 0 ;;
 esac
 # The run's plan, which the benchmark's program writes for the director, in the run's data folder
 OUT="${KSA_BENCH_OUT}/data"
@@ -275,6 +276,9 @@ expect "a game that dies at the start" 1 "before its first frame"
 sleep 1
 KSA_BENCH_HANG_LIMIT=2 FAKE_GAME=hang bench --app "${APP}"
 expect "a game that hangs" 1 "hung in mixed at 1.5 s"
+sleep 1
+KSA_BENCH_HANG_LIMIT=2 FAKE_GAME=frozen bench --app "${APP}"
+expect "a game that freezes while loading" 1 "froze while loading"
 sleep 1
 KSA_BENCH_HANG_LIMIT=2 FAKE_GAME=stuck bench --app "${APP}"
 expect "a game whose clock stops" 1 "stuck in mixed at 1.5 s"
