@@ -3,8 +3,8 @@
 Everything the port changes in KSA itself, sorted by what it does for the player. A change is a hook, a class that
 KSA Metal Hooks ([`../hooks/`](../hooks/)) apply to the game's C# code in memory when the game starts, a shader edit,
 an `.edits` file the port's program ([`../../player/port-cli/`](../../player/port-cli/)) makes in the game's shader
-sources when it makes the app, or both: a hook and the edit it needs sit side by side, named alike (`PcssShadows.cs`,
-`pcss-shadows.edits`). The changes KSA Metal's driver makes itself are in its README
+sources when it makes the app, or both: a hook and the edit it needs sit side by side, named alike (`SmokeSteps.cs`,
+`smoke-steps.edits`). The changes KSA Metal's driver makes itself are in its README
 ([`../driver/`](../driver/)).
 
 | Folder | Holds | Without them |
@@ -32,7 +32,6 @@ Always on: no fix has a row in the Mac Port tab.
 | Hook | What it fixes |
 |---|---|
 | [`DescriptorRefresh`](#descriptorrefresh) | every other frame white, about 1 start in 10 |
-| [`CascadeCount`](#cascadecount) | the shadow cascade count lost at every Apply |
 | [`Restart`](#restart) | Restart starting the game outside the app, without its mod loader |
 | [`Hdr`](#hdr) | the HDR brightness settings not reaching the display |
 | [`UiViewSize`](#uiviewsize) | panels and mods' overlays sized from the render size |
@@ -45,9 +44,9 @@ Always on: no fix has a row in the Mac Port tab.
 |---|---|
 | [`aurora-blend.edits`](fixes/aurora-blend.edits) | the aurora's image, at the Aurora Quality's fraction of the render size, is blended up bilinearly: where the aurora is a thin line (the oval from high orbit) its texel grid shows as stair steps that crawl as it moves; a cubic B-spline blend makes the line smooth and a little softer (not at Ultra, where a texel is a pixel) |
 | [`cloud-edges.edits`](fixes/cloud-edges.edits) | the clouds' upscaler counts a pixel's history only when its last place lies between the outermost pixels' centres: with the camera moving, those pixels start again each frame, a pixel's line flickering along the screen's edges over clouds |
+| [`fur-shadows.edits`](fixes/fur-shadows.edits) | with one sample a pixel (the game's Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it off), each strand of the kitten's fur casts a dark speck in the game's screen-space shadows |
 | [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
-| [`ocean-refraction.edits`](fixes/ocean-refraction.edits) | the ocean's refraction accepts a place where nothing was drawn, and there the image it copies before drawing holds the starfield: shallow water shows a dark band of "deep" sea with stair-stepped edges, and notches beside a vessel |
 
 ### `DescriptorRefresh`
 
@@ -60,18 +59,6 @@ collected: with Loading Screen FPS Cap that is about 21 ms after the glow's firs
 ms after it, so about 1 session in 10 misses it and every other frame comes out white. The hook stamps a move of the
 vector and a new buffer of the pool with a version that rises with every change, in place of the frame number, so no
 change compares equal.
-
-### `CascadeCount`
-
-**File:** [`CascadeCount.cs`](fixes/CascadeCount.cs)
-
-A game bug since KSA 5909: `GameSettings.GraphicsSettings`' copy constructor leaves out the shadow cascade count (the
-start popup's Cascade Count, 3 to 6). The settings window edits a copy and its APPLY makes the copy current and saves
-it, so any change applied there, a Mac Port tab preset too, saves the count as 6, which the next start uses. The
-window's restart check (`RequiresRestartOnApply`) leaves the count out too.
-
-The hook copies the count with the rest and asks for the restart when it changes (the Performance preset sets 4). Each
-half is left out once the game's own code does it, and the hook skips when both do.
 
 ### `Restart`
 
@@ -162,11 +149,11 @@ gives both the same bytes with a zero after them.
 | [`FarTextures`](#fartextures) | Unload Far Textures | frees the images of worlds far from the camera |
 | [`FreedMemory`](#freedmemory) | Release Freed Memory | compacts the .NET heap once the game has loaded |
 | [`SoundsOnDisk`](#soundsondisk) | Sounds Kept on Disk | plays decoded sounds from files in the cache folder |
+| [`TextureAndShadowSizes`](#textureandshadowsizes) | Smaller Textures and Shadows | limits the sizes of textures and shadow maps, and texture streaming |
 
 | Shader edit | What it does |
 |---|---|
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
-| [`opaque-ocean.edits`](#opaque-oceanedits) | the ocean's refraction only where light comes through the water: the same image |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
 | [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
@@ -421,23 +408,35 @@ and has FMOD play that copy mapped from its file: the same samples, in pages mac
 copy without decoding. A copy is named after its sound file's content, so every app and install with the same game
 shares one set. A sound whose copy can't be used loads as the game loads it.
 
+### `TextureAndShadowSizes`
+
+**Row:** Smaller Textures and Shadows (`smaller_textures_and_shadows`) · **File:**
+[`TextureAndShadowSizes.cs`](optimizations/TextureAndShadowSizes.cs)
+
+The solar system at the game's own sizes doesn't fit the GPU memory of a Mac with 8 GB. The hook limits what the game
+reads, not its settings: the planets' and vessels' textures and the terrain's and the sun's shadow maps are at most 2048
+pixels wide, and the planets' streamed textures at most 512 MB. On automatic, the game's default, that budget follows
+the GPU budget the driver reports, and with an 8 GB Mac's the solar system tour's footprint is 60-550 MB higher than at
+512 MB. The planets' height, normal and biome maps keep their size, as with the game's own caps. Lighter Sun Shadows
+([`SunShadows`](#sunshadows)) limits the sun's shadow maps to the same size.
+
 ### `unlit-shadows.edits`
 
 **Rows:** Skip Shadows on Unlit Sides (`skip_shadows_on_unlit_sides`), Shared Shadow Samples (`shared_shadow_samples`)
 · **File:** [`unlit-shadows.edits`](optimizations/unlit-shadows.edits)
 
 **Shadows skipped where there is no light.** The vessels' and the kitten's shaders multiply the sun's light by its soft
-shadows (32 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the sun;
-the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass and the
-buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the grass's soft
-shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain lies in the
-planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without its textures or its
+shadows (up to 20 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the
+sun; the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass
+and the buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the grass's
+soft shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain lies in
+the planet's own shadow with no lamps around, its whole colour is zero, so it is drawn black without its textures or its
 shadows. The godrays' march through the air, which the clouds run too, looks up the terrain's, the trails' and the
 clouds' shadows at every step, also where no sunlight reaches it. The terrain and the vessels look up their shadows in
 passes of their own, whose value only dims the sun's direct light: on the terrain's night side and on a vessel's side
-turned from the sun it counts for nothing, and on a vessel also in a planet's shadow. The night and turned-away sides
-are skipped only with one sample a pixel (the game's Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it
-off): multisampled, the game averages a pixel's samples, so a skipped one would change the lit pixels next to it.
+turned from the sun it counts for nothing. Those sides are skipped only with one sample a pixel (the game's
+Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it off): multisampled, the game averages a pixel's samples,
+so a skipped one would change the lit pixels next to it.
 
 Each edit looks the shadow up only where there is light, with the same image. The terrain shadow's lookups and the
 terrain's textures take derivatives, so they are skipped only where a whole 2x2 quad of pixels is unlit; the other
@@ -457,12 +456,13 @@ On KSA 2026.12.7, with one sample a pixel, all of them together take a view of E
 All of them test a specialization constant the edits declare, `PORT_SKIP_UNLIT_SHADOWS`, which the driver sets to
 false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#shaders)).
 
-**Shared shadow samples.** The terrain's sun shadow map is filtered with 16 to 32 samples (PCSS) or a PCF kernel for
-every pixel of the terrain and the grass, though its texels are metres wide. With the edits' shared samples, the pixels
-of a 2x2 quad share them: each takes every fourth and the quad sums (copies of the game's filters, held to the game's
-by a check), a 2-pixel blur of a shadow metres wide. On an M5 low over the Moon (the Tour's moon2) at the game's own
-settings, the terrain's shadow pass takes 5.8 ms instead of 10.5, the frame 19.8 ms of GPU time instead of 24.6. Its
-constant is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
+**Shared shadow samples.** The game filters the terrain's sun shadow map with up to 20 samples (PCSS: 8 in search of
+what casts the shadow, 12 for its soft edge) for every pixel of the terrain, in the terrain's shadow pre-pass. With the
+edits, the pixels of a 2x2 quad share them inside the game's own loops: each takes every fourth sample and the quad
+sums. A quad with a pixel that takes no samples (outside the map) or that uses another filter runs the game's code. On an M5
+at the game's own settings (KSA 6121, two games a side), 5-6 % less GPU time low over the Moon and 1-2 % in Earth's
+forest, with no more difference between pictures than two runs of the game have. The constant is
+`PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
 
 ### `cloud-noise.edits`
 
@@ -487,22 +487,10 @@ colour is the planet's colour map and its normal and maps go in times zero, yet 
 skips the reads where the detail is gone and adds the colour map at each material's weight, with the same image. On
 an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views unchanged.
 
-### `opaque-ocean.edits`
-
-**Row:** none (always on) · **File:** [`opaque-ocean.edits`](optimizations/opaque-ocean.edits)
-
-The ocean adds what lies behind the water times its transmittance, which its depth sets and which the shore filter
-takes to 0 from 10 to 20 km up, where the depth is unreliable. The refraction still read the scene's depth five or six
-times and the colour behind once wherever the transmittance is 0: every pixel of the ocean seen from 20 km or higher,
-and deep water from anywhere. The edit makes the search and the read only where some light comes through, with the
-same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame wherever the sea is in view from 200 to
-36,000 km, 0.6 ms (3 %) over the open sea from 1 km and from 15 km.
-
 ## Features
 
 | Hook | Tab row | What it does |
 |---|---|---|
-| [`PcssShadows`](#pcssshadows) | Simpler PCSS Shadows | ends the soft shadows' blocker search at 32 texels |
 | [`BakedMilkyWay`](#bakedmilkyway) | Baked Milky Way | reads the Milky Way's dust clouds from a baked strip |
 | [`TumblingPhysics`](#tumblingphysics) | Lighter Tumbling Physics | takes longer physics steps for spinning vehicles |
 | [`CloudSteps`](#cloudsteps) | Fewer Cloud Steps | takes 1.5 times larger steps through nearby clouds |
@@ -516,6 +504,7 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 | [`CrewPortraits`](#crewportraits) | Skip Hidden Crew Portraits, Crew Portraits at 15 FPS | draws the crew's faces only while shown, or at 15 FPS |
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
+| [`SunShadows`](#sunshadows) | Lighter Sun Shadows | draws the sun's shadow cascades smaller |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
@@ -526,29 +515,13 @@ same image. On an M5 at Quality, 5 sessions a side: 0.3-0.5 ms (2-4 %) a frame w
 |---|---|
 | [`baked-milky-way.edits`](features/baked-milky-way.edits) | Baked Milky Way: the dust clouds read from the strip `BakedMilkyWay` fills (with `port/BakedMilkyWay.cs`) |
 | [`cloud-light-samples.edits`](features/cloud-light-samples.edits) | Fewer Cloud Light Samples: one light sample where `CloudLightSamples` asks |
-| [`distant-clutter.edits`](#distant-clutteredits) | Simpler Distant Clutter: the ground clutter's mesh levels picked by half their size on screen, where the driver asks |
 | [`light-under-clouds.edits`](#light-under-cloudsedits) | Simpler Light Under Clouds: the light under clouds in one trilinear lookup a volume, where the driver asks |
-| [`pcss-shadows.edits`](features/pcss-shadows.edits) | Simpler PCSS Shadows: the blocker search ends at the limit `PcssShadows` sets |
 | [`smoke-steps.edits`](features/smoke-steps.edits) | Fewer Smoke Steps: the smoke's longer step where `SmokeSteps` asks |
 | [`upscale.edits`](features/upscale.edits) | MetalFX Temporal: the cockpit's ray tracing seeded by the jitter's frame, which `Upscale` passes, so its light on the walls doesn't flicker |
 | [`window-size.edits`](features/window-size.edits) | the render scale: the sizes that mean pixels on the window use the window's size, which `RenderScale` sets |
 
 The MetalFX entry points are the driver's own ([`../driver/presentation/`](../driver/presentation/): `upscale.mm`,
 `interpolate.mm`, `rayhistory.mm`).
-
-### `PcssShadows`
-
-**Row:** Simpler PCSS Shadows (`simpler_pcss_shadows`) · **File:** [`PcssShadows.cs`](features/PcssShadows.cs)
-
-With the game's soft shadows (PCSS), each pixel searches the shadow cascades for blockers as far as the widest penumbra
-the sun casts, 1 m: hundreds of texels in the cascades near the camera, 16 taps that miss the GPU's caches. The hook
-ends the search at 32 texels, a limit the port's shader edit ([`pcss-shadows.edits`](features/pcss-shadows.edits))
-reads; cascades whose texels are 3 cm or more search as before.
-
-On an M5 at the Quality preset, with the edit that skips shadows where there is no sunlight already in, it takes about 8
-% off the GPU time of grass (fur 32.4 -> 29.7 ms) and 3 % off views with shadows near the camera; the cockpit doesn't
-change. A penumbra is about 1/200 of its caster's height, so in the three nearest cascades a shadow cast from more than
-about 8, 30 or 85 m above can get a sharper edge; none of the views tried showed a change.
 
 ### `BakedMilkyWay`
 
@@ -785,6 +758,17 @@ On an M5, five games a side at the Balanced preset, the Mixed Test's liftoff, vi
 faster, the other views within noise. The smoke's shadows on the ground are coarser and end 3 km from the camera; the
 raymarch's own self-shadow samples stay, so smoke beyond the cascades is still shaded.
 
+### `SunShadows`
+
+**Row:** Lighter Sun Shadows (`lighter_sun_shadows`) · **File:** [`SunShadows.cs`](features/SunShadows.cs)
+
+The game draws the shadows of vessels, buildings and trees into 6 cascades of 4096^2, about 390 MB. The hook limits the
+size the game reads, not its setting: the maps are at most 2048 pixels wide, about 100 MB. The terrain's own shadows are
+another map, which it leaves alone.
+
+On an M5 in the Mixed Test, two games a side: 4-8 % less GPU time a frame at the Performance preset, 2-15 % at Quality
+(most at liftoff, among trees), with shadows that look the same.
+
 ### `RenderScale`
 
 **Rows:** MetalFX (`upscaling`), Render Scale (`render_scale`), Skip Game Anti-Aliasing (`skip_game_anti_aliasing`),
@@ -813,9 +797,9 @@ have the whole mechanism:
   `dynamic_level`): the driver draws the main view at a level of the render size each frame ([dynamic
   resolution](../driver/resources/dynamicresolution.mm)), and the file gives that level's size to what the game works
   out from the view's size itself: the clouds' upscaling data, the ambient occlusion's constants, the exhausts' pass
-  sizes, the atmosphere's start pixel, the screen-space particles' grid, the cockpit's ray tracing's image sizes, the
-  bloom's last step. If one of them can't take it, no level is drawn. The driver picks the level when the frame starts;
-  Steady Frame Rate's rate steps there too, with or without MetalFX.
+  sizes, the atmosphere's start pixel, the screen-space particles' grid, the screen-space shadows' output size, the
+  cockpit's ray tracing's image sizes, the bloom's last step. If one of them can't take it, no level is drawn. The
+  driver picks the level when the frame starts; Steady Frame Rate's rate steps there too, with or without MetalFX.
 
 On a display without Retina at a render scale of 1 the game draws as it does without the hook.
 
@@ -901,29 +885,6 @@ On an M5 at a fresh install's settings, Earth's cloud views, five games a side: 
 looking along the cloud deck and flying over it, 0.3 ms from orbit, nothing in a view of nearby clouds; GPU energy a
 frame 4-6 % lower. Filmed in the clouds against two films of the game, the light under the clouds differs by about 1.5
 times what separates the game's own films, with the same brightness and no added flicker.
-
-### `distant-clutter.edits`
-
-**Row:** Simpler Distant Clutter (`simpler_distant_clutter`) · **File:**
-[`distant-clutter.edits`](features/distant-clutter.edits)
-
-The ground clutter's cull (`Planet/GroundClutter/CullInstances.comp`) picks each object's level of detail by its
-projected radius in pixels against its levels' `MinScreenSize`, for the main view and, by shadow texels, for the
-shadow cascades. The pixels are the window's, also under render scale
-([`window-size.edits`](features/window-size.edits)), so on a Retina display the detailed meshes reach twice as far as
-on a non-Retina display of the same size in points. Earth's trees have three leaf meshes (512, 316 and 256 pixels),
-then cards (96 and below); grass and rocks have meshes at all five levels. The edit picks among levels 0-2 by half the
-size on screen where `PORT_SIMPLER_DISTANT_CLUTTER` is true, which the driver leaves true only with the row on ([the
-driver](../driver/README.md#shaders)); the switch past level 2, to the trees' cards, stays the game's. A check skips
-the edit when the game's clutter has other than five levels.
-
-On an M5 at Balanced with Dynamic Resolution off, KSA 6067, the Mixed Test, five games a side: the liftoff 45.0 ->
-41.2 ms on the GPU (8 %; one game with the row on had a pass at 54 ms while the Mac swapped, the others 39.7-43.2
-against 42.0-45.7), its ground clutter 16.0 -> 13.1 ms (a profile), the same image; the other views within 1 %. In
-earth6's forest at ground level the clutter 12.3 -> 11.9 ms, the frame within noise, the trees some 50-150 m away with
-slightly thinner leaves (3 % of pixels changed). Filmed flying through the forest and over its canopy against two
-films of the game: no popping, and about 3 % more change from frame to frame in the canopy, where the game's two films
-differ by under 0.5 %.
 
 ## The shader edits' format
 

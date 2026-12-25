@@ -112,9 +112,13 @@ VKFN(VkResult) vkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCre
         destroyDevice(dev);
         return VK_ERROR_INITIALIZATION_FAILED;
     }
-    dev->queue = makeQueue(dev, 0, 256, @"KSA Metal queue");
+    // Vulkan has no limit on recordings begun and not yet submitted; Metal's queue has one on its command buffers, and
+    // waits for good at it. Recordings of only buffer copies take none until their submit (encoders.mm, "Held copies");
+    // the limit is high for the others (measured: a high one takes no memory by itself, the open command buffers do)
+    const NSUInteger maxBuffers = 16384;
+    dev->queue = makeQueue(dev, 0, maxBuffers, @"KSA Metal queue");
     // A transfer-only queue family: KSA's texture streamer then uploads on its own queue
-    dev->transferQueue = dev->queue ? makeQueue(dev, 1, 64, @"KSA Metal transfer queue") : nullptr;
+    dev->transferQueue = dev->queue ? makeQueue(dev, 1, maxBuffers, @"KSA Metal transfer queue") : nullptr;
     if (!dev->transferQueue || !kmtlInitInternal(dev)) {
         destroyDevice(dev);
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -246,16 +250,27 @@ template <typename F> static VkResult submit(VkQueue queue, uint32_t submitCount
         waitSemaphores(q, waits, toCommit);
         for (uint32_t i = 0; i < cbs.count; i++) {
             auto* cb = (KCommandBuffer*)cbs.at<VkCommandBuffer>(i);
-            if (!cb->mtl) {
+            if (!cb->recorded) {
                 if (cb->submittedOnce) KERR_LIMIT(10, "command buffer %p submitted again without re-recording (unsupported)", cb);
                 continue;
             }
-            cb->endEncoder();
+            if (cb->mtl) {
+                cb->endEncoder();
+            } else {  // only held copies, or nothing: one Metal command buffer for all such recordings in a row
+                cb->metal();
+                for (; i + 1 < cbs.count; i++) {
+                    auto* next = (KCommandBuffer*)cbs.at<VkCommandBuffer>(i + 1);
+                    if (next == cb || !next->recorded || next->mtl || !next->ts.writes.empty()) break;
+                    cb->takeHeld(next);
+                }
+                cb->finish();
+            }
             [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer> c) { checkCommandBufferError(c); kmtlNoteGpuTime(c); }];
             cb->submitTimestamps(cb->mtl);
             toCommit.push_back(cb->mtl);
             kmtlCountWork(cb->counts.draws, cb->counts.dispatches, cb->counts.passes);
             cb->mtl = nil;
+            cb->recorded = false;
             cb->submittedOnce = true;
         }
         signalSemaphores(q, signals, toCommit);

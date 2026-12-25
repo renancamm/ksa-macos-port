@@ -131,7 +131,6 @@ public sealed record Need(string Key, string? Value = null, bool Differs = false
     {
         ["vsync"] = "the game's Vsync (Display)",
         ["plume_trail_shadows"] = "the game's Plume trails and Plume trail shadows (Graphics)",
-        ["pcss"] = "the game's Cascaded Shadow Filter on Pcss (Graphics)",
     };
 
     public static Need Parse(string text)

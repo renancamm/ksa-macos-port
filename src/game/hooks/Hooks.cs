@@ -198,8 +198,9 @@ public enum Phase
     First,
     // The hooks that patch small methods the targets of other hooks call: the JIT can inline a small method into a
     // caller compiled before its patch, and a patch reaches only code compiled after it (Documents: GameSettings.Save,
-    // which MacPortTab patches, calls Constants.DocumentsFolderPath; WindowOrigin: the windows' and displays' positions,
-    // which GameSettings.ApplyTo, patched by Hdr, reads)
+    // which MacPortTab patches, calls Constants.DocumentsFolderPath; WindowOrigin: the windows' and displays'
+    // positions, which GameSettings.ApplyTo, patched by Hdr, reads; SunShadows and TextureAndShadowSizes: GameSettings'
+    // shadow map and texture sizes, which Program's constructor, patched by FreedMemory, and the texture code read)
     BeforeCallers,
     // The hooks no rule of order holds for
     Default,

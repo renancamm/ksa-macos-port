@@ -9,8 +9,7 @@ template <typename R> static void copyBuffer(KCommandBuffer* cb, VkBuffer src, V
     auto* d = (KBuffer*)dst;
     for (uint32_t i = 0; i < n; i++) {
         if (!regions[i].size) continue;
-        [cb->blitEncoder() copyFromBuffer:s->mtl sourceOffset:s->offset + regions[i].srcOffset toBuffer:d->mtl
-        destinationOffset:d->offset + regions[i].dstOffset size:regions[i].size];
+        cb->copyBuffer(s->mtl, s->offset + regions[i].srcOffset, d->mtl, d->offset + regions[i].dstOffset, regions[i].size);
     }
 }
 

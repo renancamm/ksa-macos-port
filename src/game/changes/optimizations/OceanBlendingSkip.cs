@@ -29,7 +29,7 @@ internal static class OceanBlendingSkip
     // What the equivalence rests on, in Content/Core/Shaders/Water
     private static readonly (string File, string Line)[] ShaderLines =
     [
-        ("Ocean.frag", "outColor = vec4(oceanColor + (1.0 - fresnel) * transmittance * backGroundColor.rgb, 0.0);"),
+        ("Ocean.frag", "outColor = vec4(oceanColor + (1.0 - fresnel) * transmittance * backgroundColor, 0.0);"),
         ("Ocean.frag", "outColor = mix(outColor, vec4(0.0, 0.0, 0.0, 1.0), shoreFilterFade);"),
         ("OceanFragmentShaderFunctions.glsl", "if (cameraAltitude < 0.5 * SHORE_FILTER_ALTITUDE)\n        return 0.0;"),
         ("OceanFunctions.glsl", "#define SHORE_FILTER_ALTITUDE 20000.0"),

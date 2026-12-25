@@ -469,6 +469,7 @@ public static partial class Program
             var started = DateTime.UtcNow;
             string ending = "";
             bool alongside = false;
+            var loading = new LoadWatch(hang);
             Process? tracer = null;
             DateTime? tracing = null;
             var progress = new ProgressLine(lengths.Where(l => only.Any(o => o.Split('_')[0] == l.Section)).ToList());
@@ -509,6 +510,8 @@ public static partial class Program
                 // Loading takes a minute or two, a few with a first start's shader compiles
                 else if (beat == null && hang < int.MaxValue && elapsed >= LoadLimit)
                     ending = $"did not finish loading in {LoadLimit / 60} minutes: stopped";
+                else if (beat == null && hang < int.MaxValue && Cpu(game) is { } cpu && loading.Frozen(DateTime.UtcNow, cpu))
+                    ending = $"froze while loading (it hardly used the CPU for {hang} s): stopped";
                 else if (Watchdog.Hung(played, n, hang) is { } stale)
                     ending = $"hung{Watchdog.Where(stale)} (no frame for {hang} s): stopped";
                 else if (!StandsStill && Watchdog.Stuck(played, n, hang) is { } still)
@@ -597,6 +600,20 @@ public static partial class Program
             }
             catch (InvalidOperationException)
             {
+            }
+        }
+
+        // The CPU time a game has used, or null when it can't be read (it just ended)
+        private static TimeSpan? Cpu(Process game)
+        {
+            try
+            {
+                game.Refresh();
+                return game.TotalProcessorTime;
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return null;
             }
         }
 

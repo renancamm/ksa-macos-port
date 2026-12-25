@@ -23,11 +23,11 @@ namespace KsaMetal.Hooks.Features;
 // (src/game/driver/resources/dynamicresolution.mm; the level's choice: presentation/framerate.mm). What the game works
 // out from the main view's size itself takes the level's size from here: the cameras' screen size and MetalFX's input
 // and jitter (RenderScale, Upscale), and below the sizes that the clouds, the ambient occlusion, the exhausts, the
-// atmosphere and the screen-space particles keep from their last rebuild and pass to their shaders, the cockpit's ray
-// tracing's image sizes and the bloom's last step: all of them, or no level is drawn. The driver picks each frame's
-// level when the frame starts (Program.Render, before the camera data and any of its commands), with Dynamic Resolution
-// by Steady Frame Rate's cadence (or the experiment dynamic_level); without them nothing registers and nothing changes.
-// Steady Frame Rate's rate steps at the same call, with or without MetalFX.
+// atmosphere and the screen-space particles keep from their last rebuild and pass to their shaders, the screen-space
+// shadows' output size, the cockpit's ray tracing's image sizes and the bloom's last step: all of them, or no level is
+// drawn. The driver picks each frame's level when the frame starts (Program.Render, before the camera data and any of
+// its commands), with Dynamic Resolution by Steady Frame Rate's cadence (or the experiment dynamic_level); without them
+// nothing registers and nothing changes. Steady Frame Rate's rate steps at the same call, with or without MetalFX.
 internal static class DynamicResolution
 {
     // The driver's calls (src/game/driver/exports.h): the Frame Rate section's controller, and dynamic resolution's
@@ -144,6 +144,7 @@ internal static class DynamicResolution
         all &= Part("exhausts", ApplyExhausts);
         all &= Part("atmosphere", ApplyAtmosphere);
         all &= Part("particles", ApplyParticles);
+        all &= Part("screen-space shadows", ApplyScreenSpaceShadows);
         all &= Part("ray tracing", ApplyRayTracing);
         all &= Part("bloom", ApplyBloom);
         _levels = all;
@@ -328,6 +329,40 @@ internal static class DynamicResolution
         _tileGrid(__instance) = __state.Grid;
         return __exception;
     }
+
+    // The screen-space shadows (ScreenSpaceShadowSystem.Render): the light's place on the screen, the dispatches over it
+    // and the shader's sizes, all from the width and height its output was made with
+    private static void ApplyScreenSpaceShadows(Harmony harmony) =>
+        harmony.Patch(Find.Method(typeof(ScreenSpaceShadowSystem), nameof(ScreenSpaceShadowSystem.Render)),
+            transpiler: new HarmonyMethod(typeof(DynamicResolution), nameof(OutputSizeTranspiler)));
+
+    // output.Width, output.Height -> WidthAtLevel(output), HeightAtLevel(output)
+    private static IEnumerable<CodeInstruction> OutputSizeTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var width = Find.Getter(typeof(RenderImage), nameof(RenderImage.Width));
+        var height = Find.Getter(typeof(RenderImage), nameof(RenderImage.Height));
+        int widths = 0, heights = 0;
+        foreach (var c in instructions)
+        {
+            if (c.Calls(width))
+            {
+                widths++;
+                (c.opcode, c.operand) = (OpCodes.Call, Find.Method(typeof(DynamicResolution), nameof(WidthAtLevel)));
+            }
+            else if (c.Calls(height))
+            {
+                heights++;
+                (c.opcode, c.operand) = (OpCodes.Call, Find.Method(typeof(DynamicResolution), nameof(HeightAtLevel)));
+            }
+            yield return c;
+        }
+        if (widths != 1 || heights != 1)
+            throw new Skip($"ScreenSpaceShadowSystem.Render reads its output's size {widths} and {heights} times, not once");
+    }
+
+    private static int WidthAtLevel(RenderImage image) => Scale(new int2(image.Width, image.Height)).X;
+
+    private static int HeightAtLevel(RenderImage image) => Scale(new int2(image.Width, image.Height)).Y;
 
     // The cockpit's ray tracing (RaytracingRenderer): its images' sizes (FullScreenImage, used by it alone), which it
     // launches its rays over and gives its shaders and its blur: the textures' as the driver has them at the level

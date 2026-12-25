@@ -443,8 +443,9 @@ what it measured, KILL after 10 s; for a stuck one the trigger `stuck: sample, s
 threads were doing in `stuck.txt` (`stuck-<n>.txt` for the nth game of a run), which the zip to share holds too. It
 doesn't look for a stuck game with `hold`, `capture`, `window` or a trigger that dumps or captures at checkpoints. A run
 from the tab ends a hung game itself, writing what it measured and quitting the game, and a stuck run, after the same
-sample, as Esc does, failed, giving the player's game back. `benchmark.sh` also stops a game that hasn't finished
-loading after 10 minutes, or that runs 5 minutes past the time allowed for its loading and passes.
+sample, as Esc does, failed, giving the player's game back. `benchmark.sh` also stops a game that froze while
+loading (it used less than a tenth of a core over the time after which a game counts as hung), one that hasn't finished
+loading after 10 minutes, or one that runs 5 minutes past the time allowed for its loading and passes.
 
 A run fails when the game crashed, hung or was stuck, a step of the test failed, a vehicle broke apart before it should,
 a screenshot is missing, the game's log has errors (during the Warp Test the game's own errors are only noted, since
@@ -566,8 +567,8 @@ the Tour, `calibrate` its test again.
 
 | Option | |
 |---|---|
-| `--preset low`, `--preset medium`, `--preset high` | fixed settings over a fresh install's defaults, in a 1280x800 window without Vsync, the same on every Mac but for the Memory rows, which Auto Memory Saving sets for the Mac's memory (default: your settings) |
-| `--tab-preset <name>` | `performance`, `balanced`, `quality` or `game_defaults`: the Mac Port tab's preset, its game and port settings as its card gives them (with Auto Memory Saving's limits when it is on with 8 GB or less), on top of your settings or `--defaults`; `--settings`, `--set` and `--port` go on top. Not with `--preset` |
+| `--preset low`, `--preset medium`, `--preset high` | fixed settings over a fresh install's defaults, in a 1280x800 window without Vsync, the same on every Mac but for the Memory rows, which Auto Memory Saving sets for the Mac's memory (without Smaller Textures and Shadows: a preset has its own sizes; default: your settings) |
+| `--tab-preset <name>` | `performance`, `balanced`, `quality` or `game_defaults`: the Mac Port tab's preset, its game and port settings as its card gives them, on top of your settings or `--defaults`; `--settings`, `--set` and `--port` go on top, but a shadow or texture size above an active row's limit (Lighter Sun Shadows, Smaller Textures and Shadows) plays at the limit unless `--port` turns the row off. Not with `--preset` |
 | `--defaults` | the settings of a fresh install instead of yours: the game's own defaults and the port settings' (a preset, `--set` and `--port` go on top) |
 | `--capped` | with `check`, `measure`, `profile` or `calibrate`: play the settings' own Vsync. These play without it, so that a saving shows as GPU time (with Vsync, a view that finishes inside the display's refresh lowers the GPU's clock instead) and frame times aren't on the display's steps; `run` plays your Vsync, `--set vsync=...` sets it for any; a preset plays without Vsync either way |
 | `--system earth` | Earth and the Moon only (the game's smaller system): skips Mars, Saturn and Jupiter, and needs less memory (default: `earth` when what plays is all on Earth or the Moon, otherwise `sol`) |

@@ -2,7 +2,8 @@
 // buffers.
 //
 // Commands are encoded straight into an MTLCommandBuffer while recording (KSA re-records its command buffers every
-// frame). Encoders are ordered by queue barriers that follow the Vulkan barriers (see "Encoder ordering").
+// frame), except the buffer copies a recording starts with (see "Held copies"). Encoders are ordered by queue barriers
+// that follow the Vulkan barriers (see "Encoder ordering").
 #include "kmtl.h"
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -159,6 +160,13 @@ template void KCommandBuffer::waitForRoles(id<MTLAccelerationStructureCommandEnc
 // A Vulkan barrier outside a render pass (inside one, barriers are memory barriers in the render encoder)
 void KCommandBuffer::barrierClasses(uint32_t src, uint32_t dst) {
     if (!src || !dst) return;
+    if (!mtl) {
+        Held h;
+        h.srcClasses = src;
+        h.dstClasses = dst;
+        held.push_back(h);
+        return;
+    }
     // Vulkan chains barriers: a source class's own unmet sources (a barrier into it that no encoder of it has waited
     // for yet) become the destinations' too
     uint32_t chained = src;
@@ -181,6 +189,65 @@ void KCommandBuffer::barrierClasses(uint32_t src, uint32_t dst) {
     for (uint32_t d = dst & order.roles; d; d &= d - 1) order.pending[classIndex(d & -d)] = 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Held copies
+//
+// Metal's queue has a limit of command buffers made and not yet completed, and waits for good at it; Vulkan has none
+// on recordings begun. A recording holds its first buffer copies and barriers as a list, encoded when other work needs
+// its Metal command buffer; recordings of nothing else, next to each other in a submit, share one made there.
+
+id<MTLCommandBuffer> KCommandBuffer::metal() {
+    if (mtl) return mtl;
+    if (kmtlConfig().gpuErrors) {
+        MTLCommandBufferDescriptor* d = [MTLCommandBufferDescriptor new];
+        d.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
+        mtl = [queue->mtl commandBufferWithDescriptor:d];
+    } else {
+        mtl = [queue->mtl commandBuffer];
+    }
+    encodeHeld(held);
+    return mtl;
+}
+
+void KCommandBuffer::copyBuffer(id<MTLBuffer> src, NSUInteger srcOffset, id<MTLBuffer> dst, NSUInteger dstOffset, NSUInteger size) {
+    if (mtl) {
+        [blitEncoder() copyFromBuffer:src sourceOffset:srcOffset toBuffer:dst destinationOffset:dstOffset size:size];
+        return;
+    }
+    Held h;
+    h.src = src;
+    h.dst = dst;
+    h.srcOffset = srcOffset;
+    h.dstOffset = dstOffset;
+    h.size = size;
+    held.push_back(h);
+}
+
+// Held commands as if recorded now; no encoder is left open, as metal's callers make their own next
+void KCommandBuffer::encodeHeld(std::vector<Held>& commands) {
+    for (const Held& h : commands) {
+        if (h.src) copyBuffer(h.src, h.srcOffset, h.dst, h.dstOffset, h.size);
+        else barrierClasses(h.srcClasses, h.dstClasses);
+    }
+    commands.clear();
+    if (blit) endEncoder();
+}
+
+// In the order of a command buffer of its own: its first encoder waits for all earlier work
+void KCommandBuffer::takeHeld(KCommandBuffer* next) {
+    beginCommands();
+    encodeHeld(next->held);
+    next->recorded = false;
+    next->submittedOnce = true;
+}
+
+void KCommandBuffer::finish() {
+    metal();
+    endEncoder();
+    // A recording that waited for nothing still completes after the work before it (a Vulkan fence signals when the
+    // last command buffer of its submission completes)
+    if (!order.waitedForEarlier) kmtlBlitAfterAll(device, mtl);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Upload ring (dynamic-offset descriptor copies, vkCmdUpdateBuffer data)
@@ -296,7 +363,7 @@ void KCommandBuffer::endEncoder() {
 id<MTLComputeCommandEncoder> KCommandBuffer::computeEncoder(uint32_t roles) {
     if (compute && (order.roles & roles) == roles) return compute;
     endEncoder();
-    compute = [mtl computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial];
+    compute = [metal() computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial];
     waitForRoles(compute, roles);
     bound.computeSetsDirty = ~0u;
     bound.computePushDirty = true;
@@ -306,7 +373,7 @@ id<MTLComputeCommandEncoder> KCommandBuffer::computeEncoder(uint32_t roles) {
 id<MTLBlitCommandEncoder> KCommandBuffer::blitEncoder() {
     if (blit) return blit;
     endEncoder();
-    blit = [mtl blitCommandEncoder];
+    blit = [metal() blitCommandEncoder];
     waitForRoles(blit, kClassTransfer);
     return blit;
 }
@@ -342,7 +409,7 @@ void KCommandBuffer::beginRender(MTLRenderPassDescriptor* rp, uint32_t w, uint32
     pass.stencil = rp.stencilAttachment.texture != nil;
     order.attachments = rp.depthAttachment.texture || rp.stencilAttachment.texture;
     for (int i = 0; i < 8 && !order.attachments; i++) order.attachments = rp.colorAttachments[i].texture != nil;
-    render = [mtl renderCommandEncoderWithDescriptor:rp];
+    render = [metal() renderCommandEncoderWithDescriptor:rp];
     if (!render) {
         KERR_LIMIT(10, "render encoder creation failed (%ux%u)", w, h);
         return;
@@ -424,6 +491,8 @@ static void dropRecording(KCommandBuffer* cb) {
         cb->dump.name.clear();
         cb->mtl = nil;
     }
+    cb->held.clear();
+    cb->recorded = false;
     cb->releaseTimestamps();
 }
 
@@ -482,13 +551,7 @@ VKFN(VkResult) vkBeginCommandBuffer(VkCommandBuffer commandBuffer, const VkComma
     KTRACE_FIRST();
     auto* cb = (KCommandBuffer*)commandBuffer;
     dropRecording(cb);
-    if (kmtlConfig().gpuErrors) {
-        MTLCommandBufferDescriptor* d = [MTLCommandBufferDescriptor new];
-        d.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
-        cb->mtl = [cb->queue->mtl commandBufferWithDescriptor:d];
-    } else {
-        cb->mtl = [cb->queue->mtl commandBuffer];
-    }
+    cb->recorded = true;
     cb->labels.zones.clear();
     cb->beginCommands();
     cb->resetState();
@@ -505,10 +568,7 @@ VKFN(VkResult) vkEndCommandBuffer(VkCommandBuffer commandBuffer) {
     if (!cb->labels.zones.empty())
         KERR_ONCE("zone labels: %zu zones left open at the end of a recording, from \"%s\": encoder names may name the wrong zone",
                   cb->labels.zones.size(), cb->labels.zones.front().c_str());
-    cb->endEncoder();
-    // A recording that waited for nothing still completes after the work before it (a Vulkan fence signals when the
-    // last command buffer of its submission completes)
-    if (!cb->order.waitedForEarlier) kmtlBlitAfterAll(cb->device, cb->mtl);
+    if (cb->mtl) cb->finish();  // held commands: at submit
     return VK_SUCCESS;
 }
 

@@ -146,7 +146,7 @@ static void encodeTessPrep(KCommandBuffer* cb, id<MTLComputeCommandEncoder> enc,
     static std::atomic<int> sampled{0};
     if (g_logLevel >= 2 && sampled++ % 200 == 0) {
         const uint32_t* a = argsCpu;
-        [cb->mtl addCompletedHandler:^(id<MTLCommandBuffer>) {
+        [cb->metal() addCompletedHandler:^(id<MTLCommandBuffer>) {
             KLOG(2, "tessellated draw actual: %u indices (%u requested), %u patches", a[3], a[18], a[13]);
         }];
     }

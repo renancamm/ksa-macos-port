@@ -51,11 +51,11 @@ declare, true by default: `PORT_SKIP_UNLIT_SHADOWS` (id 900) and `PORT_SHARED_SH
 to false in every shader with `skip_shadows_on_unlit_sides` or `shared_shadow_samples` off: the game's code again,
 without porting the game again. The edit that reads the light under clouds with one trilinear lookup
 ([`../changes/`](../changes/README.md#light-under-cloudsedits)) tests `PORT_SIMPLER_LIGHT_UNDER_CLOUDS` (id 902)
-likewise, false unless `simpler_light_under_clouds` is on, and the edit that picks the ground clutter's mesh levels by
-half their size on screen ([`../changes/`](../changes/README.md#distant-clutteredits)) tests
-`PORT_SIMPLER_DISTANT_CLUTTER` (id 906) likewise, false unless `simpler_distant_clutter` is on. The shadow edits' pre-passes also test `PORT_SINGLE_SAMPLE`
+likewise, false unless `simpler_light_under_clouds` is on. The shadow edits' pre-passes also test `PORT_SINGLE_SAMPLE`
 (id 905), which the driver sets to false in a multisampled pipeline: there the resolve averages a pixel's samples, so a
-value the pass skips would change its lit neighbours. One more id is the port's and the driver leaves it alone:
+value the pass skips would change its lit neighbours. The kitten's fur
+([`fur-shadows.edits`](../changes/fixes/fur-shadows.edits)) tests it too: only with one sample a pixel do its strands
+leave dark specks in the game's screen-space shadows. One more id is the port's and the driver leaves it alone:
 `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, whose hook switches the skip through the layer's own data.
 
 ### Descriptors
@@ -75,6 +75,10 @@ reads it by mistake reads zeros, not what the allocator has put in that memory s
 
 Vulkan programs record commands into command buffers and submit them; Metal works the same way with
 `MTLCommandBuffer`. The driver encodes Metal commands immediately while the game records, so submitting is cheap.
+Buffer copies at the start of a recording are the exception. The game begins thousands of recordings of one copy each
+before it submits them, and Metal's queue stops at its limit of command buffers. So the driver holds these copies until
+the recording does other work. Recordings of nothing but copies, one after another in a submit, share one command
+buffer, made there.
 Render passes become Metal render pass descriptors.
 
 ### Synchronization
@@ -232,7 +236,7 @@ M5). It runs in the driver's own encoder ordering, as a compute pass after a bar
 | Dynamic offsets | the set is copied into a per-command-buffer ring with the offsets added (so is a set holding a dynamic image's texture, with the frame's level's textures: `dynamic_resolution`) |
 | Push constants | `set*Bytes` at buffer index 10 |
 | Shader module, pipeline | SPIR-V -> MSL with SPIRV-Cross per pipeline, `newLibraryWithSource`, compiled on worker threads |
-| Command buffer | `MTLCommandBuffer`, encoded while recording |
+| Command buffer | `MTLCommandBuffer`, encoded while recording; recordings of only buffer copies share one, encoded at submit |
 | Barriers | a queue barrier per encoder, after the stages its classes' sources ran in since the class last waited for them; each class's first encoder in a command buffer waits for all earlier work |
 | MSAA resolves | store actions, fragment-stage work: covered by the barriers after the fragment stage |
 | Render pass, dynamic rendering | `MTLRenderPassDescriptor` |
@@ -366,7 +370,6 @@ These switches turn a feature off or change a default, to work around a problem 
 | `selection_free_states` | off: no second state without the selection mask's stores for pipelines whose fragment shader stores only there ([Shaders](#shaders)): the hooks' Skip Hidden Vessel Parts has nothing to switch to |
 | `texture_budget_mb` | the GPU memory budget in MB reported to the game, which sizes its texture streaming from it (0, the default: what Metal recommends for this Mac) |
 | `simpler_light_under_clouds` | on: Simpler Light Under Clouds, the clouds' light on the ground, the sea and vessels read with one trilinear lookup a volume instead of the game's tricubic filter ([Shaders](#shaders)) |
-| `simpler_distant_clutter` | on: Simpler Distant Clutter, the ground clutter's mesh levels picked by half their size on screen, the switch to the trees' cards as the game's ([Shaders](#shaders)) |
 | `frame_interpolation` | on, with `steady_frame_rate` at 60 and MetalFX Temporal: Interpolate Above the Limit, a frame in between while the frames leave room for it ([Presentation](#presentation), [MetalFX](#metalfx)) |
 | `frame_interpolation_scale` | `0.5` (the default) to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |

@@ -55,8 +55,7 @@ public static partial class Program
           --preset <name>    low, medium or high: fixed settings in a 1280x800 window, the same on every Mac (default: yours)
           --tab-preset <name>
                              performance, balanced, quality or game_defaults: the Mac Port tab's preset, its game and port
-                             settings on top of yours (or of --defaults), as its card gives them, with Auto Memory Saving's
-                             limits when it is on with 8 GB or less; not with --preset
+                             settings on top of yours (or of --defaults), as its card gives them; not with --preset
           --defaults         the settings of a fresh install instead of yours: the game's own and the port's defaults
           --capped           with check, measure, profile or calibrate: the settings' own Vsync (these play without it,
                              so that a saving shows as GPU time; run plays your Vsync)
@@ -148,7 +147,8 @@ public static partial class Program
         ["low"] = ["antialiasing=\"Disabled\"", "cloudUpscale=\"Low\"", "exhaustUpscale=\"Low\"", "ambientOcclusion=false",
             "terrainTessellation=false", "groundClutter=false", "kittenFurQuality=\"Low\"", "plumeTrailShadows=false",
             "explosionQuality=\"Low\"", "oceanSimQuality=\"Low\"", "particleCountQuality=\"Low\"", "IVARayTracing=false",
-            "celestialTextureCap=1024", "vesselTextureCap=1024", "cascadedShadowMapSize=1024", "terrainShadowMapSize=1024"],
+            "celestialTextureCap=1024", "vesselTextureCap=1024", "cascadedShadowMapSize=1024", "terrainShadowMapSize=1024",
+            "graphics.screenSpaceShadowsQuality=\"Off\""],
         ["medium"] = ["antialiasing=\"MultisampleX2\"", "cloudUpscale=\"Medium\"", "exhaustUpscale=\"Medium\"", "ambientOcclusion=true",
             "ambientOcclusionQuality=\"Medium\"", "terrainTessellation=true", "groundClutter=true", "kittenFurQuality=\"Medium\"",
             "plumeTrailShadows=false", "explosionQuality=\"Medium\"", "oceanSimQuality=\"Medium\"", "particleCountQuality=\"Medium\"",

@@ -28,7 +28,7 @@ VKFN(void) vkCmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, ui
         }
         if (!enc) {
             cb->endEncoder();
-            enc = [cb->mtl accelerationStructureCommandEncoder];
+            enc = [cb->metal() accelerationStructureCommandEncoder];
             cb->waitForRoles(enc, KCommandBuffer::kClassAccel);
         }
         [enc buildAccelerationStructure:dst->mtl descriptor:d scratchBuffer:scratch scratchBufferOffset:0];

@@ -3,7 +3,7 @@
 // every second while it plays (Events.cs), is older than the limit. Stuck: the heartbeats still come, but the script has
 // stood at one moment for longer than the limit with nothing done there (no screenshot, checkpoint or part begun or
 // ended): the game's clock stopped, so a checkpoint waits for ever. Before the first heartbeat (the game loading) nothing
-// is hung or stuck.
+// is hung or stuck, but a game that hardly uses the CPU for as long as the limit froze (LoadWatch).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -82,4 +82,24 @@ public static class Watchdog
     // Where a heartbeat says the game was: " in <scenario> at <seconds> s", or nothing before the first scenario
     public static string Where(RunEvent beat) =>
         beat.Scenario != null && beat.Value is { } at ? string.Create(CultureInfo.InvariantCulture, $" in {beat.Scenario} at {at:0.0} s") : "";
+}
+
+// A game that froze while loading, told by its CPU time: loading keeps one core busy or more, a frozen game's threads wait
+// (all but the sound's, a few hundredths of a core). Asked every second until the first heartbeat.
+public sealed class LoadWatch(double limit)
+{
+    // A tenth of a core over the limit
+    private readonly TimeSpan _least = TimeSpan.FromSeconds(limit * 0.1);
+    private (DateTime At, TimeSpan Cpu)? _since;
+
+    // Whether the game used less than that since more than the limit
+    public bool Frozen(DateTime now, TimeSpan cpu)
+    {
+        if (_since is not { } since || cpu - since.Cpu >= _least)
+        {
+            _since = (now, cpu);
+            return false;
+        }
+        return (now - since.At).TotalSeconds > limit;
+    }
 }
