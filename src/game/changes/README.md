@@ -508,6 +508,7 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
 | [`SunShadows`](#sunshadows) | Lighter Sun Shadows | draws the sun's shadow cascades smaller |
+| [`DistantShadows`](#distantshadows) | Fewer Distant Shadow Updates | draws the sun's far shadow cascades every other frame |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
@@ -771,6 +772,23 @@ another map, which it leaves alone.
 
 On an M5 in the Mixed Test, two games a side: 4-8 % less GPU time a frame at the Performance preset, 2-15 % at Quality
 (most at liftoff, among trees), with shadows that look the same.
+
+### `DistantShadows`
+
+**Row:** Fewer Distant Shadow Updates (`fewer_distant_shadow_updates`) · **File:**
+[`DistantShadows.cs`](features/DistantShadows.cs)
+
+The game draws the sun's shadows into cascades, 6 maps of 4096 x 4096 for ever larger parts of the view, and fills all of
+them every frame. Among trees that is thousands of trees and rocks a map. The hook draws the last four, from 8 m of the
+camera on, every other frame, two in each. A map kept from the frame before is moved with the ground under it, so its
+shadows stay in place while the camera moves and the planet turns. A map is drawn every frame while a vessel in its part
+of the view moves or turns fast enough to see, or when the camera has turned past what it covers. What is left of the
+lag: a fast vessel's shadow on ground further off can be a frame late.
+
+Measured on an M5 at the full display, the game's settings for a fresh install, 3 games a side: the camera circling a
+rocket on its pad beside a forest, 49.6 -> 45.3 ms of GPU time a frame, every game faster; the same rocket's launch,
+0.8-1.1 ms less, within the spread between games. With the camera circling in fixed steps, 0.03 % of the pixels differ
+from the game's own, as many as between two runs without the row.
 
 ### `RenderScale`
 
