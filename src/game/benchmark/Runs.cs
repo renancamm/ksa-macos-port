@@ -673,6 +673,7 @@ public static class Runs
                      ("startSituation", "\"RocketStartingSituation\""), ("checkForUpdates", "false"), ("celestialNames", "false"),
                      ("locationNames", "false"), ("startRadiation", "true"), ("startLifeSupport", "true"),
                      ("startRequireSignal", "true"), ("warpStopProbePowerLow", "true"), ("warpStopProbeControlLost", "true"),
+                     ("warpStopSignalLostBeforeBurn", "true"), ("warpStopBurnWontUpload", "true"),
                      ("warpStopLifeSupportLow", "true"), ("warpStopKittenCondition", "true"),
                      ("warpStopNearLethalRadiation", "true") })
         {

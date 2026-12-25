@@ -38,7 +38,8 @@ public static partial class Program
                 "startVehicle=\"Rocket\"", "startParent=\"Earth\"", "startSituation=\"RocketStartingSituation\"", "checkForUpdates=false",
                 "displayChangelogOnChange=false", "celestialNames=false", "locationNames=false", "system.startRadiation=true",
                 "system.startLifeSupport=true", "system.startRequireSignal=true", "simulation.warpStopProbePowerLow=true",
-                "simulation.warpStopProbeControlLost=true", "simulation.warpStopLifeSupportLow=true",
+                "simulation.warpStopProbeControlLost=true", "simulation.warpStopSignalLostBeforeBurn=true",
+                "simulation.warpStopBurnWontUpload=true", "simulation.warpStopLifeSupportLow=true",
                 "simulation.warpStopKittenCondition=true", "simulation.warpStopNearLethalRadiation=true" };
             if (Uncapped)
                 start.Add("vsync=false");

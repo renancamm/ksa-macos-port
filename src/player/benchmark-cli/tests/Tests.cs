@@ -529,6 +529,19 @@ internal static class Tests
         Equal(null, Watchdog.Stuck(Beats(45), 1, 60), "a screenshot on the way");
         Equal(null, Watchdog.Stuck(Beats(-1), 2, 60), "another session");
         Equal(null, Watchdog.Hung(Beats(-1), 1, 60), "not hung");
+        // The second a game with that much of a core is said to have frozen, asked every second for two minutes: after a
+        // load of 30 s, with the sound's threads alone, and one that loads on
+        static int FrozenAt(double loads, double then)
+        {
+            var watch = new LoadWatch(60);
+            var start = DateTime.UtcNow;
+            for (int i = 0; i <= 120; i++)
+                if (watch.Frozen(start.AddSeconds(i), TimeSpan.FromSeconds(Math.Min(i, 30) * loads + Math.Max(i - 30, 0) * then)))
+                    return i;
+            return -1;
+        }
+        Check(FrozenAt(2, 0.05) is > 85 and <= 95, "frozen a minute after it stopped loading");
+        Equal(-1, FrozenAt(2, 0.5), "loading on half a core");
     }
 
     private static void Stopped()
