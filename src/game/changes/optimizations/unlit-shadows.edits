@@ -548,7 +548,6 @@ layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: 
 @@ edit grass Planet/GroundClutter/Solid.frag
 @@ what looked the grass's shadows up only where the planet's shadow lets sunlight through
 @@ needs quad-grass
-@@ done-if sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port
 @@ find
         #if defined (BIAS_NORMALS_UP)
         // A blade's slope cannot predict the terrain depth at neighbouring PCSS taps.
@@ -763,249 +762,143 @@ mix(cloudShadow, 1.0, 0.5));
         if(lightData.color.w > 0.5 && (!PORT_SKIP_UNLIT_SHADOWS || any(notEqual(light, vec3(0.0))))){  // macOS port: no shadow ray where there is no light
 
 @@ # Shared Shadow Samples (the tab's Optimizations), which the driver turns off with KSA_MTL_SHARED_SHADOW_SAMPLES=0: the
-@@ # terrain's sun shadow map is filtered with 16 to 32 taps (PCSS) or the PCF kernel for every pixel of the terrain
-@@ # (in the game's shadow pre-pass) and the ground clutter, though its texels are metres wide. The pixels of a 2x2 quad
-@@ # share them: each takes every fourth tap and the quad sums (copies of the game's filters in SunShadows.glsl, which a
-@@ # check holds to the game's). They run inside the quad-uniform branch the grass edit above made, and in the
-@@ # pre-pass outside any branch, after only the skip's return of whole quads. PORT_SHARED_SHADOW_TAPS is
-@@ # specialization constant 901. The shared wording replaces a line of grass's replacement, which its done-if line
-@@ # accepts: when it changes, its earlier text must be the wording as it reads after these edits.
+@@ # terrain's sun shadow map is filtered with 8 taps in search of blockers and 12 for the penumbra (PCSS) for every
+@@ # pixel of the terrain, in the game's shadow pre-pass. The pixels of a 2x2 quad share them, in the game's own loops:
+@@ # each takes every fourth tap and the quad sums. A quad shares only where all its pixels reach the taps (none outside
+@@ # the map, none on another filter), else each takes all of them, as in the game. Only the terrain's pre-pass
+@@ # defines PORT_SHARED_SHADOW_TAPS_HERE; every other shader keeps the game's code. PORT_SHARED_SHADOW_TAPS is
+@@ # specialization constant 901.
 
+@@ # The quad sums run in sampleShadowPCSS, but whether the quad shares is decided before it is called: between the two no
+@@ # pixel may return or change its filter on its own.
 @@ check shared-taps-uses Lighting/SunShadows.glsl
 @@ what neighbouring pixels sharing the terrain shadow's samples
 @@ contains
-float sampleShadowPCSS(ShadowUBO shadowUbo, vec4 shadowCoord, float bias, float grazingStretch) {
-    float texelSize = shadowUbo.texelSize;
-    float orthoSize = max(shadowUbo.orthoWidth, EPSILON);
-    float clipRange = shadowUbo.clipPlanes.y - shadowUbo.clipPlanes.x;
-    float shadowMapSize = 1.0 / texelSize;
+    float shadowNDotL = TerrainShadowBiasCosine(shadowUbo, receiverNormal);
+    // A UNORM caster can round toward the light by half a depth code.
+    // Keep this out of the slope scale, receiver plane and blocker distance.
+    float bias = ComputeDepthBias(shadowNDotL, shadowUbo.bias, shadowUbo.slopeBias, depthStep)
+        + shadowUbo.depthRoundingError;
+    
+    if (filterType == SHADOW_FILTER_LINEAR)
+        return mix(1.0, sampleShadowMap(shadowUbo, shadowCoord.xy, shadowCoord.z, bias), edgeFade);
 
-    // World-space meters per texel for this shadow map.
-    float texelWorld = orthoSize * texelSize;
-
-    // Blocker search range: scale by grazing stretch to cover the expanded texel footprint
-    float minSearch = texelSize * 2.0 * grazingStretch;
-    float maxSearch = texelSize * 16.0 * grazingStretch;
-
-    float receiverDepth = shadowCoord.z;
-    float depthFactor   = smoothstep(0.1, 0.9, receiverDepth);
-
-    mat2 R;
-    float depthCompare = saturate(shadowCoord.z - bias);
-    #ifdef FRAGMENT_SHADER
-        R = PoissonRotation(gl_FragCoord.xy);
-        vec3 shadowPosDX = dFdxFine(shadowCoord.xyz);
-        vec3 shadowPosDY = dFdyFine(shadowCoord.xyz);
-        vec2 receiverPlaneDepthBias = ComputeReceiverPlaneBias(shadowPosDX, shadowPosDY);
-        float fractionalSamplingError = dot(vec2(texelSize), abs(receiverPlaneDepthBias));
-        depthCompare -= min(fractionalSamplingError, 0.01);
-    #else
-         // In compute shaders we can't use gl_FragCoord so we use the UV directly as input to the rotation function
-        R = PoissonRotation(shadowCoord.xy);
-    #endif
-        
-    // --- Blocker search ---
-    float searchRadius  = mix(minSearch, maxSearch, depthFactor);
-
-    // --- Blocker search ---
-    float avgBlockerDepth = 0.0;
-    float numBlockers = 0;
-    for (int i = 0; i < POISSON_COUNT; i++) {
-        vec2 offset = (R * POISSON_KERNEL[i]) * searchRadius;
-        vec2 uvSample = shadowCoord.xy + offset;
-
-        float comp = depthCompare;
-        #ifdef FRAGMENT_SHADER
-        comp += dot(offset, receiverPlaneDepthBias);
-        #endif
-
-        // sample depth
-        float sampledDepth = sampleShadowMap(shadowUbo, uvSample);
-        
-        // depth comparison
-        float isBlocker = 1.0 - step(comp, sampledDepth);
-        avgBlockerDepth += sampledDepth * isBlocker;
-        numBlockers += isBlocker;
+    // The correction spans both warp axes. Bound extrapolation with the
+    // texel diagonal and the existing slope cap, even at a silhouette.
+    float spanLimit = 0.5 * SLOPE_BIAS_MAX_VALUE * length(metresPerTexel) /
+        max(shadowUbo.clipPlanes.y - shadowUbo.clipPlanes.x, EPSILON);
+    float correctionLimit = terrainFacet ? max(4.0 * depthStep, spanLimit) : 4.0 * depthStep;
+    float orbitalWeight = shadowUbo.terrainWarp.z > 1.0 ? 1.0 : shadowUbo.bodyFit.w;
+    if (terrainFacet && orbitalWeight > 0.0)
+    {
+        // In the separable orbital warp a half-texel can exceed the slope
+        // cap at grazing angles. Preserve the actual centre-to-corner span.
+        float halfSlope = 0.5 * shadowUbo.texelSize * dot(abs(receiverPlane), vec2(1.0));
+        correctionLimit = mix(correctionLimit, max(correctionLimit, halfSlope), orbitalWeight);
     }
-    if (numBlockers < 0.5)
-        return 1.0; // No blockers found means fully lit.
+    vec2 correctionRange = vec2(-correctionLimit, correctionLimit);
+    // A neighbouring tap can reach 1.5 texels from the receiver. Allow
+    // that slope towards the light without extending the blocker test
+    // behind the receiver or moving the centre-only contact test.
+    if (terrainFacet && orbitalWeight > 0.0 &&
+        (filterType == SHADOW_FILTER_PCF || filterType == SHADOW_FILTER_PCSS))
+        correctionRange.x *= 1.0 + 2.0 * orbitalWeight;
 
-    avgBlockerDepth /= float(numBlockers);
+    // A distant cell can cross many facets. Blend towards the body tangent
+    // when the cell is coarse, limiting the footprint to ten pixels at
+    // roughly 0.5 mrad per pixel so nearby receivers keep their facet plane.
+    vec2 relief = vec2(0.0);
+    float footprint = min(max(metresPerTexel.x, metresPerTexel.y), 0.005 * length(worldPos));
+    if (terrainFacet && shadowUbo.adaptiveBias != 0 && footprint > 128.0)
+    {
+        vec3 radialNormal = mat3(shadowUbo.view) * normalize(worldPos - global.lighting.planetPosition.xyz);
+        if (shadowUbo.terrainWarp.z < 0.0)
+            radialNormal.xy = TerrainGridAxes((shadowUbo.viewProj * vec4(worldPos, 1.0)).xy, shadowUbo) * radialNormal.xy;
 
-    // --- Penumbra ---
-    // Calculate the penumbra as the ratio between the depth difference and the blocker depth.
-    float separationDepth = max(0.0, avgBlockerDepth - receiverDepth);
-    
-    float separationWorld = separationDepth * clipRange;
-    float penumbraWorld   = separationWorld * SUN_ANGULAR_DIAMETER;
-    float filterRadius    = penumbraWorld / orthoSize;
+        // The tangent fit becomes singular at the solar horizon.
+        float weight = smoothstep(128.0, 512.0, footprint) * smoothstep(0.0, 0.1, -radialNormal.z);
+        vec2 scale = metresPerTexel / (shadowUbo.texelSize * (shadowUbo.clipPlanes.y - shadowUbo.clipPlanes.x));
+        vec2 slope = radialNormal.xy * vec2(1.0, -1.0) / max(-radialNormal.z, 0.05);
+        receiverPlane = mix(receiverPlane, slope * scale, weight);
 
-    // Clamp filter radius to avoid excessive blur at low resolution; keep at least one texel.
-    filterRadius = clamp(filterRadius, texelSize * grazingStretch, maxSearch);
-    filterRadius = floor((filterRadius + texelSize * 0.5) / texelSize) * texelSize;
-    
-    float smoothWidth = clamp(filterRadius * 0.85, texelSize, texelSize * 4.0);
-    #ifdef FRAGMENT_SHADER
-        // Widen smooth transition at steep depth gradients (e.g. poles) to prevent banding
-        float pcssGradientMag = length(receiverPlaneDepthBias) * texelSize;
-        smoothWidth = max(smoothWidth, pcssGradientMag * 0.5);
-    #endif
-    float denom = max(1.0 - avgBlockerDepth, EPSILON);
-    float penumbraRatio = saturate((avgBlockerDepth - receiverDepth) / denom);
-    
-    //TODO: Maybe should use a adaptive poisson count based on filter radius?
-    const int MAX_SAMPLES = POISSON_COUNT;
-    const int MIN_SAMPLES = 8;
-    float maxFilter = texelSize * 16;
-    float radiusNorm = saturate(filterRadius / maxFilter);
-    int adaptiveCount = int(mix(float(MIN_SAMPLES), float(MAX_SAMPLES), radiusNorm));
-    
-    // --- Main shadow sample filter ---
-    float shadowFactor = 0.0;
-    float validSamples = 0.0;
-    for (int i = 0; i < adaptiveCount; i++) {
-        vec2 offset = (R * POISSON_KERNEL[i]) * filterRadius;
-        vec2 uvSample = shadowCoord.xy +offset;
-
-        float comp = depthCompare;
-        #ifdef FRAGMENT_SHADER
-        comp += dot(offset, receiverPlaneDepthBias);
-        #endif
-        
-        // sample depth
-        float sampledDepth = sampleShadowMap(shadowUbo, uvSample);
-
-        // attempt to smooth the shadow penumbra edge
-        float filtered = smoothstep(comp - smoothWidth, comp + smoothWidth, sampledDepth);
-        
-        // contact hardening
-        float x = 2.0 * filtered - 1.0;
-        float s = sign(x);
-        x = 1.0 - s * x;
-        x = x * x * x;
-        x = s - x * s;
-        float hardenedKernel = 0.5 * x + 0.5;
-        filtered = mix(hardenedKernel, filtered, penumbraRatio);
-        
-        shadowFactor += filtered;
-        validSamples += 1.0;
+        // Allow unresolved relief only along the offset to the sampled
+        // centre. A co-located sample keeps the original capped bias.
+        // A 30% grade bounds the sub-texel slopes used for this estimate.
+        relief = weight * 0.3 * scale / max(-radialNormal.z, 0.1);
+        float reach = 1.5 * shadowUbo.texelSize * dot(abs(receiverPlane) + relief, vec2(1.0));
+        correctionRange.x = min(correctionRange.x, -reach * weight);
+        correctionRange.y *= 1.0 - weight;
     }
-    if(validSamples < 0.5)
-        return 1.0;
-    
-    return shadowFactor / validSamples;
-}
-@@ contains
-float sampleShadowPCF(ShadowUBO shadowUbo, vec3 shadowCoord, float bias, float grazingStretch){
-    
-    float texelSize = shadowUbo.texelSize;
-    float shadowMapSize = 1.0 / texelSize;
-    
-    // Scale filter kernel by grazing stretch to cover the expanded texel footprint
-    float filterScale = texelSize * grazingStretch;
-    
-    float zBias = bias;
-    vec2 dz_dUV = CalculateReceiverPlane(shadowCoord);
-    
-    float gradientMag = length(dz_dUV) * texelSize; // depth change per texel
-    float smoothWidth = max(texelSize * 1.5, gradientMag * 0.5);
-    
-    float shadow = 0.0;
-    float validSamples = 0.0;
-    for (int i = 0; i < PCF_SAMPLE_COUNT; i++) {
+    vec4 plane = vec4(receiverPlane, relief);
 
-        vec2 uvSample = shadowCoord.xy + PCF_KERNEL[i] * filterScale;
-        
-        #ifdef FRAGMENT_SHADER
-            zBias = bias;
-            zBias += CalculateReceiverPlaneDepthBias(dz_dUV, uvSample, texelSize, shadowMapSize, shadowUbo.slopeBias);
-        #endif
-        
-        float d = sampleShadowMap(shadowUbo, uvSample);
-        float z = shadowCoord.z - zBias;
-
-        shadow += smoothstep(z - smoothWidth, z + smoothWidth, d);
-        validSamples += 1.0;
-    }
-    
-    return (validSamples > 0.5) ? shadow / float(validSamples) : 1.0;
-}
-@@ contains
-float getSunShadowFiltered(ShadowUBO shadowUbo, vec3 worldPos, vec3 worldNormal, int filterType)
-{
-    if (isSunShadowMapMissing(shadowUbo))
-        return 1.0;
-
-    vec3 toLight = normalize(global.lighting.sunPosition.xyz - worldPos);
-    vec3 shadingNormal = normalize(worldNormal);
-    float geoNDotL = dot(shadingNormal, toLight);
-    
-    float texelSizeWorld = shadowUbo.orthoWidth * shadowUbo.texelSize;
-    
-    float angleFactor = saturate(1.0 - geoNDotL);
-    float normalOffsetScale = shadowUbo.normalBias * angleFactor * angleFactor;
-    const float MAX_NORMAL_OFFSET_TEXELS = 2.0;
-    normalOffsetScale = min(normalOffsetScale, MAX_NORMAL_OFFSET_TEXELS);
-    vec3 offsetPos = worldPos + shadingNormal * (normalOffsetScale * texelSizeWorld);
-    
-    vec4 rawShadowPos = shadowUbo.viewProj * vec4(offsetPos, 1);
-    vec4 shadowCoord = rawShadowPos;
-    float invW = 1.0 / max(shadowCoord.w, EPSILON);
-    shadowCoord.xyz *= invW;
-    shadowCoord.xy = shadowCoord.xy * 0.5 + 0.5;
-
-    float edgeSdf = sdBox(rawShadowPos.xy, vec2(1.0, 1.0)) * 5.0;
-    float edgeFade = clamp(-edgeSdf, 0.0, 1.0);
-    
-    if (edgeFade < 0.001)
-        return 1.0;
-    
-    vec3 shadowNormal = GetShadowNormal(shadowUbo.viewProj, shadingNormal);
-    float shadowNDotL = abs(dot(normalize(shadowNormal), vec3(0.0, 0.0, 1.0)));
-    float bias = ComputeDepthBias(shadowNDotL, shadowUbo.bias, shadowUbo.slopeBias, shadowUbo.texelSize);
-    
     float absNDotL = max(abs(geoNDotL), 0.05);
     
-    float grazingStretch = clamp(1.0 / absNDotL, 1.0, 4.0);
+    float maxStretch = filterType == SHADOW_FILTER_PCSS ? shadowUbo.pcssMaxStretch : shadowUbo.pcfMaxStretch;
+    float grazingStretch = clamp(1.0 / absNDotL, 1.0, max(1.0, maxStretch));
 
     float shadowFactor = 1.0;
     switch(filterType)
     {
-        case 1:
-        shadowFactor = sampleShadowPCF(shadowUbo, shadowCoord.xyz, bias, grazingStretch);
+        case SHADOW_FILTER_PCF:
+        shadowFactor = sampleShadowPCF(shadowUbo, shadowCoord.xyz, bias, grazingStretch, plane, metresPerTexel, correctionRange);
         break;
-        case 2:
-        shadowFactor = sampleShadowPCSS(shadowUbo, shadowCoord, bias, grazingStretch);
-        break;
-        default:
-        shadowFactor = sampleShadowMap(shadowUbo, shadowCoord.xy, shadowCoord.z, bias);
-        break;
+        case SHADOW_FILTER_PCSS:
+        shadowFactor = sampleShadowPCSS(shadowUbo, shadowCoord, bias, grazingStretch, plane, metresPerTexel, correctionRange);
+@@ contains
+float sampleShadowPCSS(ShadowUBO shadowUbo, vec3 coord, float bias, float stretch, vec4 gradient, vec2 metresPerTexel, vec2 correctionRange)
+{
+    float depthRange = max(shadowUbo.clipPlanes.y - shadowUbo.clipPlanes.x, EPSILON);
+    float angularRadius = max(shadowUbo.lightAngularRadiusRad, 0.0);
+    // Bound separation by the physical light volume. Moving its near plane
+    // without changing its extent must not affect the search radius.
+    float searchMetres = depthRange * angularRadius;
+    // One texel in physical space. A full step along the compressed
+    // axis can extend well past the actual penumbra.
+    float minPitch = min(metresPerTexel.x, metresPerTexel.y);
+    vec2 minRadius = (shadowUbo.pcssOneTexelMinimum != 0 ? 1.0 : stretch) * minPitch / metresPerTexel;
+    // A radial texel can cover a fraction of one tangent column at the limb.
+    // Include adjacent columns in both PCSS passes during the orbital blend.
+    // Fade back to the physical minimum before the curved projection ends.
+    if (shadowUbo.terrainWarp.z < 0.0 && shadowUbo.pcssOneTexelMinimum != 0)
+    {
+        float weight = smoothstep(0.0, 0.2, shadowUbo.bodyFit.w) * (1.0 - smoothstep(0.85, 1.0, shadowUbo.bodyFit.w));
+        minRadius.x = max(minRadius.x, weight);
     }
+    vec2 searchPixels = clamp(searchMetres / metresPerTexel, minRadius, vec2(16.0 * stretch));
+#ifdef FRAGMENT_SHADER
+    vec2 rotationSeed = gl_FragCoord.xy;
+#else
+    vec2 rotationSeed = coord.xy;
+#endif
+    mat2 rotation = ShadowDiskRotation(TAU * interleavedGradientNoise(rotationSeed));
+    float separation = 0.0;
+    int blockers = 0;
+@@ contains
+    if (blockers == 0)
+    {
+        separation = TerrainPointSeparation(shadowUbo, coord, coord.xy, gradient, correctionRange);
+        if (separation <= bias)
+            return 1.0;
+    }
+    else
+        separation /= float(blockers);
 
-    return mix(1.0, shadowFactor, edgeFade);
-}
+    float penumbra = max(0.0, separation) * depthRange * angularRadius;
+    vec2 radius = clamp(penumbra / metresPerTexel, minRadius, searchPixels);
 
 @@ edit shared-taps Lighting/SunShadows.glsl
-@@ what added the shadow filters whose samples neighbouring pixels share
+@@ what declared the terrain shadow's samples shared by neighbouring pixels
 @@ needs shared-taps-uses
 @@ find
-float getSunShadowFiltered(ShadowUBO shadowUbo, vec3 worldPos, vec3 worldNormal)
-{
-    return getSunShadowFiltered(shadowUbo, worldPos, worldNormal, shadowUbo.filterType);
-}
+#define SHADOW_FILTER_LINEAR -1
 @@ replace
-float getSunShadowFiltered(ShadowUBO shadowUbo, vec3 worldPos, vec3 worldNormal)
-{
-    return getSunShadowFiltered(shadowUbo, worldPos, worldNormal, shadowUbo.filterType);
-}
+#define SHADOW_FILTER_LINEAR -1
 
 #if defined(PORT_SHARED_SHADOW_TAPS_HERE)
-// macOS port: Shared Shadow Samples. getSunShadowFiltered with the PCF or PCSS taps split across the pixel's 2x2 quad:
-// each pixel takes every fourth tap and the quad sums them, so a quad costs one pixel's taps and every pixel gets the
-// quad's mean, a 2-pixel blur of a map whose texels are metres wide. Every pixel of the quad must call it: the callers'
-// branches are quad-uniform, and none of the quad's pixels has returned. KSA Metal sets the constant to false when
-// KSA_MTL_SHARED_SHADOW_SAMPLES is 0.
+// macOS port: Shared Shadow Samples. The PCSS taps split across the pixel's 2x2 quad: each pixel takes every fourth and
+// the quad sums them. KSA Metal sets the constant to false when KSA_MTL_SHARED_SHADOW_SAMPLES is 0.
 layout(constant_id = 901) const bool PORT_SHARED_SHADOW_TAPS = true;
+bool portShareTaps = false;  // set by getSunShadowFiltered where all four pixels reach the taps
 
 float portQuadSum(float v)
 {
@@ -1013,160 +906,102 @@ float portQuadSum(float v)
     v += subgroupQuadSwapVertical(v);
     return v;
 }
-
-float portShadowPCSSShared(ShadowUBO shadowUbo, vec4 shadowCoord, float bias, float grazingStretch)
-{
-    int lane = int(gl_SubgroupInvocationID & 3u);
-    float texelSize = shadowUbo.texelSize;
-    float orthoSize = max(shadowUbo.orthoWidth, EPSILON);
-    float clipRange = shadowUbo.clipPlanes.y - shadowUbo.clipPlanes.x;
-    float minSearch = texelSize * 2.0 * grazingStretch;
-    float maxSearch = texelSize * 16.0 * grazingStretch;
-    float receiverDepth = shadowCoord.z;
-    float depthFactor = smoothstep(0.1, 0.9, receiverDepth);
-    float depthCompare = saturate(shadowCoord.z - bias);
-    mat2 R = PoissonRotation(gl_FragCoord.xy);
-    vec3 shadowPosDX = dFdxFine(shadowCoord.xyz);
-    vec3 shadowPosDY = dFdyFine(shadowCoord.xyz);
-    vec2 receiverPlaneDepthBias = ComputeReceiverPlaneBias(shadowPosDX, shadowPosDY);
-    float fractionalSamplingError = dot(vec2(texelSize), abs(receiverPlaneDepthBias));
-    depthCompare -= min(fractionalSamplingError, 0.01);
-    float searchRadius = mix(minSearch, maxSearch, depthFactor);
-    float blockerSum = 0.0, blockers = 0.0;
-    for (int i = lane; i < POISSON_COUNT; i += 4)
-    {
-        vec2 offset = (R * POISSON_KERNEL[i]) * searchRadius;
-        float comp = depthCompare + dot(offset, receiverPlaneDepthBias);
-        float sampledDepth = sampleShadowMap(shadowUbo, shadowCoord.xy + offset);
-        float isBlocker = 1.0 - step(comp, sampledDepth);
-        blockerSum += sampledDepth * isBlocker;
-        blockers += isBlocker;
-    }
-    blockerSum = portQuadSum(blockerSum);
-    blockers = portQuadSum(blockers);
-    if (blockers < 0.5)
-        return 1.0;
-    float avgBlockerDepth = blockerSum / blockers;
-    float separationDepth = max(0.0, avgBlockerDepth - receiverDepth);
-    float filterRadius = separationDepth * clipRange * SUN_ANGULAR_DIAMETER / orthoSize;
-    filterRadius = clamp(filterRadius, texelSize * grazingStretch, maxSearch);
-    filterRadius = floor((filterRadius + texelSize * 0.5) / texelSize) * texelSize;
-    float smoothWidth = clamp(filterRadius * 0.85, texelSize, texelSize * 4.0);
-    smoothWidth = max(smoothWidth, length(receiverPlaneDepthBias) * texelSize * 0.5);
-    float denom = max(1.0 - avgBlockerDepth, EPSILON);
-    float penumbraRatio = saturate((avgBlockerDepth - receiverDepth) / denom);
-    float radiusNorm = saturate(filterRadius / (texelSize * 16));
-    int adaptiveCount = int(mix(8.0, float(POISSON_COUNT), radiusNorm));
-    float shadowFactor = 0.0, validSamples = 0.0;
-    for (int i = lane; i < adaptiveCount; i += 4)
-    {
-        vec2 offset = (R * POISSON_KERNEL[i]) * filterRadius;
-        float comp = depthCompare + dot(offset, receiverPlaneDepthBias);
-        float sampledDepth = sampleShadowMap(shadowUbo, shadowCoord.xy + offset);
-        float filtered = smoothstep(comp - smoothWidth, comp + smoothWidth, sampledDepth);
-        float x = 2.0 * filtered - 1.0;
-        float sg = sign(x);
-        x = 1.0 - sg * x;
-        x = x * x * x;
-        x = sg - x * sg;
-        filtered = mix(0.5 * x + 0.5, filtered, penumbraRatio);
-        shadowFactor += filtered;
-        validSamples += 1.0;
-    }
-    shadowFactor = portQuadSum(shadowFactor);
-    validSamples = portQuadSum(validSamples);
-    return validSamples < 0.5 ? 1.0 : shadowFactor / validSamples;
-}
-
-float portShadowPCFShared(ShadowUBO shadowUbo, vec3 shadowCoord, float bias, float grazingStretch)
-{
-    int lane = int(gl_SubgroupInvocationID & 3u);
-    float texelSize = shadowUbo.texelSize;
-    float shadowMapSize = 1.0 / texelSize;
-    float filterScale = texelSize * grazingStretch;
-    vec2 dz_dUV = CalculateReceiverPlane(shadowCoord);
-    float smoothWidth = max(texelSize * 1.5, length(dz_dUV) * texelSize * 0.5);
-    float shadow = 0.0, validSamples = 0.0;
-    for (int i = lane; i < PCF_SAMPLE_COUNT; i += 4)
-    {
-        vec2 uvSample = shadowCoord.xy + PCF_KERNEL[i] * filterScale;
-        float zBias = bias + CalculateReceiverPlaneDepthBias(dz_dUV, uvSample, texelSize, shadowMapSize, shadowUbo.slopeBias);
-        float d = sampleShadowMap(shadowUbo, uvSample);
-        float z = shadowCoord.z - zBias;
-        shadow += smoothstep(z - smoothWidth, z + smoothWidth, d);
-        validSamples += 1.0;
-    }
-    shadow = portQuadSum(shadow);
-    validSamples = portQuadSum(validSamples);
-    return validSamples > 0.5 ? shadow / validSamples : 1.0;
-}
-
-// getSunShadowFiltered with the quad's taps, and no early return before them (the quad's lanes all reach the swaps)
-float portSunShadowShared(ShadowUBO shadowUbo, vec3 worldPos, vec3 worldNormal)
-{
-    if (isSunShadowMapMissing(shadowUbo))
-        return 1.0;
-    vec3 toLight = normalize(global.lighting.sunPosition.xyz - worldPos);
-    vec3 shadingNormal = normalize(worldNormal);
-    float geoNDotL = dot(shadingNormal, toLight);
-    float texelSizeWorld = shadowUbo.orthoWidth * shadowUbo.texelSize;
-    float angleFactor = saturate(1.0 - geoNDotL);
-    float normalOffsetScale = min(shadowUbo.normalBias * angleFactor * angleFactor, 2.0);
-    vec3 offsetPos = worldPos + shadingNormal * (normalOffsetScale * texelSizeWorld);
-    vec4 rawShadowPos = shadowUbo.viewProj * vec4(offsetPos, 1);
-    vec4 shadowCoord = rawShadowPos;
-    shadowCoord.xyz *= 1.0 / max(shadowCoord.w, EPSILON);
-    shadowCoord.xy = shadowCoord.xy * 0.5 + 0.5;
-    float edgeFade = clamp(-sdBox(rawShadowPos.xy, vec2(1.0, 1.0)) * 5.0, 0.0, 1.0);
-    vec3 shadowNormal = GetShadowNormal(shadowUbo.viewProj, shadingNormal);
-    float shadowNDotL = abs(dot(normalize(shadowNormal), vec3(0.0, 0.0, 1.0)));
-    float bias = ComputeDepthBias(shadowNDotL, shadowUbo.bias, shadowUbo.slopeBias, shadowUbo.texelSize);
-    float grazingStretch = clamp(1.0 / max(abs(geoNDotL), 0.05), 1.0, 4.0);
-    float shadowFactor;
-    if (shadowUbo.filterType == 2)
-        shadowFactor = portShadowPCSSShared(shadowUbo, shadowCoord, bias, grazingStretch);
-    else if (shadowUbo.filterType == 1)
-        shadowFactor = portShadowPCFShared(shadowUbo, shadowCoord.xyz, bias, grazingStretch);
-    else
-        shadowFactor = sampleShadowMap(shadowUbo, shadowCoord.xy, shadowCoord.z, bias);
-    return edgeFade < 0.001 ? 1.0 : mix(1.0, shadowFactor, edgeFade);
-}
 #endif
 
-@@ edit shared-taps-grass-define Planet/GroundClutter/Solid.frag
-@@ what let the ground clutter share its terrain shadow's samples between neighbouring pixels
-@@ needs shared-taps grass
+@@ edit shared-taps-reach Lighting/SunShadows.glsl
+@@ what shared the terrain shadow's samples only where the whole quad takes them
+@@ needs shared-taps
 @@ find
-#extension GL_KHR_shader_subgroup_quad : require  // macOS port: the shadows' skip below decides per 2x2 quad
+    if (edgeFade < 0.001 || OutsideTerrainMap(shadowCoord.xy) || shadowCoord.z < 0.0 || shadowCoord.z > 1.0)
+        return 1.0;
 @@ replace
-#extension GL_KHR_shader_subgroup_quad : require  // macOS port: the shadows' skip below decides per 2x2 quad
-#define PORT_SHARED_SHADOW_TAPS_HERE  // macOS port: Shared Shadow Samples, before any include of SunShadows.glsl
+    bool portNoTaps = edgeFade < 0.001 || OutsideTerrainMap(shadowCoord.xy) || shadowCoord.z < 0.0 || shadowCoord.z > 1.0;
+#if defined(PORT_SHARED_SHADOW_TAPS_HERE)
+    if (PORT_SHARED_SHADOW_TAPS)  // macOS port: every lane swaps, before any returns
+        portShareTaps = portQuadSum(!portNoTaps && filterType == SHADOW_FILTER_PCSS ? 1.0 : 0.0) > 3.5;
+#endif
+    if (portNoTaps)
+        return 1.0;
 
-@@ edit shared-taps-grass Planet/GroundClutter/Solid.frag
-@@ what made neighbouring pixels of the ground clutter share its terrain shadow's samples
-@@ needs shared-taps-grass-define
+@@ edit shared-taps-search Lighting/SunShadows.glsl
+@@ what made neighbouring pixels share the terrain shadow's search for blockers
+@@ needs shared-taps-reach
 @@ find
-            sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal);
+    // Independent depth reads let the compiler overlap texture fetches.
+    [[unroll]]
+    for (int sampleIndex = 0; sampleIndex < VOGEL_DISK_8.length(); ++sampleIndex)
+    {
+        vec2 uv = coord.xy + (rotation * VOGEL_DISK_8[sampleIndex]) * searchPixels * shadowUbo.texelSize;
+        float gap = TerrainPointSeparation(shadowUbo, coord, uv, gradient, correctionRange);
+        bool blocked = gap > bias;
+        separation += blocked ? gap : 0.0;
+        blockers += int(blocked);
+    }
 @@ replace
-            sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port: the quad shares the samples (Shared Shadow Samples)
-                ? portSunShadowShared(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal)
-                : getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, meshWorldNormal);
+#if defined(PORT_SHARED_SHADOW_TAPS_HERE)
+    if (portShareTaps)  // macOS port: every fourth tap, summed over the quad (Shared Shadow Samples)
+    {
+        float portBlockers = 0.0;
+        [[unroll]]
+        for (int portTap = 0; portTap < VOGEL_DISK_8.length() / 4; ++portTap)
+        {
+            int sampleIndex = portTap * 4 + int(gl_SubgroupInvocationID & 3u);
+            vec2 uv = coord.xy + (rotation * VOGEL_DISK_8[sampleIndex]) * searchPixels * shadowUbo.texelSize;
+            float gap = TerrainPointSeparation(shadowUbo, coord, uv, gradient, correctionRange);
+            bool blocked = gap > bias;
+            separation += blocked ? gap : 0.0;
+            portBlockers += blocked ? 1.0 : 0.0;
+        }
+        separation = portQuadSum(separation);
+        blockers = int(portQuadSum(portBlockers) + 0.5);
+    }
+    else
+#endif
+    {
+    // Independent depth reads let the compiler overlap texture fetches.
+    [[unroll]]
+    for (int sampleIndex = 0; sampleIndex < VOGEL_DISK_8.length(); ++sampleIndex)
+    {
+        vec2 uv = coord.xy + (rotation * VOGEL_DISK_8[sampleIndex]) * searchPixels * shadowUbo.texelSize;
+        float gap = TerrainPointSeparation(shadowUbo, coord, uv, gradient, correctionRange);
+        bool blocked = gap > bias;
+        separation += blocked ? gap : 0.0;
+        blockers += int(blocked);
+    }
+    }
 
-@@ edit shared-taps-prepass-define Planet/PlanetShadowPrePass.frag
-@@ what let the terrain's shadow pre-pass share its terrain shadow's samples between neighbouring pixels
-@@ needs shared-taps quad-prepass
+@@ edit shared-taps-filter Lighting/SunShadows.glsl
+@@ what made neighbouring pixels share the terrain shadow's filter
+@@ needs shared-taps-search
 @@ find
-layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+    float visibility = 0.0;
+    [[unroll]]
+    for (int sampleIndex = 0; sampleIndex < VOGEL_DISK_12.length(); ++sampleIndex)
 @@ replace
-layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
-#define PORT_SHARED_SHADOW_TAPS_HERE  // macOS port: Shared Shadow Samples, before any include of SunShadows.glsl
+    float visibility = 0.0;
+#if defined(PORT_SHARED_SHADOW_TAPS_HERE)
+    // macOS port: likewise. Blockers found are the whole quad's; without any, a pixel gets here alone
+    if (portShareTaps && blockers > 0)
+    {
+        [[unroll]]
+        for (int portTap = 0; portTap < VOGEL_DISK_12.length() / 4; ++portTap)
+        {
+            int sampleIndex = portTap * 4 + int(gl_SubgroupInvocationID & 3u);
+            vec2 uv = coord.xy + (rotation * VOGEL_DISK_12[sampleIndex]) * radius * shadowUbo.texelSize;
+            float gap = TerrainPointSeparation(shadowUbo, coord, uv, gradient, correctionRange);
+            visibility += step(gap, bias);
+        }
+        return portQuadSum(visibility) / float(VOGEL_DISK_12.length());
+    }
+#endif
+    [[unroll]]
+    for (int sampleIndex = 0; sampleIndex < VOGEL_DISK_12.length(); ++sampleIndex)
 
 @@ edit shared-taps-prepass Planet/PlanetShadowPrePass.frag
-@@ what made neighbouring pixels of the terrain's shadow pre-pass share its terrain shadow's samples
-@@ needs shared-taps-prepass-define
+@@ what let the terrain's shadow pre-pass share its terrain shadow's samples between neighbouring pixels
+@@ needs shared-taps-filter quad-prepass
 @@ find
-    float sunShadowFactor = getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal);
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
 @@ replace
-    float sunShadowFactor = PORT_SHARED_SHADOW_TAPS  // macOS port: the quad shares the samples (Shared Shadow Samples)
-        ? portSunShadowShared(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal)
-        : getSunShadowFiltered(terrainShadowUbo, inWorldPosition.xyz, sphereWorldNormal);
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+#define PORT_SHARED_SHADOW_TAPS_HERE  // macOS port: Shared Shadow Samples, before any include of SunShadows.glsl

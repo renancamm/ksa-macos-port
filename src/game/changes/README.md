@@ -453,12 +453,13 @@ On KSA 2026.12.7, with one sample a pixel, all of them together take a view of E
 All of them test a specialization constant the edits declare, `PORT_SKIP_UNLIT_SHADOWS`, which the driver sets to
 false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#shaders)).
 
-**Shared shadow samples.** The terrain's sun shadow map is filtered with 16 to 32 samples (PCSS) or a PCF kernel for
-every pixel of the terrain and the grass, though its texels are metres wide. With the edits' shared samples, the pixels
-of a 2x2 quad share them: each takes every fourth and the quad sums (copies of the game's filters, held to the game's
-by a check), a 2-pixel blur of a shadow metres wide. On an M5 low over the Moon (the Tour's moon2) at the game's own
-settings, the terrain's shadow pass takes 5.8 ms instead of 10.5, the frame 19.8 ms of GPU time instead of 24.6. Its
-constant is `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
+**Shared shadow samples.** The game filters the terrain's sun shadow map with up to 20 samples (PCSS: 8 in search of
+what casts the shadow, 12 for its soft edge) for every pixel of the terrain, in the terrain's shadow pre-pass. With the
+edits, the pixels of a 2x2 quad share them inside the game's own loops: each takes every fourth sample and the quad
+sums. A quad with a pixel that takes no samples (outside the map) or that uses another filter runs the game's code. On an M5
+at the game's own settings (KSA 6121, two games a side), 5-6 % less GPU time low over the Moon and 1-2 % in Earth's
+forest, with no more difference between pictures than two runs of the game have. The constant is
+`PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
 
 ### `cloud-noise.edits`
 

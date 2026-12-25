@@ -92,7 +92,7 @@ lighter_orbit_cloud_shadows | bool | true | | restart | hooks:OrbitCloudShadows 
 skip_unlit_clouds | bool | true | | restart | hooks:UnlitCloudsSkip | | | | Skip Unlit Clouds | Skips drawing clouds over the deep night side, where they show black. Faster in orbit at night.
 skip_unseen_sun_bloom | bool | true | | restart | hooks:UnseenSunBloomSkip | | | | Skip Unseen Sun Bloom | Skips the sun's glow and lens flare while the sun is behind the camera. A little faster with the sun at your back.
 skip_hidden_crew_portraits | bool | true | | live | hooks:CrewPortraits | | | | Skip Hidden Crew Portraits | Draws the crew panel's portraits only while the panel is open.
-shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. A little faster near the ground.
+shared_shadow_samples | bool | true | | restart | driver | | | | Shared Shadow Samples | Neighbouring pixels share the work of terrain shadows. Faster near the ground.
 iva_ray_search | bool | true | ray_tracing | restart | driver | | | | IVA Ray Search | With IVA Ray Tracing (Graphics), the cockpit's rays use a faster search. The cockpit draws about 6 % faster.
 vsync_pacing | bool | true | game:vsync | restart | driver | | | | Vsync Pacing | With Vsync, starts each frame as soon as the GPU is ready for it. A higher frame rate in a window.
 smoother_srb_flames | bool | true | | restart | hooks:SrbFlames | | | image | Smoother SRB Flames | Draws SRB flames with less grain while the rocket moves, mostly near the nozzles.
