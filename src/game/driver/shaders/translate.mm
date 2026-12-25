@@ -103,8 +103,8 @@ static ParsedIR sizeRuntimeArrays(const std::vector<uint32_t>& spirv, KPipelineL
 // PORT_SKIP_UNLIT_SHADOWS and PORT_SHARED_SHADOW_TAPS, the specialization constants of the shadow edits
 // (src/game/changes/optimizations/unlit-shadows.edits), and PORT_SIMPLER_LIGHT_UNDER_CLOUDS
 // (src/game/changes/features/light-under-clouds.edits): true in the source; off when their setting is.
-// PORT_SINGLE_SAMPLE (the shadow edits' pre-passes): true in the source; false in a multisampled pipeline, whose
-// resolve averages a pixel's samples
+// PORT_SINGLE_SAMPLE (the shadow edits' pre-passes, and the fur's in src/game/changes/fixes/fur-shadows.edits): true in
+// the source; false in a multisampled pipeline, whose resolve averages a pixel's samples
 static const uint32_t kUnlitShadowSkipConstant = 900, kSharedShadowTapsConstant = 901,
                       kSimplerLightUnderCloudsConstant = 902, kSingleSampleConstant = 905;
 

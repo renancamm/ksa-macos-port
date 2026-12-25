@@ -53,7 +53,9 @@ without porting the game again. The edit that reads the light under clouds with 
 ([`../changes/`](../changes/README.md#light-under-cloudsedits)) tests `PORT_SIMPLER_LIGHT_UNDER_CLOUDS` (id 902)
 likewise, false unless `simpler_light_under_clouds` is on. The shadow edits' pre-passes also test `PORT_SINGLE_SAMPLE`
 (id 905), which the driver sets to false in a multisampled pipeline: there the resolve averages a pixel's samples, so a
-value the pass skips would change its lit neighbours. One more id is the port's and the driver leaves it alone:
+value the pass skips would change its lit neighbours. The kitten's fur
+([`fur-shadows.edits`](../changes/fixes/fur-shadows.edits)) tests it too: only with one sample a pixel do its strands
+leave dark specks in the game's screen-space shadows. One more id is the port's and the driver leaves it alone:
 `PORT_SKIP_EMPTY_CLOUD_SPACE` (id 904), 1 by default, whose hook switches the skip through the layer's own data.
 
 ### Descriptors

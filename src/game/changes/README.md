@@ -45,6 +45,7 @@ Always on: no fix has a row in the Mac Port tab.
 |---|---|
 | [`aurora-blend.edits`](fixes/aurora-blend.edits) | the aurora's image, at the Aurora Quality's fraction of the render size, is blended up bilinearly: where the aurora is a thin line (the oval from high orbit) its texel grid shows as stair steps that crawl as it moves; a cubic B-spline blend makes the line smooth and a little softer (not at Ultra, where a texel is a pixel) |
 | [`cloud-edges.edits`](fixes/cloud-edges.edits) | the clouds' upscaler counts a pixel's history only when its last place lies between the outermost pixels' centres: with the camera moving, those pixels start again each frame, a pixel's line flickering along the screen's edges over clouds |
+| [`fur-shadows.edits`](fixes/fur-shadows.edits) | with one sample a pixel (the game's Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it off), each strand of the kitten's fur casts a dark speck in the game's screen-space shadows |
 | [`ground-clutter.edits`](fixes/ground-clutter.edits) | the ground clutter's depth pre-pass and colour pass need `invariant` positions (black stripes) |
 | [`light-clusters.edits`](fixes/light-clusters.edits) | a light cluster tile whose depth range comes out inverted loops about 4 billion times: the GPU hangs |
 

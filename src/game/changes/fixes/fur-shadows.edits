@@ -1,0 +1,34 @@
+# The kitten's fur casts the game's screen-space shadows strand by strand. Multisampled, the depth they read is each
+# pixel's nearest sample; with one sample a pixel (Anti-Aliasing off or CMAA2, or MetalFX Temporal, which turns it
+# off) the strands leave a dark speck on every pixel behind one. There the fur is marked as what casts no screen-space
+# shadow, a mark the game has for ground clutter (5 in the g-buffer's flags). With it goes the short contact shadow of
+# the furred parts on the suit; the skin under the fur still casts the kitten's shadow in the shadow maps. The driver
+# sets PORT_SINGLE_SAMPLE (id 905) to false in a multisampled pipeline: the game's image.
+
+@@ check fur-shadows-mark Lighting/ScreenSpaceShadows.comp
+@@ what the fur without shadow specks
+@@ contains
+        bool nonCaster = gbufferFlags == 5;
+
+@@ edit fur-shadows-switch Mesh/FurNormal.frag
+@@ what declared the switch for the fur without shadow specks
+@@ needs fur-shadows-mark
+@@ find
+void main()
+{
+    vec3 inNormal = inNormalU.xyz;
+@@ replace
+layout(constant_id = 905) const bool PORT_SINGLE_SAMPLE = true;  // macOS port: false when multisampled (KSA Metal)
+
+void main()
+{
+    vec3 inNormal = inNormalU.xyz;
+
+@@ edit fur-shadows Mesh/FurNormal.frag
+@@ what made the fur cast no screen-space shadow specks without multisampling
+@@ needs fur-shadows-switch
+@@ find
+    outColor[GBUFFER_PBR_TARGET] = vec4(roughness, metallic, ao, 1.0);
+@@ replace
+    // macOS port: with one sample a pixel, each strand would leave a dark speck: 5 casts no screen-space shadow
+    outColor[GBUFFER_PBR_TARGET] = vec4(roughness, metallic, ao, PORT_SINGLE_SAMPLE ? 5.0 / 255.0 : 1.0);
