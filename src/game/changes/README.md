@@ -32,7 +32,7 @@ Always on: no fix has a row in the Mac Port tab.
 | Hook | What it fixes |
 |---|---|
 | [`DescriptorRefresh`](#descriptorrefresh) | every other frame white, about 1 start in 10 |
-| [`CascadeCount`](#cascadecount) | the shadow cascade count lost at every Apply |
+| [`CascadeCount`](#cascadecount) | a changed shadow cascade count applied without the restart it needs |
 | [`Restart`](#restart) | Restart starting the game outside the app, without its mod loader |
 | [`Hdr`](#hdr) | the HDR brightness settings not reaching the display |
 | [`UiViewSize`](#uiviewsize) | panels and mods' overlays sized from the render size |
@@ -64,13 +64,11 @@ change compares equal.
 
 **File:** [`CascadeCount.cs`](fixes/CascadeCount.cs)
 
-A game bug since KSA 5909: `GameSettings.GraphicsSettings`' copy constructor leaves out the shadow cascade count (the
-start popup's Cascade Count, 3 to 6). The settings window edits a copy and its APPLY makes the copy current and saves
-it, so any change applied there, a Mac Port tab preset too, saves the count as 6, which the next start uses. The
-window's restart check (`RequiresRestartOnApply`) leaves the count out too.
+The game builds its shadow cascades once, at its start, but the settings window's restart check
+(`RequiresRestartOnApply`) leaves their count (the start popup's Cascade Count, 3 to 6) out. The window doesn't show it,
+so a preset that changes it alone (Performance sets 4) would apply without the restart popup.
 
-The hook copies the count with the rest and asks for the restart when it changes (the Performance preset sets 4). Each
-half is left out once the game's own code does it, and the hook skips when both do.
+The hook asks for the restart when the count changes, and skips once the game does.
 
 ### `Restart`
 
