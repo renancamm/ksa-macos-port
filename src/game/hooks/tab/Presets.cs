@@ -129,8 +129,9 @@ internal static class Presets
         return field;
     }
 
-    // What a preset's card shows, from its values. Shadows are one word for the filter and what casts them: the
-    // soft filter, or the simple one with shadows of trees and rocks or without. Dynamic Res is on where the preset
+    // What a preset's card shows, from its values. Shadows are one word for the filter, the maps' size and what
+    // casts them: the soft filter with the game's maps or the lighter ones, or the simple one with shadows of trees and
+    // rocks or without. Dynamic Res is on where the preset
     // gives it what it needs, MetalFX and a steady rate (the game's Vsync aside, which the presets leave alone). No
     // MSAA line: it only follows MetalFX (off with it, the game's x2 without)
     public static (string Label, string Value)[] Summary(Preset preset)
@@ -138,13 +139,15 @@ internal static class Presets
         var (game, port) = (preset.Game, preset.Port);
         var upscaling = port["upscaling"];
         var scale = port.TryGetValue("render_scale", out var value) ? double.Parse(value, CultureInfo.InvariantCulture) : 1.0;
-        bool soft = game["CascadedShadowMapFilter"] == "Pcss";
+        var shadows = game["CascadedShadowMapFilter"] == "Pcss"
+            ? port["lighter_sun_shadows"] == "true" ? "High" : "Very High"
+            : game["GroundClutterShadowCasting"] == "true" ? "Medium" : "Low";
         return
         [
             ("Render Scale", $"{Math.Round(scale * 100)} %"),
             ("MetalFX", Settings.Get("upscaling").LabelOf(upscaling)),
             ("Dynamic Res", port["dynamic_resolution"] == "true" && upscaling != "off" && port["steady_frame_rate"] != "off" ? "On" : "Off"),
-            ("Shadows", soft ? "High" : game["GroundClutterShadowCasting"] == "true" ? "Medium" : "Low"),
+            ("Shadows", shadows),
             ("Clouds", game["CloudUpscaling"]),
             ("Effects", game["ExplosionQuality"]),
             ("Ray Trace", game["IVARayTracing"] != "true" ? "Off" : game["RaytracedOpaqueReflectionResolutionScale"] == "100" ? "On" : "Lighter"),

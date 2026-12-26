@@ -69,8 +69,9 @@ public static class TabPresets
                 cloudShadows: "Medium", effects: "Medium", godrays: true, clutterShadows: true, plumeShadows: true,
                 rayTracing: true, exhausts: "High", indirectLight: 25)),
         new("quality", "Quality", "Best looking, a little faster.",
-            "The game's image at the window's size, with its anti-aliasing and soft shadows. Only what costs much " +
-            "and barely shows is lighter: cockpit ray tracing and distant sun shadows.",
+            "The game's image at the window's size, with its anti-aliasing and soft shadows. The sun's shadows are " +
+            "slightly coarser, which is faster. The cockpit gets ray tracing at lighter settings, which makes it " +
+            "slower. Time warp slows down less.",
             2,
             Game(antiAliasing: "MultisampleX2", filter: "Pcss", milkyWay: "High", clouds: "High",
                 cloudShadows: "High", effects: "High", godrays: true, clutterShadows: true, plumeShadows: true,
@@ -86,10 +87,10 @@ public static class TabPresets
 
     // The port settings a preset gives, from the table's presets column (Performance, Balanced, Quality; -1: the
     // defaults), without the render scale when it doesn't upscale. Every Extra Performance row is on in Performance, and
-    // in Balanced where its change is small; Quality keeps the game's own image and has only the fewer distant shadow
-    // updates, which barely show and save it the most among trees. The tumbling physics, the debris settling and the
-    // warp cloud shadows change warp, not the image, and are on in Balanced too: warp is too much of the game to leave
-    // to Performance. The slower crew portraits are on in Performance only
+    // in Balanced where its change is small; Quality keeps the game's own image but for the sun's shadows, slightly
+    // coarser (the lighter sun shadows) and updated less often far away: both save the most among trees. The tumbling
+    // physics, the debris settling and the warp cloud shadows are there for time warp, and are on in all three: warp is
+    // too much of the game to leave to one preset. The slower crew portraits are on in Performance only
     public static Dictionary<string, string> Port(Preset preset)
     {
         var port = PortSettings.All.Where(s => s.Presets.Length > 0)

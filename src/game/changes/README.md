@@ -770,8 +770,10 @@ The game draws the shadows of vessels, buildings and trees into 6 cascades of 40
 size the game reads, not its setting: the maps are at most 2048 pixels wide, about 100 MB. The terrain's own shadows are
 another map, which it leaves alone.
 
-On an M5 in the Mixed Test, two games a side: 4-8 % less GPU time a frame at the Performance preset, 2-15 % at Quality
-(most at liftoff, among trees), with shadows that look the same.
+On an M5 in the Mixed Test, two games a side, without Fewer Distant Shadow Updates: 4-8 % less GPU time a frame at the
+Performance preset, 2-15 % at Quality (most at liftoff, among trees). The shadows are slightly coarser: at Quality,
+filmed with the camera circling a rocket on its pad, the stepped edge of a shadow on the hull has steps about twice as
+large, and the shadows of the tower and the trees are softer. They flicker no more than the game's own.
 
 ### `DistantShadows`
 
@@ -788,8 +790,8 @@ turned past what it covers. What is left of the lag: a fast vessel's shadow on g
 Measured on an M5 at the full display, the game's settings for a fresh install, 3 games a side: the camera circling a
 rocket on its pad beside a forest, 49.6 -> 45.3 ms of GPU time a frame, every game faster; the same rocket's launch,
 0.8-1.1 ms less, within the spread between games. Switched on and off within one game, the camera going round the parked
-rocket: 4.2 ms less at the Quality preset (9 %), 1.5 at Balanced (4 %), 0.45 at Performance (2 %), which draws no trees
-into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from the game's own, as many as
+rocket: 4.2 ms less at the Quality preset without Lighter Sun Shadows (9 %), 1.5 at Balanced (4 %), 0.45 at Performance
+(2 %), which draws no trees into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from the game's own, as many as
 between two runs without the row.
 
 ### `RenderScale`
