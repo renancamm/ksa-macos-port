@@ -442,22 +442,23 @@ with no screenshot, checkpoint or part begun or ended there (the game's clock st
 what it measured, KILL after 10 s; for a stuck one the trigger `stuck: sample, stop` first records what the game's
 threads were doing in `stuck.txt` (`stuck-<n>.txt` for the nth game of a run), which the zip to share holds too. It
 doesn't look for a stuck game with `hold`, `capture`, `window` or a trigger that dumps or captures at checkpoints. A run
-from the tab ends a hung game itself, writing what it measured and quitting the game, and a stuck run, after the same
-sample, as Esc does, failed, giving the player's game back. `benchmark.sh` also stops a game that froze while
-loading (it used less than a tenth of a core over the time after which a game counts as hung), one that hasn't finished
-loading after 10 minutes, or one that runs 5 minutes past the time allowed for its loading and passes.
+from the tab ends a hung game itself, writing what it measured and quitting the game (a recording of your own game is
+left running), and a stuck run, after the same sample, as Esc does, failed, giving the player's game back.
+`benchmark.sh` also stops a game that froze while loading (it used less than a tenth of a core over the time after which
+a game counts as hung), one that hasn't finished loading after 10 minutes, or one that runs 5 minutes past the time
+allowed for its passes, loading included.
 
-A run fails when the game crashed, hung or was stuck, a step of the test failed, a vehicle broke apart before it should,
-a screenshot is missing, the game's log has errors (during the Warp Test the game's own errors are only noted, since
-settings that hold warp back cause them), one of the hooks was skipped (the game's code it changes has moved) or failed,
-the game could not read the run's settings, a screenshot is one colour from edge to edge or 30 % of it or more pure
-white (a real view reaches about a fifth), or another game ran at the same time; the script then exits with 1. A run you
-stop (Esc, Ctrl-C, TERM, or closing the terminal) ends with what it measured and exits with 1 too; with Instruments
-recording, a second Ctrl-C stops waiting for its trace. The game failing to reach its servers is noted, not a failure.
-Before the game starts, the script refuses what would waste the run: a value a port setting can't take, a `--compare`
-run that shares nothing with this one or played another way, an app or a test that isn't there, a game already running
-(or its launcher waiting to start one), and it refuses to start when it can't tell (`pgrep` gave no answer). It warns
-when the GPU is already busy.
+A run fails when the game crashed, hung or was stuck, it measured nothing or didn't play to its end, a step of the test
+failed, a vehicle broke apart before it should, a screenshot is missing, the game's log has errors (the game's own are
+only noted in a recording of your own game, and during the Warp Test, where settings that hold warp back cause them),
+one of the hooks was skipped (the game's code it changes has moved) or failed, the game could not read the run's
+settings, a screenshot is one colour from edge to edge or 30 % of it or more pure white (a real view reaches about a
+fifth), or another game ran at the same time; the script then exits with 1. A run you stop (Esc, Ctrl-C, TERM, or
+closing the terminal) ends with what it measured and exits with 1 too; with Instruments recording, a second Ctrl-C stops
+waiting for its trace. The game failing to reach its servers is noted, not a failure. Before the game starts, the script
+refuses what would waste the run: a value a port setting can't take, a `--compare` run that shares nothing with this one
+or played another way, an app or a test that isn't there, a game already running (or its launcher waiting to start one),
+and it refuses to start when it can't tell (`pgrep` gave no answer). It warns when the GPU is already busy.
 
 Screenshots are compared in blocks of 16 by 16 pixels: a block counts as changed when its mean colour moved by more than
 12 (of 255), and a screenshot differs when more of its blocks changed than its limit allows. The numbers are judged as

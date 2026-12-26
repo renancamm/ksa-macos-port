@@ -33,7 +33,7 @@ namespace KsaMetal.Hooks.Tab;
 [Hook(Phase.PortParts)]
 internal static class Presets
 {
-    // A preset of the shared library's, with its values for this Mac: game fields by name, port settings by key
+    // A preset of the shared library's, with its values: game fields by name, port settings by key
     public sealed class Preset(TabPresets.Preset data)
     {
         public string Name => data.Name;
@@ -129,11 +129,10 @@ internal static class Presets
         return field;
     }
 
-    // What a preset's card shows, from its values. Shadows are one word for the filter, the maps' size and what
-    // casts them: the soft filter with the game's maps or the lighter ones, or the simple one with shadows of trees and
-    // rocks or without. Dynamic Res is on where the preset
-    // gives it what it needs, MetalFX and a steady rate (the game's Vsync aside, which the presets leave alone). No
-    // MSAA line: it only follows MetalFX (off with it, the game's x2 without)
+    // What a preset's card shows, from its values. Shadows are one word for the filter, the maps' size and what casts
+    // them: the soft filter with the game's maps or the lighter ones, or the simple one with shadows of trees and rocks
+    // or without. Dynamic Res is on where the preset gives it what it needs, MetalFX and a steady rate (the game's Vsync
+    // aside, which the presets leave alone). No MSAA line: it only follows MetalFX (off with it, the game's x2 without)
     public static (string Label, string Value)[] Summary(Preset preset)
     {
         var (game, port) = (preset.Game, preset.Port);

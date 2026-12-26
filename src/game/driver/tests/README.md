@@ -7,7 +7,7 @@ driver, into `deps/build/cmake/src/game/driver/tests/`.
 | Test | What it checks | Runs |
 |---|---|---|
 | `driver-smoke` | an instance and a device on the Mac's GPU, buffers in host-visible memory, a fill and a copy in a command buffer, a submit, a fence, the copy read back; then 40,000 copies in 20,000 recordings begun before one submit, read back in order; it fails after 60 s, as a full Metal queue blocks for good | after every build (`build.sh`) |
-| `msl-patches` | the text rewrites of translated MSL (`shaders/mslpatch.cpp`), on small shaders written for the test: the selection mask's stores taken out, an override's specialization values, intersectors, a struct's fields | after every build |
+| `msl-patches` | the text rewrites of translated MSL (`shaders/mslpatch.cpp`), on small shaders written for the test: the selection mask's stores taken out, an override's specialization values, intersectors, a struct's fields, writes to 16-bit float images rounded to nearest | after every build |
 | `frame-rate` | the Frame Rate section's controller (`presentation/framerate.h`) on frames of its own: a light scene stays at the full size, a heavy one goes down within 20 frames to a level that holds 60 and stays there, two slow frames in a row every 5-16 frames change nothing, a scene no level helps steps to 40 once, a heavy moment that passes comes back to the full size, 40 comes back to 60 (at the full size, and at a lower level after a scene that needed one), the model expects less time at a lower level, never under half; frame interpolation goes on in a light scene and stays, never in a heavy one (and no level drops for it), goes off when a scene gets heavier with the level kept, after frames that came late tries again rarely and after three such tries not at all, stays on with a quarter of the frames late, runs without Dynamic Resolution too, goes off before the rate steps to 40 and comes back with 60, never runs where it isn't allowed, and two slow frames in a row don't turn it off | after every build |
 | `shader-corpus` | every translation of a recorded run again: its key from the recorded inputs, its MSL against the recorded one, Metal's compile of it | by hand, on a recorded corpus |
 
@@ -36,7 +36,7 @@ corpus holds the game's shaders, so it stays on the Mac that recorded it and nev
 | File | Holds |
 |---|---|
 | `<module hash>.spv` | a shader module, as the game created it |
-| `<translation key>.in` | the rest of the inputs: entry point, stage, options, set layouts, specialization data, and the settings that shape a translation (`shader_constant_memory`, `skip_shadows_on_unlit_sides`, `shared_shadow_samples`, `spec`) |
+| `<translation key>.in` | the rest of the inputs: entry point, stage, options, set layouts, specialization data, and the settings that shape a translation (`shader_constant_memory`, `skip_shadows_on_unlit_sides`, `shared_shadow_samples`, `simpler_light_under_clouds`, `spec`) |
 | `<translation key>.out` | the result, as the shader cache stores it |
 
 The test recomputes each translation's key from its `.in` file first: a different key means the record leaves out an

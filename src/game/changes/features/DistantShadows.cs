@@ -18,8 +18,9 @@ namespace KsaMetal.Hooks.Features;
 // What the map holds that moves over the ground is a frame old, which shows most on vessels, in the shadows on
 // themselves: a cascade is drawn every frame while a vessel in its part of the view moves over the ground or turns by
 // more than Step of the cascade's distance a frame, about what can be seen, or while the canopy of its parachute moves.
-// Its shadow on the ground further off can be a frame late. And where the camera has turned or moved so far that the
-// old map no longer covers the cascade's part of the view, it is drawn too.
+// Its shadow on the ground further off can be a frame late, as can parts that move on a vessel standing still and the
+// sun's own movement in time warp. And where the camera has turned or moved so far that the old map no longer covers
+// the cascade's part of the view, it is drawn too.
 [Hook(Phase.Default, Switch = nameof(Settings.FewerDistantShadowUpdates))]
 internal static class DistantShadows
 {

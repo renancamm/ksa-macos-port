@@ -144,8 +144,8 @@ it is on screen, and the GPU is about to need the next frame (predicted from the
 Frames then start when the GPU can take them, without queueing up.
 
 **A steady frame rate.** With `steady_frame_rate`, each drawable is presented with a minimum duration (the rate's
-refreshes, half as long with frame interpolation's frame in between), so the frame rate holds one step of the display's
-refresh instead of moving between them, and takes the next slower rate when a frame would miss that step
+refreshes; none with frame interpolation's frame in between), so the frame rate holds one step of the display's refresh
+instead of moving between them, and takes the next slower rate when a frame would miss that step
 (`lower_rate_under_heavy_load`). With MetalFX, `dynamic_resolution` first draws the main view smaller, and the rate
 steps when even its lowest level would miss.
 
@@ -374,7 +374,7 @@ These switches turn a feature off or change a default, to work around a problem 
 | `frame_interpolation_scale` | `0.5` (the default) to `1`: the interpolated frame's size as a share of each side of the drawable ([MetalFX](#metalfx)) |
 | `hdr_output` | off: offer the game no HDR output ([HDR](#hdr)): its HDR settings (Display) stay hidden |
 | `vsync_pacing` | off: with Vsync, the game's wait for an earlier frame ends only when the display shows it ([Presentation](#presentation)); in a window, frames that take less than about 23 ms on the GPU then run slower |
-| `steady_frame_rate` | `30`, `40` or `60`, with Vsync: each game frame shown at least that rate's whole refreshes of the display the window is on after the one before, never faster (40 is 30 at 60 Hz; an even count with frame interpolation; one refresh is Vsync's own, unpaced), set again when the window moves to another display; at 40 fps or less with two drawables instead of three, one frame less latency (three with frame interpolation) ([Presentation](#presentation)) |
+| `steady_frame_rate` | `30`, `40` or `60`, with Vsync: each game frame shown at least that rate's whole refreshes of the display the window is on after the one before, never faster (40 is 30 at 60 Hz; one refresh is Vsync's own, unpaced), set again when the window moves to another display; at 40 fps or less with two drawables instead of three, one frame less latency ([Presentation](#presentation)) |
 | `dynamic_resolution` | on, with MetalFX (`upscaling`) and `steady_frame_rate`: the main view drawn at a level of its render size each frame, the highest expected to stay under 90 % of the rate's frame time on the GPU (`presentation/framerate.mm` picks it, `resources/dynamicresolution.mm` draws at it; GPU times at the full clock: `presentation/gpuclock.mm`) |
 | `lower_rate_under_heavy_load` | off, with `steady_frame_rate`: the rate stays, instead of the next slower one when even the lowest level (the full size, without `dynamic_resolution` or room below it) can't hold it, and the faster one back when the lowest is expected to |
 

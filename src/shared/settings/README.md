@@ -67,9 +67,9 @@ the speed has `image`; the tab shows the tag after the row's label.
 
 A row whose needs aren't met does nothing, and the tab draws it greyed out, with its tooltip saying what it needs. A row
 that needs the row above it in its section (with any rows between them needing it too) is drawn indented under it, on a
-line from it: Render Scale and Skip Game Anti-Aliasing under MetalFX, Dynamic Resolution, Lower Rate Under Heavy Load and
-Interpolate Above the Limit under Steady Frame Rate, Ray Tracing under Ray Queries. What else a row waits for, one of the game's settings or a row
-elsewhere, gets a lock after its label, whose tooltip says what unlocks it.
+line from it: Render Scale and Skip Game Anti-Aliasing under MetalFX, Dynamic Resolution, Lower Rate Under Heavy Load
+and Interpolate Above the Limit under Steady Frame Rate, Ray Tracing under Ray Queries. What else a row waits for, one
+of the game's settings or a row elsewhere, gets a lock after its label, whose tooltip says what unlocks it.
 
 ## Typed settings
 
@@ -98,7 +98,7 @@ against the table, and the build stops when it isn't in step:
 - each setting is named by its key in a table row of the README of every component that reads it;
 - the code names no `KSA_MTL_` variable the table doesn't have, and every `KSA_*` or `MTL_*` variable a README names
   is in the table or in some code (or is one of Apple's that Metal reads);
-- a live setting is read by the hooks, since the tab's Apply only changes what they read;
+- a live setting is read by the hooks or is the tab's own, since the tab's Apply only changes what they read;
 - every class with a hook's `Apply` is marked `[Hook]`, and the `by` column names only readers the generator knows.
 
 | Command | Does |

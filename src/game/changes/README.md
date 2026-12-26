@@ -15,10 +15,10 @@ sources when it makes the app, or both: a hook and the edit it needs sit side by
 
 The hooks' project compiles every `.cs` here but `port/`, the code the port's program runs to write an edit
 ([`features/port/BakedMilkyWay.cs`](features/port/BakedMilkyWay.cs)). The port's program takes every `.edits` file, the
-folders in the order fixes, features, optimizations, and in a folder the files in the order of their names; an edit that
-can't be made (the code around it changed in a KSA update) prints `[WARN]` and leaves the game's code. How a hook finds
-what it changes and what happens when a KSA update moved it is in the hooks' README ([The rule every hook
-follows](../hooks/README.md#the-rule-every-hook-follows)).
+folders in the order fixes, features, optimizations, and in a folder the files in the order of their names, each after
+the files whose steps it needs; an edit that can't be made (the code around it changed in a KSA update) prints `[WARN]`
+and leaves the game's code. How a hook finds what it changes and what happens when a KSA update moved it is in the
+hooks' README ([The rule every hook follows](../hooks/README.md#the-rule-every-hook-follows)).
 
 Each chapter below starts with a table of its changes, then has a section for each hook: what the game does, what the
 change does about it, what was measured and what it costs. How a hook does it, patch by patch, is in the comment above
@@ -83,8 +83,8 @@ path, with the arguments the game made.
 The driver shows the game's HDR output with its HDR UI Brightness (Display) at the display's SDR white and tells macOS
 its HDR Peak Brightness ([HDR](../driver/README.md#hdr)); the game keeps UI brightness to itself and sends the peak only
 when it changes. The hook passes both to the driver (`ksaMtlHdrNits`) when the game starts, at every Apply, and each
-frame the Display settings are open, so the UI stays at SDR white while a slider moves. Without it, the driver takes the
-game's defaults, 200 and 1000 nits, and the peak the swapchain was built with.
+frame the game draws its UI, so the UI stays at SDR white while a slider moves. Without it, the driver takes the game's
+defaults, 200 and 1000 nits, and the peak the swapchain was built with.
 
 ### `UiViewSize`
 
@@ -220,13 +220,14 @@ on and skips when they changed.
 [`GodrayTerrainShadowsSkip.cs`](optimizations/GodrayTerrainShadowsSkip.cs)
 
 The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terrain's sun shadow map at every step, which
-is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air, where no
-mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
-[`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to the
-sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' march (`RaymarchCloud.comp`)
-marches the same godrays in front of each cloud, 25 steps, and skips with the same test. Since KSA 6121 the shadow map
-is a curved grid, or from high up one of the whole body, so coarse far from the camera that it shades air high above
-every mountain: on these the lookup is skipped only within 400 km of the camera, to keep the game's image.
+is most of the pass's time: scattered reads of a depth map of 2048 x 2048 by default, up to 16384 x 16384. Most steps
+are high in the air, where no mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin,
+and [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to
+the sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' march
+(`RaymarchCloud.comp`) marches the same godrays in front of each cloud, 25 steps, and skips with the same test. Since
+KSA 6121 the shadow map is mostly a curved grid, or from high up one of the whole body, so coarse far from the camera
+that it shades air high above every mountain: on these the lookup is skipped only within 400 km of the camera, to keep
+the game's image.
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
 captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun beside five SRB columns), the same image
@@ -429,7 +430,7 @@ the GPU budget the driver reports, and with an 8 GB Mac's the solar system tour'
 · **File:** [`unlit-shadows.edits`](optimizations/unlit-shadows.edits)
 
 **Shadows skipped where there is no light.** The vessels' and the kitten's shaders multiply the sun's light by its soft
-shadows (up to 20 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the
+shadows (about 20 shadow-map taps a pixel) also where that light is already zero, on every surface turned away from the
 sun; the cockpit's ray tracing likewise traces a shadow ray towards a light from surfaces it doesn't light. The grass
 and the buildings multiply all their shadows with the planet's own, so at night they count for nothing, and the grass's
 soft shadows also in a mountain's shadow. The ocean looks up its cloud shadows at night; and where the terrain lies in
@@ -459,12 +460,12 @@ On KSA 2026.12.7, with one sample a pixel, all of them together take a view of E
 All of them test a specialization constant the edits declare, `PORT_SKIP_UNLIT_SHADOWS`, which the driver sets to
 false with `skip_shadows_on_unlit_sides` off ([the driver](../driver/README.md#shaders)).
 
-**Shared shadow samples.** The game filters the terrain's sun shadow map with up to 20 samples (PCSS: 8 in search of
+**Shared shadow samples.** The game filters the terrain's sun shadow map with about 20 samples (PCSS: 8 in search of
 what casts the shadow, 12 for its soft edge) for every pixel of the terrain, in the terrain's shadow pre-pass. With the
 edits, the pixels of a 2x2 quad share them inside the game's own loops: each takes every fourth sample and the quad
-sums. A quad with a pixel that takes no samples (outside the map) or that uses another filter runs the game's code. On an M5
-at the game's own settings (KSA 6121, two games a side), 5-6 % less GPU time low over the Moon and 1-2 % in Earth's
-forest, with no more difference between pictures than two runs of the game have. The constant is
+sums. A quad with a pixel that takes no samples (outside the map) or that uses another filter runs the game's code. On
+an M5 at the game's own settings (KSA 6121, two games a side), 5-6 % less GPU time low over the Moon and 1-2 % in
+Earth's forest, with no more difference between pictures than two runs of the game have. The constant is
 `PORT_SHARED_SHADOW_TAPS`, false with `shared_shadow_samples` off.
 
 ### `cloud-noise.edits`
@@ -484,11 +485,12 @@ value whatever the noise is; the samples the clouds' lighting takes towards the 
 
 **Row:** none (always on) · **File:** [`far-terrain.edits`](optimizations/far-terrain.edits)
 
-The terrain blends up to four materials a pixel from their textures, a height and three maps each read on two planes,
-and fades that detail in with the camera's distance: on Earth it is gone from 3,000 km out. There each material's
-colour is the planet's colour map and its normal and maps go in times zero, yet every texture was still read. The edit
-skips the reads where the detail is gone and adds the colour map at each material's weight, with the same image. On
-an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views unchanged.
+The terrain reads the heights of up to four materials a pixel and blends the strongest three from three maps each, every
+texture on two planes, and fades that detail in with the camera's distance: on Earth it is gone from 3,000 km out. There
+each material's colour is the planet's colour map and its normal and maps go in times zero, yet every texture was still
+read. The edit skips the reads where the detail is gone and adds the colour map at each material's weight, with the same
+image. On an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms at 36,000 km, nearer views
+unchanged.
 
 ## Features
 
@@ -509,7 +511,7 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
 | [`SunShadows`](#sunshadows) | Lighter Sun Shadows | draws the sun's shadow cascades smaller |
 | [`DistantShadows`](#distantshadows) | Fewer Distant Shadow Updates | draws the sun's far shadow cascades every other frame |
-| [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
+| [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution, Interpolate Above the Limit | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
 | [`TrackpadGestures`](#trackpadgestures) | Trackpad Gestures | turns, moves and zooms the cameras with trackpad gestures |
@@ -582,8 +584,8 @@ million), debris x260 -> about x340,000; frames over 100 ms in the falling part 
 `RaymarchCloud.comp` steps through a cloud layer at the layer's step size plus a share of the distance from the camera,
 up to its largest step (Earth's lower layer: 70 m + 0.006 x the distance, at most 1.5 km; the upper one 110 m + 0.0044
 x, at most 4.5 km). The hook makes the step size and the distance's share 1.5 times as large and keeps the largest step,
-so the march takes fewer steps where they stay below it: the lower layer within about 150 km of the camera, the upper
-one within about 650 km.
+so the march takes fewer steps where the game's stay below it: the full 1.5 times within about 150 km of the camera for
+the lower layer and 650 km for the upper one, then less and less, out to about 240 and 1,000 km.
 
 On an M5, two games a side: at the game's own settings a launch 6 % faster, the rocket from above 4 %, Earth's cloud
 views 0.5-1.7 ms (the march itself is 4-6 ms of them); at the Balanced preset a launch 4 % and Earth's clouds over the
@@ -766,7 +768,7 @@ raymarch's own self-shadow samples stay, so smoke beyond the cascades is still s
 
 **Row:** Lighter Sun Shadows (`lighter_sun_shadows`) · **File:** [`SunShadows.cs`](features/SunShadows.cs)
 
-The game draws the shadows of vessels, buildings and trees into 6 cascades of 4096^2, about 390 MB. The hook limits the
+The game draws the shadows of vessels, buildings and trees into 6 cascades of 4096^2, about 400 MB. The hook limits the
 size the game reads, not its setting: the maps are at most 2048 pixels wide, about 100 MB. The terrain's own shadows are
 another map, which it leaves alone.
 
@@ -780,25 +782,26 @@ large, and the shadows of the tower and the trees are softer. They flicker no mo
 **Row:** Fewer Distant Shadow Updates (`fewer_distant_shadow_updates`) · **File:**
 [`DistantShadows.cs`](features/DistantShadows.cs)
 
-The game draws the sun's shadows into cascades, 6 maps of 4096 x 4096 for ever larger parts of the view, and fills all of
-them every frame. Among trees that is thousands of trees and rocks a map. The hook draws the last four, from 8 m of the
-camera on, every other frame, two in each. A map kept from the frame before is moved with the ground under it, so its
-shadows stay in place while the camera moves and the planet turns. A map is drawn every frame while a vessel in its part
-of the view moves or turns fast enough to see, while a parachute's canopy there still moves, or when the camera has
-turned past what it covers. What is left of the lag: a fast vessel's shadow on ground further off can be a frame late.
+The game draws the sun's shadows into cascades, 6 maps of 4096 x 4096 for ever larger parts of the view, and fills all
+of them every frame. Among trees that is thousands of trees and rocks a map. The hook draws the last four, from 8 m of
+the camera on, every other frame, two in each. A map kept from the frame before is moved with the ground under it, so
+its shadows stay in place while the camera moves and the planet turns. A map is drawn every frame while a vessel in its
+part of the view moves or turns fast enough to see, while a parachute's canopy there still moves, or when the camera has
+turned past what it covers. What is left of the lag, a frame at most: a fast vessel's shadow on ground further off,
+parts that move on a vessel standing still, and the sun's own movement in time warp.
 
 Measured on an M5 at the full display, the game's settings for a fresh install, 3 games a side: the camera circling a
 rocket on its pad beside a forest, 49.6 -> 45.3 ms of GPU time a frame, every game faster; the same rocket's launch,
 0.8-1.1 ms less, within the spread between games. Switched on and off within one game, the camera going round the parked
 rocket: 4.2 ms less at the Quality preset without Lighter Sun Shadows (9 %), 1.5 at Balanced (4 %), 0.45 at Performance
-(2 %), which draws no trees into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from the game's own, as many as
-between two runs without the row.
+(2 %), which draws no trees into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from
+the game's own, as many as between two runs without the row.
 
 ### `RenderScale`
 
 **Rows:** MetalFX (`upscaling`), Render Scale (`render_scale`), Skip Game Anti-Aliasing (`skip_game_anti_aliasing`),
-Steady Frame Rate (`steady_frame_rate`), Dynamic Resolution (`dynamic_resolution`) · **Files:**
-[`RenderScale.cs`](features/RenderScale.cs), [`Upscale.cs`](features/Upscale.cs),
+Steady Frame Rate (`steady_frame_rate`), Dynamic Resolution (`dynamic_resolution`), Interpolate Above the Limit
+(`frame_interpolation`) · **Files:** [`RenderScale.cs`](features/RenderScale.cs), [`Upscale.cs`](features/Upscale.cs),
 [`DynamicResolution.cs`](features/DynamicResolution.cs)
 
 The app is marked `NSHighResolutionCapable`, so the swapchain has the display's pixels, while the window, the mouse and

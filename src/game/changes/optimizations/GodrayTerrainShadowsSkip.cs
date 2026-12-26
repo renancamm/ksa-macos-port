@@ -12,25 +12,26 @@ using KSA.Atmosphere.Rendering.ShaderStructs;
 namespace KsaMetal.Hooks.Optimizations;
 
 // Skip Godray Terrain Shadows, skip_godray_terrain_shadows (port-settings.toml). The godrays (Godrays.comp) march 50
-// steps through the air along each ray and look up the terrain's sun shadow map at every step: a depth map (up to 8192
-// x 8192) over about 1300 km, read at scattered places, most of the pass's time (1.4 of its 2.5 ms at the full display
-// on an M5). Most of those steps are high in the air, where no terrain can shade them: the sun's ray from a point above
-// every mountain, with the sun over the point's horizon, only climbs; with the sun below it, the ray's lowest point is
-// at r sqrt(1 - mu^2) from the planet's centre (r the point's distance, mu the sun's cosine to the point's zenith).
-// Where that stays above the highest terrain the shadow is 1, lit, and the edits (godray-terrain-shadows.edits) skip
-// the lookup: the same image. They skip only where the game's map says lit too: within its depth range (beyond it the
-// game's comparison fails), and within 400 km of the camera on the two coarser maps the game has since KSA 6121, a
-// curved grid and, from high up, one of the whole body (further out their texels are so coarse that they shade points
-// high above every mountain, towards the horizon). The terrain's top is the body's mean radius plus 1.5 times the
-// higher of the game's own estimate (CelestialTerrain.MaxTerrainHeightApprox, 4096 samples and a search around the
-// highest, which can still miss a narrow peak) and the height map's maximum, plus 5 km. The bound is that total, which
-// must cover the height map's maximum and every modifier stacked on it, as it does for KSA 5949's bodies with an
-// atmosphere: Earth's 8.6 + 6.8 km against a top 17.9 km above the mean radius, Mars' 26 km against 37; bodies without
-// a height map have no modifiers, a sphere. The modifiers have no maximum the game keeps (they come from its biome
-// maps), so a new body is checked by hand. A generous top costs little: most skipped steps are far higher. It is read
-// from the body with the atmosphere, whose centre the march is relative to. The hook writes it into the godrays'
-// uniform data (GodrayReprojectionData: 128 bytes, the game's reprojection matrix in the first 64) at byte 64 of the
-// frame's slot, before the game records the pass; with the setting off it stays 0 and the edits skip nothing.
+// steps through the air along each ray and look up the terrain's sun shadow map at every step: a depth map (2048 x 2048
+// by default, up to 16384 x 16384) over about 1300 km, read at scattered places, most of the pass's time (1.4 of its
+// 2.5 ms at the full display on an M5). Most of those steps are high in the air, where no terrain can shade them: the
+// sun's ray from a point above every mountain, with the sun over the point's horizon, only climbs; with the sun below
+// it, the ray's lowest point is at r sqrt(1 - mu^2) from the planet's centre (r the point's distance, mu the sun's
+// cosine to the point's zenith). Where that stays above the highest terrain the shadow is 1, lit, and the edits
+// (godray-terrain-shadows.edits) skip the lookup: the same image. They skip only where the game's map says lit too:
+// within its depth range (beyond it the game's comparison fails), and within 400 km of the camera on the two coarser
+// maps the game has since KSA 6121, a curved grid and, from high up, one of the whole body (further out their texels
+// are so coarse that they shade points high above every mountain, towards the horizon). The terrain's top is the body's
+// mean radius plus 1.5 times the higher of the game's own estimate (CelestialTerrain.MaxTerrainHeightApprox, 4096
+// samples and a search around the highest, which can still miss a narrow peak) and the height map's maximum, plus 5 km.
+// The bound is that total, which must cover the height map's maximum and every modifier stacked on it, as it does for
+// KSA 5949's bodies with an atmosphere: Earth's 8.6 + 6.8 km against a top 17.9 km above the mean radius, Mars' 26 km
+// against 37; bodies without a height map have no modifiers, a sphere. The modifiers have no maximum the game keeps
+// (they come from its biome maps), so a new body is checked by hand. A generous top costs little: most skipped steps
+// are far higher. It is read from the body with the atmosphere, whose centre the march is relative to. The hook writes
+// it into the godrays' uniform data (GodrayReprojectionData: 128 bytes, the game's reprojection matrix in the first 64)
+// at byte 64 of the frame's slot, before the game records the pass; with the setting off it stays 0 and the edits skip
+// nothing.
 //
 // The clouds' march (RaymarchCloud.comp) marches the same godrays in front of each cloud, 25 steps, and looks the
 // shadow up once more at the cloud. It has data of its own, a block a layer and frame (DynamicLayerData: 512 bytes, the

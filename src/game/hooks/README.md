@@ -73,9 +73,9 @@ A hook that throws anything else has a bug of its own: it is undone the same way
 followed by the error and where it happened. While the game runs, the code the game calls of these hooks catches its own
 errors the same way (`Hooks.Fail`: the terrain cache, the ocean blending skip, the overlay skip, the godray terrain
 shadows skip, the empty cloud space skip, the orbit cloud shadows, the unlit clouds skip, the unseen sun bloom skip, the
-orbit ambient occlusion, the far textures, the sounds kept on disk, the crew portraits, the HUD fit, the notch fit, the
-trackpad gestures, the SRB flames, the baked Milky Way, the Resolution list, the Mac Port tab's patches and its
-presets): the hook says `failed while the game ran`, once, also from a worker thread, and hands the game its own
+orbit ambient occlusion, the distant shadow updates, the far textures, the sounds kept on disk, the crew portraits, the
+HUD fit, the notch fit, the trackpad gestures, the SRB flames, the baked Milky Way, the Resolution list, the Mac Port
+tab's patches and its presets): the hook says `failed while the game ran`, once, also from a worker thread, and hands the game its own
 behaviour from then on. The render scale changes the whole frame and can't hand it back halfway: an error there reaches
 the game. The game then runs as it would without that hook; the Mac Port tab shows the settings it does as unavailable,
 and a benchmark run fails, so a release can't pass its test with a hook skipped or failed. The patches change what is
@@ -84,8 +84,8 @@ the game simulates: a piece that settled stays settled in a save, and one sunk i
 
 A part of a hook that the hook runs on without (`Hooks.Part`: the render scale's bloom and sun glow, MetalFX's cloud
 motion, dynamic resolution and its parts, the restart into another system, the debris settling's ground step, the warp
-cloud shadows' cloud light sweep) says `off` in the log when the game's code doesn't fit it, and `failed` on an error
-of its own, which a benchmark run counts too; the hook stays on.
+cloud shadows' cloud light sweep, the smaller textures' streaming budget) says `off` in the log when the game's code
+doesn't fit it, and `failed` on an error of its own, which a benchmark run counts too; the hook stays on.
 
 `Guard` skips a game method's work inside the method, not the call: the hook's condition runs first in the method's
 body, after every prefix, and the body returns at once when it says no. Mods' prefixes and postfixes on the method all
