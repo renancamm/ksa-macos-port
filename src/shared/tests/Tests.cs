@@ -401,7 +401,7 @@ internal static class Tests
         foreach (var field in new[] { "CascadedShadowMapSize", "ShadowMapCascadeCount", "TerrainShadowMapSize", "TerrainTextureCap",
                      "VesselTextureCap", "TextureStreamingBudget" })
             Check(!TabPresets.Keys.ContainsKey(field), $"the presets set {field}, which would change unseen");
-        Equal("true,true,false,false", string.Join(',', TabPresets.All.Select(p => TabPresets.Port(p)["lighter_sun_shadows"])),
+        Equal("true,true,true,false", string.Join(',', TabPresets.All.Select(p => TabPresets.Port(p)["lighter_sun_shadows"])),
             "the cards' sun shadows");
         Check(TabPresets.Find("high") == null, "a benchmark preset isn't a tab preset");
     }
