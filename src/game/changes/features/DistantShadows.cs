@@ -17,9 +17,9 @@ namespace KsaMetal.Hooks.Features;
 // own frame, in doubles) and back to the camera the map was drawn from, so shadows stay where they are on the ground.
 // What the map holds that moves over the ground is a frame old, which shows most on vessels, in the shadows on
 // themselves: a cascade is drawn every frame while a vessel in its part of the view moves over the ground or turns by
-// more than Step of the cascade's distance a frame, about what can be seen. Its shadow on the ground further off can be
-// a frame late. And where the camera has turned or moved so far that the old map no longer covers the cascade's part of
-// the view, it is drawn too.
+// more than Step of the cascade's distance a frame, about what can be seen, or while the canopy of its parachute moves.
+// Its shadow on the ground further off can be a frame late. And where the camera has turned or moved so far that the
+// old map no longer covers the cascade's part of the view, it is drawn too.
 [Hook(Phase.Default, Switch = nameof(Settings.FewerDistantShadowUpdates))]
 internal static class DistantShadows
 {
@@ -37,8 +37,9 @@ internal static class DistantShadows
         public double3 Camera;  // from the body's centre, ecliptic axes
     }
 
-    // A vessel on the ground's axes: its place and two of its own axes
-    private readonly record struct Pose(double3 Place, double3 X, double3 Y);
+    // A vessel on the ground's axes: its place and two of its own axes; how far it reaches from there, and
+    // whether an open parachute's canopy moves on its own
+    private readonly record struct Pose(double3 Place, double3 X, double3 Y, double Reach, bool CanopyMoves);
 
     private static readonly Drawn[] Maps = new Drawn[6];
     private static Drawn _now;  // this frame's camera and body
@@ -157,9 +158,29 @@ internal static class DistantShadows
         foreach (var vessel in Program.VehiclesInFrame)
         {
             var axes = vessel.Body2Cce;  // from its body to the ecliptic's axes
+            double canopy = Canopy(vessel, out bool moves);
             _places[vessel] = new Pose((vessel.GetPositionEcl() - centre).Transform(ground),
-                double3.UnitX.Transform(axes).Transform(ground), double3.UnitY.Transform(axes).Transform(ground));
+                double3.UnitX.Transform(axes).Transform(ground), double3.UnitY.Transform(axes).Transform(ground),
+                vessel.MeanRadius + canopy, moves);
         }
+    }
+
+    // How far a vessel's open parachutes reach, their lines and canopy, which its radius leaves out; and whether a
+    // canopy moves: it does on its own, also over a vessel standing still, until the game puts its cloth to sleep after
+    // the landing. A parachute cut or torn off is drawn, and drifts, for two seconds more
+    private static double Canopy(Vehicle vessel, out bool moves)
+    {
+        double reach = 0.0;
+        moves = false;
+        foreach (var parachute in vessel.Parts.Modules.Get<Parachute>())
+        {
+            bool cloth = parachute.ClothPositionsFront != null;
+            if (!cloth && !parachute.HasCanopy)
+                continue;
+            reach = Math.Max(reach, parachute.LineLength + parachute.Tuning.DiameterM);
+            moves |= cloth && !ChuteClothSystem.IsAsleep(parachute);
+        }
+        return reach;
     }
 
     // A vessel in the cascade's part of the view that moves over the ground or turns: its shadow on itself is in this
@@ -170,13 +191,13 @@ internal static class DistantShadows
         double blend = CascadedShadowSystem.GetCascadeNearOverlap(slices, i, system.CurrentSettings.FadeFraction);
         foreach (var (vessel, now) in _places)
         {
-            double depth = double3.Dot(now.Place - _camera, _forward), radius = vessel.MeanRadius;
-            if (depth < slices[i] - blend - radius || depth > slices[i + 1] + radius)
+            double depth = double3.Dot(now.Place - _camera, _forward);
+            if (depth < slices[i] - blend - now.Reach || depth > slices[i + 1] + now.Reach)
                 continue;
-            if (!_last.TryGetValue(vessel, out var last))
+            if (now.CanopyMoves || !_last.TryGetValue(vessel, out var last))
                 return true;
             double turned = Math.Max((now.X - last.X).Length(), (now.Y - last.Y).Length());
-            if ((now.Place - last.Place).Length() + turned * radius > Step * slices[i])
+            if ((now.Place - last.Place).Length() + turned * vessel.MeanRadius > Step * slices[i])
                 return true;
         }
         return false;

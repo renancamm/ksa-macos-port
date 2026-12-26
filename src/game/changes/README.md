@@ -782,13 +782,15 @@ The game draws the sun's shadows into cascades, 6 maps of 4096 x 4096 for ever l
 them every frame. Among trees that is thousands of trees and rocks a map. The hook draws the last four, from 8 m of the
 camera on, every other frame, two in each. A map kept from the frame before is moved with the ground under it, so its
 shadows stay in place while the camera moves and the planet turns. A map is drawn every frame while a vessel in its part
-of the view moves or turns fast enough to see, or when the camera has turned past what it covers. What is left of the
-lag: a fast vessel's shadow on ground further off can be a frame late.
+of the view moves or turns fast enough to see, while a parachute's canopy there still moves, or when the camera has
+turned past what it covers. What is left of the lag: a fast vessel's shadow on ground further off can be a frame late.
 
 Measured on an M5 at the full display, the game's settings for a fresh install, 3 games a side: the camera circling a
 rocket on its pad beside a forest, 49.6 -> 45.3 ms of GPU time a frame, every game faster; the same rocket's launch,
-0.8-1.1 ms less, within the spread between games. With the camera circling in fixed steps, 0.03 % of the pixels differ
-from the game's own, as many as between two runs without the row.
+0.8-1.1 ms less, within the spread between games. Switched on and off within one game, the camera going round the parked
+rocket: 4.2 ms less at the Quality preset (9 %), 1.5 at Balanced (4 %), 0.45 at Performance (2 %), which draws no trees
+into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from the game's own, as many as
+between two runs without the row.
 
 ### `RenderScale`
 
