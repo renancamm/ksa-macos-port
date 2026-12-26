@@ -60,8 +60,6 @@
     float padding0;
     float padding1;
 
-} uboCloudLayerDynamicData;
-
 @@ file empty-cloud-space-include Clouds/PortEmptyCloudSpace.glsl
 @@ what added the map of where clouds can be
 @@ text

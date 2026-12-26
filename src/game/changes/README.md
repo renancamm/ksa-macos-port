@@ -138,7 +138,7 @@ gives both the same bytes with a zero after them.
 | [`OverlaySkip`](#overlayskip) | Skip Unused Overlays | skips the gizmo pass and its MSAA copy when unused |
 | [`HiddenPartsSkip`](#hiddenpartsskip) | Skip Hidden Vessel Parts | lets the GPU skip shading vessels' hidden parts |
 | [`OceanBlendingSkip`](#oceanblendingskip) | Skip Unused Ocean Blending | draws the ocean without blending below 9 km |
-| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays the terrain's top, above which they skip the terrain's shadow |
+| [`GodrayTerrainShadowsSkip`](#godrayterrainshadowsskip) | Skip Godray Terrain Shadows | gives the godrays and the clouds the terrain's top, above which they skip the terrain's shadow |
 | [`EmptyCloudSpaceSkip`](#emptycloudspaceskip) | Skip Empty Cloud Space | builds a map of where cloud can be, where the clouds' march skips its density |
 | [`OrbitCloudShadows`](#orbitcloudshadows) | Lighter Orbit Cloud Shadows | refreshes the cloud volumes less often in orbit, not at all deep in the night |
 | [`UnlitCloudsSkip`](#unlitcloudsskip) | Skip Unlit Clouds | skips the clouds over the deep night side |
@@ -156,7 +156,7 @@ gives both the same bytes with a zero after them.
 | [`cloud-noise.edits`](#cloud-noiseedits) | the clouds' noise: the same image, fewer lookups |
 | [`empty-cloud-space.edits`](optimizations/empty-cloud-space.edits) | Skip Empty Cloud Space: the map's passes (`Clouds/PortEmptyCloudSpace.comp`, `.glsl`) and the march's skip, which `EmptyCloudSpaceSkip` builds and points the march at |
 | [`far-terrain.edits`](#far-terrainedits) | the terrain's materials skipped where their detail has faded out: the same image |
-| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' march skips the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
+| [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) | Skip Godray Terrain Shadows: the godrays' and the clouds' marches skip the terrain's shadow where the sun's ray stays above the terrain's top, which `GodrayTerrainShadowsSkip` gives it |
 | [`srb-flames.edits`](optimizations/srb-flames.edits) | Smoother SRB Flames: a trail segment's motion kept near the eye, where `SrbFlames` gives the hot exhaust its vessel's |
 | [`terrain-cache.edits`](optimizations/terrain-cache.edits) | a build of the terrain's finalize pass that keeps the vertex colours as they are, which Terrain Cache binds when it reuses them |
 | [`unlit-clouds.edits`](optimizations/unlit-clouds.edits) | Skip Unlit Clouds: the march skips a pixel whose ray lies deep in the night, past the bound `UnlitCloudsSkip` writes |
@@ -223,14 +223,17 @@ The godrays (`Godrays.comp`) march 50 steps along each ray and look up the terra
 is most of the pass's time: scattered reads of a depth map up to 8192 x 8192. Most steps are high in the air, where no
 mountain can shade them. The hook gives the godrays the terrain's top, with a wide margin, and
 [`godray-terrain-shadows.edits`](optimizations/godray-terrain-shadows.edits) skips the lookup at a step whose ray to the
-sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' own godray march
-(`RaymarchCloud.comp`) shares the code but looks up as before.
+sun stays above it. Off, the top is 0 and every lookup is made, as in the game. The clouds' march (`RaymarchCloud.comp`)
+marches the same godrays in front of each cloud, 25 steps, and skips with the same test. Since KSA 6121 the shadow map
+is a curved grid, or from high up one of the whole body, so coarse far from the camera that it shades air high above
+every mountain: on these the lookup is skipped only within 400 km of the camera, to keep the game's image.
 
 Measured on an M5 at the full display, the game's settings for a fresh install: the pass alone, replayed from two
 captured frames, 2.51 -> 1.39 ms (clouds in view) and 2.60 -> 1.93 ms (low sun beside five SRB columns), the same image
 bit for bit. In the game, 5 games a side: 0.2-0.4 ms a frame less in five of six SRB views, every game faster in four;
-the Mixed Test the same image and no change shown, the godrays there a small part of the frame. Same image. The hook
-skips when the godrays' data or `RenderGodrays` changed.
+the Mixed Test the same image and no change shown, the godrays there a small part of the frame. The clouds' march, 3
+games a side: 0.10-0.18 ms less in four views under a low sun, no change from orbit or looking straight down. Same
+image. The hook skips when the data or the methods it writes them before changed.
 
 ### `EmptyCloudSpaceSkip`
 
@@ -505,6 +508,7 @@ an M5 at Quality, 5 sessions a side: 0.8 ms (7 %) a frame at 10,000 km, 0.1 ms a
 | [`TrailCaches`](#trailcaches) | none (the experiment `trail_caches`) | sets the smoke's volume cache budgets |
 | [`PlumeShadows`](#plumeshadows) | Lighter Plume Shadows | draws fewer, smaller shadow cascades for smoke trails |
 | [`SunShadows`](#sunshadows) | Lighter Sun Shadows | draws the sun's shadow cascades smaller |
+| [`DistantShadows`](#distantshadows) | Fewer Distant Shadow Updates | draws the sun's far shadow cascades every other frame |
 | [`RenderScale`](#renderscale) | MetalFX, Render Scale, Skip Game Anti-Aliasing, Steady Frame Rate, Dynamic Resolution | renders the main view smaller and scales it up |
 | [`HudFit`](#hudfit) | Fit HUD to Display | sizes the flight HUD by the display, not the window |
 | [`NotchFit`](#notchfit) | Fit Below the Notch | keeps the window below the camera notch |
@@ -768,6 +772,25 @@ another map, which it leaves alone.
 
 On an M5 in the Mixed Test, two games a side: 4-8 % less GPU time a frame at the Performance preset, 2-15 % at Quality
 (most at liftoff, among trees), with shadows that look the same.
+
+### `DistantShadows`
+
+**Row:** Fewer Distant Shadow Updates (`fewer_distant_shadow_updates`) · **File:**
+[`DistantShadows.cs`](features/DistantShadows.cs)
+
+The game draws the sun's shadows into cascades, 6 maps of 4096 x 4096 for ever larger parts of the view, and fills all of
+them every frame. Among trees that is thousands of trees and rocks a map. The hook draws the last four, from 8 m of the
+camera on, every other frame, two in each. A map kept from the frame before is moved with the ground under it, so its
+shadows stay in place while the camera moves and the planet turns. A map is drawn every frame while a vessel in its part
+of the view moves or turns fast enough to see, while a parachute's canopy there still moves, or when the camera has
+turned past what it covers. What is left of the lag: a fast vessel's shadow on ground further off can be a frame late.
+
+Measured on an M5 at the full display, the game's settings for a fresh install, 3 games a side: the camera circling a
+rocket on its pad beside a forest, 49.6 -> 45.3 ms of GPU time a frame, every game faster; the same rocket's launch,
+0.8-1.1 ms less, within the spread between games. Switched on and off within one game, the camera going round the parked
+rocket: 4.2 ms less at the Quality preset (9 %), 1.5 at Balanced (4 %), 0.45 at Performance (2 %), which draws no trees
+into the shadows. With the camera circling in fixed steps, 0.03 % of the pixels differ from the game's own, as many as
+between two runs without the row.
 
 ### `RenderScale`
 
